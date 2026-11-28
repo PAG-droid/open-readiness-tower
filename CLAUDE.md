@@ -24,7 +24,8 @@ To preserve architectural clarity, OpenReadiness explicitly avoids the following
 that every safeguard is implemented. The current FSM checks for a nonempty
 evidence string and records transitions in memory; it does not independently
 verify cryptographic proof or authenticate actors. Vault Connectors, a graph
-database, and an executable agent runtime are not yet implemented. A SHA-256
+database, and a general agent runtime are not yet implemented. A bounded
+fixed-template synthetic ingestion worker is available. A SHA-256
 hash alone does not establish authenticity or operational readiness. See
 [architecture and implementation status](docs/architecture.md).
 
@@ -55,6 +56,12 @@ all architectural safeguards or validation of operational readiness.
 - [x] Runnable chronological outbreak replay harness (`simulation/timeline_emitter`).
 
 ### Phase 2: Ingestion Agents & Event-Driven Bus (Next Milestone)
+
+**Partial implementation:** The commitment-change demonstration connects
+allowlisted mock CMO documents to validated events, Redis Streams, deterministic
+allocation, and durable `PROPOSED` actions. Candidate-event streaming, general
+regulatory/contract ingestion, and the remaining dependencies below are still open.
+See [the demonstration and its limits](docs/commitment-change-demo.md).
 
 - [ ] Connect Redis/NATS event bus to stream candidate intervention payloads to workers.
 - [ ] Implement bounded agent runtime manifests (`services/agent_runtime`) to parse mock regulatory filings and CMO contracts into structured `ActionRecord` payloads.

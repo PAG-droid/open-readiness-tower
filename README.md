@@ -10,8 +10,10 @@ It aims to replace static preparedness scorecards with inspectable evidence,
 dependency mapping, capacity conflict detection, and accountable action tracking.
 
 **Status: early prototype.** This repository contains data schemas, a deterministic
-capacity allocator, a six-state action engine, and a synthetic replay. Federated
-evidence verification, durable event processing, and agent execution are planned.
+capacity allocator, a six-state action engine, and synthetic replays. A bounded
+Phase 2 demonstration now parses mock commitment documents, processes Redis
+events, and persists results and human-review proposals in SQLite. Federated
+evidence verification and production agent execution remain planned.
 See [architecture and implementation status](docs/architecture.md) for boundaries.
 
 ## Join the project
@@ -23,6 +25,7 @@ scenarios.
 - **New to the project?** [Pick a good first issue](https://github.com/PAG-droid/open-readiness-tower/contribute).
 - **Want a larger task?** [Browse help-wanted issues](https://github.com/PAG-droid/open-readiness-tower/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22).
 - **See it work:** [Follow the short synthetic demo](docs/demo.md).
+- **Review a changing commitment:** [Run the 100-day scenario](docs/commitment-change-demo.md) and [challenge its assumptions](docs/reviewer-guide.md).
 - **Ask a question or propose a scenario:** [Join Discussions](https://github.com/PAG-droid/open-readiness-tower/discussions).
 
 Every starter issue has acceptance criteria and pointers to the relevant files.
@@ -51,7 +54,8 @@ To preserve architectural clarity, OpenReadiness explicitly avoids the following
 that every safeguard is implemented. The current FSM checks for a nonempty
 evidence string and records transitions in memory; it does not independently
 verify cryptographic proof or authenticate actors. Vault Connectors, a graph
-database, and an executable agent runtime are not yet implemented. A SHA-256
+database, and a general agent runtime are not yet implemented. A bounded
+fixed-template synthetic ingestion worker is available. A SHA-256
 hash alone does not establish authenticity or operational readiness. See
 [architecture and implementation status](docs/architecture.md).
 
@@ -82,6 +86,12 @@ all architectural safeguards or validation of operational readiness.
 - [x] Runnable chronological outbreak replay harness (`simulation/timeline_emitter`).
 
 ### Phase 2: Ingestion Agents & Event-Driven Bus (Next Milestone)
+
+**Partial implementation:** The commitment-change demonstration connects
+allowlisted mock CMO documents to validated events, Redis Streams, deterministic
+allocation, and durable `PROPOSED` actions. Candidate-event streaming, general
+regulatory/contract ingestion, and the remaining dependencies below are still open.
+See [the demonstration and its limits](docs/commitment-change-demo.md).
 
 - [ ] Connect Redis/NATS event bus to stream candidate intervention payloads to workers.
 - [ ] Implement bounded agent runtime manifests (`services/agent_runtime`) to parse mock regulatory filings and CMO contracts into structured `ActionRecord` payloads.
@@ -156,8 +166,18 @@ docker compose run --build --rm constraint-worker
 docker compose down
 ```
 
-The worker runs the same one-shot replay. Redis is reserved for future event-bus
-integration and is not currently used by the Python code.
+The worker runs the original one-shot replay. To run the commitment-change
+demonstration through Redis Streams:
+
+```bash
+docker compose run --build --rm commitment-demo
+docker compose down
+```
+
+Without Docker, run `python simulation/commitment_change/run_demo.py` for the
+offline version. Expected allocated counts are **2 → 1 → 2 → 2** at days 0, 30,
+45, and 100, with one action remaining `PROPOSED`. Reports are written under
+`artifacts/commitment-change/`. See the [walkthrough](docs/commitment-change-demo.md).
 
 ## Repository layout
 
@@ -168,8 +188,10 @@ CONTRIBUTING.md               Contributor workflow
 packages/schemas/             Pydantic data contracts
 packages/fsm_engine/          Six-state action engine
 services/constraint_solver/  OR-Tools capacity allocator
+services/agent_runtime/      Bounded synthetic ingestion and event processing
 simulation/fixtures/         Synthetic input data
 simulation/timeline_emitter/ Replay runner
+simulation/commitment_change/ 100-day commitment-change demonstration
 docs/                        Architecture, specifications, and decisions
 ```
 

@@ -1,15 +1,31 @@
 services:
   event-bus:
     image: redis:7-alpine
-    # Reserved for future integration; the replay currently runs in memory.
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
 
   constraint-worker:
     build:
       context: .
       dockerfile: Dockerfile
-    environment:
-      - REDIS_HOST=event-bus
-      - REDIS_PORT=6379
-    depends_on:
-      - event-bus
     command: ["python", "simulation/timeline_emitter/run_replay.py"]
+
+  commitment-demo:
+    build: .
+    environment:
+      REDIS_URL: redis://event-bus:6379/0
+    depends_on:
+      event-bus:
+        condition: service_healthy
+    volumes:
+      - ./artifacts:/app/artifacts
+    command: ["python", "simulation/commitment_change/run_demo.py", "--transport", "redis"]
+
+volumes:
+  redis-data:

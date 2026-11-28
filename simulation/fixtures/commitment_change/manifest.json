@@ -1,0 +1,16 @@
+{
+  "agent_id": "mock_cmo_ingestion",
+  "functional_group": "DOCUMENT_INGESTION",
+  "accountable_human_owner": "synthetic_readiness_officer",
+  "permitted_sources": [
+    "contracts/day30-expiry.txt",
+    "contracts/day45-alternative.txt"
+  ],
+  "allowed_tools": [
+    "read_synthetic_contract"
+  ],
+  "trigger": "ON_DOCUMENT_UPDATE",
+  "execution_timeout_ms": 5000,
+  "model_temperature": 0.0,
+  "output_schema_name": "CommitmentUpdate"
+}

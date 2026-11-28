@@ -50,3 +50,4 @@ coverage.xml
 
 # Retain the original input locally; version the extracted source instead
 /docs/open-readiness-tower-scaffold.zip
+/artifacts/
