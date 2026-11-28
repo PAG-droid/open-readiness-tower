@@ -27,8 +27,11 @@ results exchanged instead of proprietary source documents.
 - A command-line replay selects synthetic fixtures, runs allocation, and advances
   allocated actions through APPROVED and ACCEPTED. Included scenarios cover
   successful allocation, capacity shortage, and incompatible platforms.
-- Docker Compose includes Redis as a placeholder; no event-bus integration is
-  implemented and the replay exits after one run.
+- A separate commitment-change demonstration parses allowlisted synthetic CMO
+  documents into validated events, processes them with Redis Streams, reruns the
+  deterministic allocator, and persists event results and human-review proposals
+  atomically in SQLite. It leaves actions `PROPOSED`; it does not call the FSM to
+  authorize or execute them. See [delivery guarantees and limitations](commitment-change-demo.md).
 
 ## Design requirements still to implement
 
@@ -38,8 +41,8 @@ machine does not authenticate actors, independently verify evidence, enforce
 allocation checks at approval, or persist its audit log. Placeholder evidence
 strings in fixtures are not cryptographic proofs.
 
-Federated vault connectors, commitment decay, bounded agent execution, a durable
-event bus, operational dashboards, and authorization are future work. Keep these
+Federated vault connectors, commitment decay, general agent execution, production
+event processing, operational dashboards, and authorization are future work. Keep these
 requirements separate from claims about current behavior when extending the
 project.
 

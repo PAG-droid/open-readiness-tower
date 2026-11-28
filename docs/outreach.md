@@ -6,27 +6,53 @@ communities. Keep links and implementation claims current when reusing them.
 
 ## LinkedIn
 
-OpenReadiness is open for contributions.
+What happens to a response plan when a manufacturing commitment expires?
 
-We are building an open-source prototype for operational readiness coordination
-before and during complex crises. The current Python scaffold combines an
-OR-Tools capacity allocator, a six-state action engine with in-memory audit
-records, and a runnable synthetic replay.
+I have added a small synthetic scenario to OpenReadiness to make that question
+more concrete. Two programs initially have eligible manufacturing slots. On day
+30, an updated commitment document makes one slot ineligible. The system identifies
+the affected program, recalculates the remaining allocation, and proposes an action
+for a named human owner to review.
 
-We welcome Python developers, optimization specialists, and preparedness
-practitioners. Three beginner-friendly tasks cover solver tests, action-transition
-tests, and a data dictionary. Evidence freshness, input validation, and selectable
-synthetic scenarios are implemented and welcome further review. Domain feedback
-and documentation count too.
+On day 45, a second update makes a backup slot eligible. That restores feasibility
+within the model. It does not authorize production or close the proposed action.
 
-This is an early prototype: federated evidence verification and production
-operations remain future work.
+This distinction is central to the project. Information about a resource,
+mathematical feasibility, and institutional authority are different things. A
+useful readiness system needs to preserve those distinctions as conditions change.
 
-Try the demo: https://github.com/PAG-droid/open-readiness-tower/blob/main/docs/demo.md
-Find a first task: https://github.com/PAG-droid/open-readiness-tower/contribute
-Ask a question: https://github.com/PAG-droid/open-readiness-tower/discussions
+The demonstration now connects bounded document ingestion, an event bus, a
+deterministic allocator, and durable records. It also checks duplicate deliveries
+and malformed inputs. The documents are synthetic and use a fixed template; this
+is not yet general contract interpretation or independent evidence verification.
+The 100-day clock is a scenario timeline, not validation of a complete response.
 
-#OpenSource #Python #OperationsResearch #PublicHealth #Preparedness
+I would welcome a few reviewers with manufacturing, preparedness coordination,
+or software reliability experience. What dependency would make the backup slot
+unusable? Who should own the corrective action? What evidence would they need
+before acting?
+
+Thank you to rishav-raj-genx for the first external code contribution, adding
+solver tests. There are still small, clearly scoped contributions available.
+
+The walkthrough, expected results, and review questions are here:
+https://github.com/PAG-droid/open-readiness-tower/blob/main/docs/commitment-change-demo.md
+
+#OpenSource #PandemicPreparedness #GlobalHealth
+
+## Direct reviewer invitation
+
+Hi [name], I am developing OpenReadiness, an early open-source prototype for
+operational readiness coordination. I would value your perspective on a small
+synthetic scenario: a manufacturing commitment expires, an allocation is lost,
+and a corrective action is proposed for human review.
+
+Could you look at the walkthrough and identify one operational assumption that
+would fail in practice? In particular, [choose the relevant question from the
+reviewer guide]. A short comment or a synthetic counterexample would be useful;
+no code or confidential information is needed.
+
+Walkthrough: https://github.com/PAG-droid/open-readiness-tower/blob/main/docs/commitment-change-demo.md
 
 ## Python and optimization communities
 

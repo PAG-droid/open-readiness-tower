@@ -1,0 +1,6 @@
+SYNTHETIC CMO COMMITMENT UPDATE
+scenario_id: commitment-change-100d
+effective_at: 2026-12-31T00:00:00Z
+slot_id: slot_beta
+status: AVAILABLE
+evidence_expires_at: 2026-12-31T00:00:00Z

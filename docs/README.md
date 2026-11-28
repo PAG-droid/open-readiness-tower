@@ -1,6 +1,8 @@
 # Project documentation
 
 - [Short synthetic demo](demo.md)
+- [100-day commitment-change demonstration](commitment-change-demo.md)
+- [Reviewer questions and independent reproduction](reviewer-guide.md)
 - [Ready-to-share contributor announcements](outreach.md)
 - [Architecture and implementation status](architecture.md)
 - [Project overview and setup](../README.md)
