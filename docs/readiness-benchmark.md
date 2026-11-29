@@ -95,6 +95,11 @@ implemented. This benchmark does not invoke that transition.
 
 ## Domain reference and review
 
+To create a counterexample, use the report's authoring form and follow the
+[scenario contribution guide](contribution-challenge.md). The proposal is a small
+data-only edit, pinned to a source fixture and checkpoint. Full validation and
+allocation run in Python, not in the browser.
+
 CEPI's [manufacturing technical resources](https://cepi-tr.tghn.org/manufacturing/)
 describe a rapid-response framework with coordinated activities across CMC and
 related functions. They provide context for asking about missing dependencies.

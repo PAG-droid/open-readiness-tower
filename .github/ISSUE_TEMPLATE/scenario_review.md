@@ -22,3 +22,8 @@ What should happen, and what would demonstrate the problem or improvement?
 
 Manufacturing, preparedness coordination, software reliability, or another area?
 Does this fit Phase 2, or is it a future safeguard?
+
+## Acknowledgement preference
+
+Would you like public credit if this finding becomes a test or documented scenario?
+Tell us how to identify you, or ask us to check with you first.

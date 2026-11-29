@@ -3,6 +3,8 @@
 - [Short synthetic demo](demo.md)
 - [100-day commitment-change demonstration](commitment-change-demo.md)
 - [Interactive readiness benchmark and model decisions](readiness-benchmark.md)
+- [Contribution challenge and scenario-authoring workflow](contribution-challenge.md)
+- [Challenge outreach drafts and channel requirements](challenge-outreach.md)
 - [Reviewer questions and independent reproduction](reviewer-guide.md)
 - [Ready-to-share contributor announcements](outreach.md)
 - [Architecture and implementation status](architecture.md)

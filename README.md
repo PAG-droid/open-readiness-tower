@@ -36,6 +36,12 @@ Every starter issue has acceptance criteria and pointers to the relevant files.
 Read [CONTRIBUTING.md](CONTRIBUTING.md), comment on an issue with your approach,
 and submit a focused pull request. Domain feedback is welcome without coding.
 
+**[Break this plan: the two-week contribution challenge](docs/contribution-challenge.md).**
+Use the report's authoring form to change one input and export a small scenario
+proposal. Submit it without coding, or validate and evaluate it with
+`python simulation/readiness_benchmark/contribution.py scenario-proposal.json`.
+The browser checks the form; Python validates the full plan and runs the solver.
+
 ## Design principles
 
 1. Verify operational evidence and its freshness instead of relying on self-assessment.

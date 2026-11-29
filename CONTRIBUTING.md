@@ -19,6 +19,12 @@ for design proposals and preparedness scenarios. Non-code contributions are welc
 
 ## Local setup
 
+You can also contribute without a Python installation: open the
+[interactive report](https://pag-droid.github.io/open-readiness-tower/), change
+one synthetic input, and export a scenario proposal. The
+[contribution challenge](docs/contribution-challenge.md) explains validation,
+three starting tasks, and how to request help or acknowledgement.
+
 Follow the virtual environment and installation instructions in README.md.
 The project uses Pydantic v2, OR-Tools, and pytest. All examples and fixtures must
 use synthetic data.

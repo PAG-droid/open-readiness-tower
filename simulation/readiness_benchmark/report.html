@@ -21,6 +21,8 @@
  #assessments td{border:0;padding:6px 0}#assessments td:nth-child(3){grid-column:1/-1}
  #assessments .reason{overflow-wrap:anywhere}#assessments code,#allocations code{font-size:13px}
 }
+.author-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.author-grid label{display:block;font-size:14px;font-weight:600}.author-grid input,.author-grid textarea,.author-grid select{display:block;width:100%;margin-top:6px;padding:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:inherit;font-weight:400}.author-grid .wide{grid-column:1/-1}.author-grid textarea{min-height:95px;resize:vertical}.author-help{font-size:13px;color:var(--muted);font-weight:400}.author-submit{background:var(--ink);color:white;border:0;padding:12px 18px;font:inherit;cursor:pointer}.author-result{margin-top:15px;font-size:14px}.author-result a{display:inline-block;margin:8px 0}.author-result code{display:block;white-space:normal;margin:8px 0}.campaign-link{display:block;margin-top:16px;font-size:14px}@media(max-width:650px){.author-grid{grid-template-columns:1fr}}
+.author-grid [hidden]{display:none!important}
 </style>
 </head>
 <body>
@@ -37,6 +39,18 @@
 <section class="panel"><h3>Manufacturing → cold storage</h3><p class="sub">Every bar is a fixed reservation interval. Gray offers are not selected. Striped storage is unavailable.</p><div class="table-wrap"><div class="schedule" id="schedule"></div></div><div class="legend"><span><i style="background:var(--green)"></i>Selected production</span><span><i style="background:var(--blue)"></i>Selected storage</span><span><i style="background:#acb7b3"></i>Unselected option</span></div></section>
 <section class="panel"><div class="panel-head"><h3>Human review</h3><span class="badge proposed">No authorization issued</span></div><div id="actions"></div></section>
 <section class="review"><div><h3>What would fail in practice?</h3><p id="review-question"></p></div><a id="review-link" href="https://github.com/PAG-droid/open-readiness-tower/issues/new?template=scenario_review.md">Contribute a counterexample ↗</a></section>
+<section class="panel" id="author"><h3>Break this plan: contribute one change</h3><p class="sub">Start from the case and checkpoint above. Change one synthetic input and describe the result you expect. No coding is needed to submit a proposal.</p><p id="author-base" class="author-help"></p>
+<form id="proposal-form"><div class="author-grid">
+<label>Record type<select id="edit-collection"><option value="resources">Resource</option><option value="offers">Manufacturing offer / commitment</option></select></label>
+<label>Record<select id="edit-record"></select></label>
+<label>Field<select id="edit-field"></select></label>
+<label>New value<input id="edit-value" autocomplete="off"><select id="edit-status" hidden><option>AVAILABLE</option><option>UNAVAILABLE</option><option>UNKNOWN</option></select><span class="author-help" id="edit-current"></span></label>
+<label class="wide">Scenario title<input id="proposal-title" maxlength="120" required placeholder="Example: backup storage has insufficient capacity"></label>
+<label>Expected allocated programs<input id="proposal-expected" type="number" min="0" max="2" step="1" required></label>
+<label class="wide">Why do you expect that result?<textarea id="proposal-explanation" maxlength="2000" required placeholder="Describe the assumption or missing dependency. Use synthetic information only."></textarea></label>
+<div class="wide"><button type="submit" class="author-submit">Export scenario proposal</button><p class="author-help">The form checks editable values. Python performs full schema validation and deterministic allocation; the browser does not solve the modified plan. Nothing is submitted automatically.</p></div>
+</div></form><div id="author-result" class="author-result" role="status" aria-live="polite"></div>
+<a class="campaign-link" href="https://github.com/PAG-droid/open-readiness-tower/blob/main/docs/contribution-challenge.md">Two-week challenge, starter tasks, and contributor support</a></section>
 <details class="limits" open><summary>Read the model boundaries</summary><p>The planner checks explicit equipment identity, platform, volume, fixed windows, existing reservations, cold-storage capacity and temperature, and evidence metadata. Storage begins immediately after production; transit and formulation are not modeled. A digest identifies bytes, not authenticity. The system does not independently verify evidence or authorize action.</p><p>Allocation maximizes the number of programs with feasible options. Equal solutions use candidate and slot IDs as a reproducibility tie-break, not a medical or funding priority. Unknown inputs prevent the affected option from being selected. Feasibility here does not establish completion of a 100-day response.</p><p>This report displays precomputed results from the Python solver. It does not run an operational workflow or calculate new allocations in your browser.</p></details>
 <p class="source" id="source"></p></main></div>
 <footer class="footer"><span>OpenReadiness · Synthetic reference benchmark · Apache 2.0</span><span><a href="https://github.com/PAG-droid/open-readiness-tower">Source repository</a> · <a href="https://github.com/PAG-droid/open-readiness-tower/blob/main/docs/readiness-benchmark.md">Reproduce &amp; review</a></span></footer>
@@ -74,6 +88,7 @@ function render(){
  if(snapshot.proposals.length&&!result.unresolved.length)byId('actions').append(node('p','Modeled feasibility has returned. The proposal remains open for human review.','empty'));
  byId('source').replaceChildren();const source=node('a','Inspect synthetic inputs');source.href='https://github.com/PAG-droid/open-readiness-tower/blob/main/'+c.source;byId('source').append(source,node('span',' · Source SHA-256: '+c.source_sha256));
  const body='Scenario: '+c.case_id+'\nCheckpoint: day '+snapshot.day+'\nBenchmark: '+report.benchmark_version+'\n\nAssumption or missing dependency:\n\nSynthetic counterexample:\n\nExpected observation:\n';byId('review-link').href='https://github.com/PAG-droid/open-readiness-tower/issues/new?template=scenario_review.md&title='+encodeURIComponent('[Scenario review] '+c.title)+'&body='+encodeURIComponent(body);
+ setupAuthor();
 }
 function renderAssessments(snapshot){
  byId('assessments').replaceChildren();
@@ -89,6 +104,34 @@ function renderAssessments(snapshot){
 byId('candidate').onchange=e=>{selectedCandidate=e.target.value;renderAssessments(report.cases[selectedCase].checkpoints[selectedStep]);};
 byId('download').onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));const a=node('a');a.href=url;a.download='openreadiness-benchmark.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 function readHash(){const [id,step]=location.hash.slice(1).split('/');const index=report.cases.findIndex(c=>c.case_id===id);if(index>=0){selectedCase=index;selectedStep=Math.min(Math.max(Number(step)||0,0),report.cases[index].checkpoints.length-1);selectedStep=Math.floor(selectedStep);}render();}
+const editable={resources:{status:'Availability',capacity_liters:'Capacity (liters)',temperature_min_c:'Minimum temperature (°C)',temperature_max_c:'Maximum temperature (°C)',evidence_missing:'Remove evidence metadata',evidence_valid_until:'Evidence valid until (UTC)'},offers:{status:'Availability',resource_id:'Underlying equipment identity',evidence_missing:'Remove evidence metadata',evidence_valid_until:'Evidence valid until (UTC)'}};
+function currentSnapshot(){return report.cases[selectedCase].checkpoints[selectedStep];}
+function selectedRecord(){const collection=byId('edit-collection').value,key=collection==='resources'?'resource_id':'slot_id';return currentSnapshot().plan[collection].find(r=>r[key]===byId('edit-record').value);}
+function setupAuthor(){byId('author-base').textContent='Based on '+report.cases[selectedCase].title+' · day '+currentSnapshot().day+'.';byId('proposal-expected').max=currentSnapshot().plan.demands.length;byId('author-result').replaceChildren();setupRecords();}
+function setupRecords(){const collection=byId('edit-collection').value,key=collection==='resources'?'resource_id':'slot_id';byId('edit-record').replaceChildren();currentSnapshot().plan[collection].forEach(r=>{const o=node('option',r[key]);o.value=r[key];byId('edit-record').append(o);});byId('edit-field').replaceChildren();Object.entries(editable[collection]).forEach(([value,label])=>{const o=node('option',label);o.value=value;byId('edit-field').append(o);});setupValue();}
+function currentValue(record,field){if(field==='evidence_missing')return record.evidence===null;if(field==='evidence_valid_until')return record.evidence?.valid_until??null;return record[field]??null;}
+function setupValue(){const field=byId('edit-field').value,record=selectedRecord(),input=byId('edit-value'),status=byId('edit-status');input.setCustomValidity('');const value=currentValue(record,field);status.hidden=field!=='status';input.hidden=field==='status';input.disabled=field==='evidence_missing';input.required=field!=='resource_id'&&field!=='status'&&field!=='evidence_missing';input.type=['capacity_liters','temperature_min_c','temperature_max_c'].includes(field)?'number':field==='evidence_valid_until'?'datetime-local':'text';input.step='any';input.value=field==='evidence_missing'?'Remove metadata':field==='evidence_valid_until'?(value||'').slice(0,16):value??'';if(field==='status')status.value=value;byId('edit-current').textContent='Current: '+(value===null?'unknown':String(value))+(field==='resource_id'?'. Leave blank for unresolved identity.':'');byId('author-result').replaceChildren();}
+byId('edit-collection').onchange=setupRecords;byId('edit-record').onchange=setupValue;byId('edit-field').onchange=setupValue;
+byId('edit-value').oninput=()=>byId('edit-value').setCustomValidity('');
+byId('proposal-form').onsubmit=event=>{
+ event.preventDefault();const field=byId('edit-field').value,input=byId('edit-value'),record=selectedRecord();let value;
+ try{
+  if(field==='status')value=byId('edit-status').value;
+  else if(field==='evidence_missing')value=true;
+  else if(field==='resource_id'){value=input.value.trim()||null;if(value!==null&&!/^[a-zA-Z0-9_-]{1,80}$/.test(value))throw Error('Use a simple equipment identifier or leave the value blank.');}
+  else if(field==='evidence_valid_until'){if(!record.evidence)throw Error('This record has no evidence metadata. Choose another record.');value=new Date(input.value+'Z').toISOString();}
+  else {value=Number(input.value);if(!Number.isFinite(value)||Math.abs(value)>1e9||(field==='capacity_liters'&&value<=0))throw Error('Enter a finite value within ±1 billion; capacity must be positive.');}
+  if(JSON.stringify(value)===JSON.stringify(currentValue(record,field)))throw Error('Change the current value before exporting.');
+  const min=field==='temperature_min_c'?value:record.temperature_min_c,max=field==='temperature_max_c'?value:record.temperature_max_c;if(min!=null&&max!=null&&min>max)throw Error('The minimum temperature must not exceed the maximum.');
+  const title=byId('proposal-title').value.trim(),explanation=byId('proposal-explanation').value.trim();if(!title||!explanation)throw Error('Enter a title and an explanation.');
+  const expected=Number(byId('proposal-expected').value);if(!Number.isInteger(expected)||expected<0||expected>currentSnapshot().plan.demands.length)throw Error('Expected allocations must be a whole number between zero and the program count.');
+  const proposal={schema_version:1,synthetic_only:true,base_case:report.cases[selectedCase].case_id,base_sha256:report.cases[selectedCase].source_sha256,checkpoint_day:currentSnapshot().day,title,explanation,expected_allocated:expected,changes:[{collection:byId('edit-collection').value,record_id:byId('edit-record').value,field,value}]};
+  const text=JSON.stringify(proposal,null,2),url=URL.createObjectURL(new Blob([text+'\n'],{type:'application/json'})),download=node('a');download.href=url;download.download='scenario-proposal.json';download.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  const output=byId('author-result');output.replaceChildren(node('p','Exported scenario-proposal.json. Form checks passed; full Python validation and allocation are still required.'));
+  output.append(code('python simulation/readiness_benchmark/contribution.py scenario-proposal.json'));
+  const link=node('a','Open a prefilled contribution issue');link.href='https://github.com/PAG-droid/open-readiness-tower/issues/new?template=scenario_review.md&title='+encodeURIComponent('[Scenario proposal] '+title)+'&body='+encodeURIComponent('Synthetic scenario proposal. Python validation/solver run: not yet recorded.\n\n```json\n'+text+'\n```\n\nPreferred acknowledgement: ask me before public credit.');output.append(link,node('p','You can submit the proposal without installing Python. A maintainer can run it and help turn it into a test.'));
+ }catch(error){byId('author-result').replaceChildren(node('p','Please correct the proposal: '+error.message));}
+};
 window.addEventListener('hashchange',readHash);readHash();
 </script>
 </body>
