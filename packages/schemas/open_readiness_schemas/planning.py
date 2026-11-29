@@ -1,0 +1,124 @@
+"""Explicit, synthetic fixed-window planning contracts; no authorization or proofs."""
+
+from datetime import datetime
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from .models import ProductionPlatform
+from .timestamps import as_utc
+
+Identifier = Annotated[str, Field(min_length=1, max_length=80, pattern=r"^[a-zA-Z0-9_-]+$")]
+Positive = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+
+
+class Contract(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    @field_validator("*", mode="after")
+    @classmethod
+    def normalize_dates(cls, value):
+        return as_utc(value) if isinstance(value, datetime) else value
+
+
+class Evidence(Contract):
+    digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    observed_at: datetime | None = None
+    valid_until: datetime | None = None
+
+
+class Window(Contract):
+    start: datetime
+    end: datetime
+
+    @model_validator(mode="after")
+    def ordered(self):
+        if self.end <= self.start:
+            raise ValueError("end must be after start")
+        return self
+
+
+class Resource(Window):
+    resource_id: Identifier
+    facility_id: Identifier
+    kind: Literal["BIOREACTOR", "COLD_STORAGE"]
+    capacity_liters: Positive
+    status: Literal["AVAILABLE", "UNAVAILABLE", "UNKNOWN"]
+    evidence: Evidence | None = None
+    temperature_min_c: float | None = None
+    temperature_max_c: float | None = None
+
+    @model_validator(mode="after")
+    def temperature_range(self):
+        if (self.temperature_min_c is not None and self.temperature_max_c is not None
+                and self.temperature_min_c > self.temperature_max_c):
+            raise ValueError("temperature minimum must not exceed maximum")
+        return self
+
+
+class Demand(Contract):
+    candidate_id: Identifier
+    platform: ProductionPlatform
+    volume_liters: Positive
+    earliest_start: datetime
+    latest_end: datetime
+    production_hours: Positive
+    cold_chain_required: bool
+    cold_volume_liters: Positive | None = None
+    storage_temp_c: float | None = None
+
+    @model_validator(mode="after")
+    def ordered(self):
+        if self.latest_end <= self.earliest_start:
+            raise ValueError("latest_end must be after earliest_start")
+        return self
+
+
+class Offer(Window):
+    slot_id: Identifier
+    resource_id: Identifier | None = None
+    platforms: list[ProductionPlatform] = Field(min_length=1)
+    evidence: Evidence | None = None
+    status: Literal["AVAILABLE", "UNAVAILABLE", "UNKNOWN"]
+    cold_resource_id: Identifier | None = None
+    cold_window: Window | None = None
+
+
+class Reservation(Window):
+    reservation_id: Identifier
+    resource_id: Identifier
+    # Bioreactor reservations occupy the entire equipment; cold storage uses liters.
+    volume_liters: Positive | None = None
+
+
+class Plan(Contract):
+    scenario_id: Identifier
+    as_of: datetime
+    horizon_start: datetime
+    horizon_end: datetime
+    human_owner: Identifier
+    reservation_inventory_complete: bool | None = None
+    demands: list[Demand] = Field(min_length=1, max_length=20)
+    resources: list[Resource] = Field(max_length=50)
+    offers: list[Offer] = Field(max_length=50)
+    reservations: list[Reservation] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode="after")
+    def consistent(self):
+        if not self.horizon_start <= self.as_of < self.horizon_end:
+            raise ValueError("as_of must fall within the planning horizon")
+        if (self.horizon_end - self.horizon_start).total_seconds() > 100 * 86400:
+            raise ValueError("reference horizon must not exceed 100 days")
+        for records, key in ((self.demands, "candidate_id"), (self.resources, "resource_id"),
+                             (self.offers, "slot_id"), (self.reservations, "reservation_id")):
+            values = [getattr(record, key) for record in records]
+            if len(values) != len(set(values)):
+                raise ValueError(f"duplicate {key}")
+        resource_map = {r.resource_id: r for r in self.resources}
+        for reservation in self.reservations:
+            resource = resource_map.get(reservation.resource_id)
+            if resource is None:
+                raise ValueError("reservation references unknown resource")
+            if resource.kind == "COLD_STORAGE" and reservation.volume_liters is None:
+                raise ValueError("cold-storage reservation requires volume_liters")
+        return self

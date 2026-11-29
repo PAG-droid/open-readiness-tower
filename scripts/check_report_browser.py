@@ -1,0 +1,63 @@
+"""Automated Chromium checks for the standalone benchmark artifact.
+
+Install optional test dependencies: pip install playwright; playwright install chromium.
+This script opens an isolated headless browser, never a user's browser session.
+"""
+import json
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def main():
+    output = ROOT / "artifacts/browser-checks"
+    output.mkdir(parents=True, exist_ok=True)
+    errors = []
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        page = browser.new_page(viewport={"width": 1440, "height": 1000})
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto((ROOT / "docs/index.html").as_uri())
+        expect(page.locator("#cases button")).to_have_count(6)
+        expect(page.locator("#allocated")).to_have_text("2 / 2")
+        for day, expected in [(30, "1 / 2"), (45, "1 / 2"), (50, "2 / 2")]:
+            page.get_by_role("button", name=f"Day {day}", exact=True).click()
+            expect(page.locator("#allocated")).to_have_text(expected)
+            expect(page.locator("#actions .badge")).to_have_text("PROPOSED")
+        page.get_by_role("button", name="Day 45", exact=True).click()
+        expect(page.locator("#assessments")).to_contain_text("RESOURCE_UNAVAILABLE")
+        page.screenshot(path=str(output / "desktop.png"), full_page=True)
+        page.get_by_role("button", name="Unknown is not available").click()
+        expect(page.locator("#unknown")).to_have_text("1")
+        expect(page.locator("#blocked")).to_have_text("0")
+        page.locator("#candidate").select_option("program_alpha")
+        expect(page.locator("#assessments")).to_contain_text("ALLOCATED")
+        page.get_by_role("button", name="Two slots. One bioreactor.").click()
+        page.locator("#candidate").select_option("program_beta")
+        expect(page.locator("#assessments")).to_contain_text("SHARED_EQUIPMENT_COLLISION")
+        page.reload()
+        expect(page.locator("#title")).to_have_text("Two slots. One bioreactor.")
+        with page.expect_download() as event:
+            page.get_by_role("button", name="Download results").click()
+        downloaded = event.value
+        downloaded.save_as(output / "download.json")
+        data = json.loads((output / "download.json").read_text())
+        assert len(data["cases"]) == 6 and data["synthetic_only"] is True
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.get_by_role("button", name="Recovery requires the whole chain").click()
+        page.get_by_role("button", name="Day 45", exact=True).click()
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Mobile page overflows horizontally"
+        assert page.locator(".bar").evaluate_all("bars => bars.every(b => { const r=b.getBoundingClientRect(); return r.left>=0 && r.right<=innerWidth; })"), "Mobile reservation bars must be visible without horizontal scrolling"
+        page.screenshot(path=str(output / "mobile.png"), full_page=True)
+        page.locator("#timeline button").last.focus()
+        page.keyboard.press("Enter")
+        expect(page.locator("#allocated")).to_have_text("2 / 2")
+        assert not errors, errors
+        browser.close()
+    print("PASS: six-case navigation, checkpoint results, unknown state, candidate selection, deep links, JSON download, mobile layout, keyboard activation, and no JavaScript errors")
+
+
+if __name__ == "__main__":
+    main()

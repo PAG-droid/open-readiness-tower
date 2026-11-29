@@ -32,11 +32,19 @@ results exchanged instead of proprietary source documents.
   deterministic allocator, and persists event results and human-review proposals
   atomically in SQLite. It leaves actions `PROPOSED`; it does not call the FSM to
   authorize or execute them. See [delivery guarantees and limitations](commitment-change-demo.md).
+- A strict fixed-window planning path uses explicit equipment identities and
+  declared reservation inventory. It checks shared equipment, existing commitments,
+  timing, cold-storage temperature/cumulative volume, and validity coverage. Six
+  reproducible cases generate a standalone interactive report. Missing inputs
+  remain unknown. See [the benchmark contract and boundaries](readiness-benchmark.md).
 
 ## Design requirements still to implement
 
-The current solver does not schedule within manufacturing date windows or check
-cross-slot facility collisions, routing, or cold-chain constraints. The state
+The original allocator does not schedule within manufacturing date windows or
+check cross-slot facility collisions, routing, or cold-chain constraints. The new
+strict planner selects fixed reservations with equipment and cold-storage checks;
+flexible scheduling, transit, formulation, and a general dependency graph remain
+unimplemented. Integration of that planner into the Redis runtime is future work. The state
 machine does not authenticate actors, independently verify evidence, enforce
 allocation checks at approval, or persist its audit log. Placeholder evidence
 strings in fixtures are not cryptographic proofs.

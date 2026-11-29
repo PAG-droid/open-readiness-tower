@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.0 benchmark prerelease
+
+- Add a separate strict planner for fixed manufacturing windows, shared equipment,
+  existing reservations, and cumulative cold-storage capacity/temperature.
+- Keep unknown resource identities, incomplete evidence, and undeclared reservation
+  inventory unresolved. Evidence metadata does not establish authenticity.
+- Publish six reproducible synthetic cases and an offline-capable interactive
+  report with checkpoint selection, constraint explanations, and JSON export.
+- Retain the same human-review proposal through recovery; no lifecycle advances
+  or operational authorizations occur. Add three targeted reviewer briefs.
+
+This extends Phase 2. The original allocator and Redis demo retain their behavior;
+integration of the new planner into that event runtime remains future work. Transit,
+formulation, flexible scheduling, general dependency graphs, and independent proof
+verification remain unimplemented.
+
 ## 0.2.0 demonstration prerelease
 
 A synthetic commitment-change scenario now shows how an expired manufacturing
