@@ -37,6 +37,10 @@ results exchanged instead of proprietary source documents.
   timing, cold-storage temperature/cumulative volume, and validity coverage. Six
   reproducible cases generate a standalone interactive report. Missing inputs
   remain unknown. See [the benchmark contract and boundaries](readiness-benchmark.md).
+- A browser form exports a data-only scenario proposal against a pinned synthetic
+  case/checkpoint. The contribution CLI validates allowlisted edits and the full
+  plan before running the solver. It reports expectation matches or mismatches;
+  it does not execute submitted code or authorize actions.
 
 ## Design requirements still to implement
 

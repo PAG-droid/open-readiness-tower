@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Add browser export of bounded synthetic scenario proposals, with a Python
+  validator that expands a pinned reference fixture and evaluates the expected
+  allocation count. Export alone does not run the solver or authorize actions.
+- Launch a two-week contribution challenge with scoped scenario tasks and an
+  independent reproduction guide.
+
 ## 0.3.0 benchmark prerelease
 
 - Add a separate strict planner for fixed manufacturing windows, shared equipment,

@@ -54,6 +54,26 @@ def main():
         page.locator("#timeline button").last.focus()
         page.keyboard.press("Enter")
         expect(page.locator("#allocated")).to_have_text("2 / 2")
+        # The browser author exports a data-only proposal; Python validates and solves it.
+        page.get_by_role("button", name="Day 45", exact=True).click()
+        page.locator("#edit-record").select_option("cold_backup")
+        page.locator("#edit-status").select_option("AVAILABLE")
+        page.locator("#proposal-title").fill("Restore backup cold storage")
+        page.locator("#proposal-explanation").fill("Making the storage available should restore the second allocation.")
+        page.locator("#proposal-expected").fill("2")
+        with page.expect_download() as proposal_event:
+            page.get_by_role("button", name="Export scenario proposal", exact=True).click()
+        proposal_path = output / "scenario-proposal.json"
+        proposal_event.value.save_as(proposal_path)
+        expect(page.locator("#author-result")).to_contain_text("full Python validation and allocation are still required")
+        import subprocess
+        import sys
+        subprocess.run([sys.executable, "simulation/readiness_benchmark/contribution.py", str(proposal_path)], cwd=ROOT, check=True)
+        page.locator("#edit-field").select_option("capacity_liters")
+        page.locator("#edit-value").fill("-1")
+        page.get_by_role("button", name="Export scenario proposal", exact=True).click()
+        expect(page.locator("#author-result")).to_contain_text("capacity must be positive")
+        page.screenshot(path=str(output / "author-mobile.png"), full_page=True)
         assert not errors, errors
         browser.close()
     print("PASS: six-case navigation, checkpoint results, unknown state, candidate selection, deep links, JSON download, mobile layout, keyboard activation, and no JavaScript errors")
