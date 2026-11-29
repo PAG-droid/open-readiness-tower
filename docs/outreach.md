@@ -54,6 +54,58 @@ no code or confidential information is needed.
 
 Walkthrough: https://github.com/PAG-droid/open-readiness-tower/blob/main/docs/commitment-change-demo.md
 
+## New benchmark follow-up
+
+A backup manufacturing slot can be available while the response plan remains
+infeasible.
+
+I have added six synthetic cases to OpenReadiness to examine that distinction.
+They cover expired commitments, shared equipment, incompatible platforms,
+unavailable cold storage, missing evidence, and recovery.
+
+In the recovery case, an expired commitment removes one program's allocation.
+A backup reactor becomes available, but the system still cannot allocate the
+program because its required cold storage is unavailable. Feasibility returns
+only after that dependency changes. The corrective action remains proposed for
+human review.
+
+The new report can be explored in a browser without installing anything. It shows
+which constraints block an option and which information is unresolved. It uses
+synthetic, precomputed results; it does not establish operational readiness or
+authorize action.
+
+I would welcome one counterexample from people working in manufacturing,
+preparedness coordination, or optimization. Which assumption fails in practice?
+What would you need to see before treating the backup option as executable?
+
+https://PAG-droid.github.io/open-readiness-tower/
+
+#OpenSource #PandemicPreparedness #GlobalHealth
+
+## Three targeted invitations — drafts, not sent
+
+**Manufacturing specialist:** I would value a short review of the shared-equipment
+and blocked-backup cases in OpenReadiness. They assume an explicit equipment
+identity, full-slot occupancy, and immediate transfer to declared cold storage.
+Could you identify one operational dependency or assumption that would make the
+reported backup unusable? A synthetic counterexample is enough; no confidential
+information is needed.
+
+**Preparedness coordinator:** Could you review the recovery case in OpenReadiness?
+An expired commitment creates a proposed action; later recovery does not close it.
+I would value your view on the accountable owner, evidence they should request,
+and who can authorize the next step. One concrete scenario would be useful.
+
+**Optimization engineer:** Could you challenge OpenReadiness's fixed-window
+allocation benchmark? It models equipment exclusivity, existing reservations,
+cumulative cold-storage capacity, and missing evidence. The objective maximizes
+allocated programs with an explicit ID tie-break. A counterexample, independent
+reproduction, or narrowly scoped improvement would help.
+
+For each invitation, include the interactive report and reviewer guide:
+https://PAG-droid.github.io/open-readiness-tower/
+https://github.com/PAG-droid/open-readiness-tower/blob/main/docs/reviewer-guide.md
+
 ## Python and optimization communities
 
 Looking for a small open-source contribution? OpenReadiness has scoped tasks for

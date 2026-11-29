@@ -1,0 +1,201 @@
+{
+  "case_id": "05_missing_evidence",
+  "title": "Unknown is not available",
+  "question": "How should the report represent an incomplete commitment record?",
+  "checkpoints": [
+    {
+      "day": 0,
+      "description": "The primary offer has no evidence metadata. Its eligibility is unresolved.",
+      "plan": {
+        "scenario_id": "readiness-100d",
+        "as_of": "2026-12-01T00:00:00+00:00",
+        "horizon_start": "2026-12-01T00:00:00+00:00",
+        "horizon_end": "2027-03-11T00:00:00+00:00",
+        "human_owner": "synthetic_readiness_officer", "reservation_inventory_complete": true,
+        "demands": [
+          {
+            "candidate_id": "program_alpha",
+            "platform": "MRNA",
+            "volume_liters": 1000,
+            "earliest_start": "2027-01-25T00:00:00+00:00",
+            "latest_end": "2027-03-11T00:00:00+00:00",
+            "production_hours": 200,
+            "cold_chain_required": true,
+            "cold_volume_liters": 100,
+            "storage_temp_c": -80
+          },
+          {
+            "candidate_id": "program_beta",
+            "platform": "VIRAL_VECTOR",
+            "volume_liters": 1000,
+            "earliest_start": "2027-01-25T00:00:00+00:00",
+            "latest_end": "2027-03-11T00:00:00+00:00",
+            "production_hours": 200,
+            "cold_chain_required": true,
+            "cold_volume_liters": 100,
+            "storage_temp_c": -80
+          }
+        ],
+        "resources": [
+          {
+            "resource_id": "reactor_a",
+            "facility_id": "synthetic_site",
+            "kind": "BIOREACTOR",
+            "capacity_liters": 2500,
+            "start": "2026-12-01T00:00:00+00:00",
+            "end": "2027-03-11T00:00:00+00:00",
+            "status": "AVAILABLE",
+            "evidence": {
+              "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "observed_at": "2026-12-01T00:00:00+00:00",
+              "valid_until": "2027-03-12T00:00:00+00:00"
+            }
+          },
+          {
+            "resource_id": "reactor_b",
+            "facility_id": "synthetic_site",
+            "kind": "BIOREACTOR",
+            "capacity_liters": 2500,
+            "start": "2026-12-01T00:00:00+00:00",
+            "end": "2027-03-11T00:00:00+00:00",
+            "status": "AVAILABLE",
+            "evidence": {
+              "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "observed_at": "2026-12-01T00:00:00+00:00",
+              "valid_until": "2027-03-12T00:00:00+00:00"
+            }
+          },
+          {
+            "resource_id": "reactor_backup",
+            "facility_id": "synthetic_site",
+            "kind": "BIOREACTOR",
+            "capacity_liters": 2500,
+            "start": "2026-12-01T00:00:00+00:00",
+            "end": "2027-03-11T00:00:00+00:00",
+            "status": "AVAILABLE",
+            "evidence": {
+              "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "observed_at": "2026-12-01T00:00:00+00:00",
+              "valid_until": "2027-03-12T00:00:00+00:00"
+            }
+          },
+          {
+            "resource_id": "cold_a",
+            "facility_id": "synthetic_site",
+            "kind": "COLD_STORAGE",
+            "capacity_liters": 150,
+            "start": "2026-12-01T00:00:00+00:00",
+            "end": "2027-03-11T00:00:00+00:00",
+            "status": "AVAILABLE",
+            "evidence": {
+              "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "observed_at": "2026-12-01T00:00:00+00:00",
+              "valid_until": "2027-03-12T00:00:00+00:00"
+            },
+            "temperature_min_c": -90,
+            "temperature_max_c": -15
+          },
+          {
+            "resource_id": "cold_b",
+            "facility_id": "synthetic_site",
+            "kind": "COLD_STORAGE",
+            "capacity_liters": 150,
+            "start": "2026-12-01T00:00:00+00:00",
+            "end": "2027-03-11T00:00:00+00:00",
+            "status": "AVAILABLE",
+            "evidence": {
+              "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "observed_at": "2026-12-01T00:00:00+00:00",
+              "valid_until": "2027-03-12T00:00:00+00:00"
+            },
+            "temperature_min_c": -90,
+            "temperature_max_c": -15
+          },
+          {
+            "resource_id": "cold_backup",
+            "facility_id": "synthetic_site",
+            "kind": "COLD_STORAGE",
+            "capacity_liters": 150,
+            "start": "2026-12-01T00:00:00+00:00",
+            "end": "2027-03-11T00:00:00+00:00",
+            "status": "UNAVAILABLE",
+            "evidence": {
+              "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "observed_at": "2026-12-01T00:00:00+00:00",
+              "valid_until": "2027-03-12T00:00:00+00:00"
+            },
+            "temperature_min_c": -90,
+            "temperature_max_c": -15
+          }
+        ],
+        "offers": [
+          {
+            "slot_id": "slot_alpha",
+            "resource_id": "reactor_a",
+            "platforms": [
+              "MRNA"
+            ],
+            "status": "AVAILABLE",
+            "start": "2027-01-30T00:00:00+00:00",
+            "end": "2027-02-09T00:00:00+00:00",
+            "evidence": {
+              "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "observed_at": "2026-12-01T00:00:00+00:00",
+              "valid_until": "2027-03-12T00:00:00+00:00"
+            },
+            "cold_resource_id": "cold_a",
+            "cold_window": {
+              "start": "2027-02-09T00:00:00+00:00",
+              "end": "2027-02-14T00:00:00+00:00"
+            }
+          },
+          {
+            "slot_id": "slot_beta",
+            "resource_id": "reactor_b",
+            "platforms": [
+              "VIRAL_VECTOR"
+            ],
+            "status": "AVAILABLE",
+            "start": "2027-01-30T00:00:00+00:00",
+            "end": "2027-02-09T00:00:00+00:00",
+            "evidence": null,
+            "cold_resource_id": "cold_b",
+            "cold_window": {
+              "start": "2027-02-09T00:00:00+00:00",
+              "end": "2027-02-14T00:00:00+00:00"
+            }
+          },
+          {
+            "slot_id": "slot_backup",
+            "resource_id": "reactor_backup",
+            "platforms": [
+              "VIRAL_VECTOR"
+            ],
+            "status": "UNAVAILABLE",
+            "start": "2027-01-30T00:00:00+00:00",
+            "end": "2027-02-09T00:00:00+00:00",
+            "evidence": {
+              "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "observed_at": "2026-12-01T00:00:00+00:00",
+              "valid_until": "2027-03-12T00:00:00+00:00"
+            },
+            "cold_resource_id": "cold_backup",
+            "cold_window": {
+              "start": "2027-02-09T00:00:00+00:00",
+              "end": "2027-02-14T00:00:00+00:00"
+            }
+          }
+        ],
+        "reservations": []
+      },
+      "expected_allocated": 1,
+      "expected_reasons": [
+        {
+          "candidate_id": "program_beta",
+          "slot_id": "slot_beta",
+          "code": "MISSING_EVIDENCE"
+        }
+      ]
+    }
+  ]
+}

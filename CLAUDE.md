@@ -39,9 +39,11 @@ While OpenReadiness is architected as a domain-agnostic control tower for comple
 
 The 100-day timeline defines the reference benchmark for development; the current
 synthetic replay does not yet validate an end-to-end 100-day response or all of
-these resource domains. Current allocation prevents reuse of a single slot and
-excludes expired evidence metadata; cross-slot facility collisions remain future
-work.
+these resource domains. The original allocator prevents reuse of a single slot
+and excludes expired evidence metadata. The separate readiness benchmark also
+checks fixed windows, shared equipment, existing reservations, and cold-storage
+dependencies when explicit resource identities and required inputs are supplied.
+Neither path independently verifies evidence or authorizes operations.
 
 ## 3-Phase Engineering Roadmap
 
@@ -62,6 +64,12 @@ allowlisted mock CMO documents to validated events, Redis Streams, deterministic
 allocation, and durable `PROPOSED` actions. Candidate-event streaming, general
 regulatory/contract ingestion, and the remaining dependencies below are still open.
 See [the demonstration and its limits](docs/commitment-change-demo.md).
+
+The [readiness benchmark](docs/readiness-benchmark.md) adds a separate strict
+fixed-window planner and a browser-readable synthetic report. It checks equipment
+collisions, existing commitments, cold-storage capacity/temperature, and explicit
+unknowns. Formulation, transit, event-runtime integration of this planner, and
+general dependency graphs remain open. This report is not the Phase 3 dashboard.
 
 - [ ] Connect Redis/NATS event bus to stream candidate intervention payloads to workers.
 - [ ] Implement bounded agent runtime manifests (`services/agent_runtime`) to parse mock regulatory filings and CMO contracts into structured `ActionRecord` payloads.
