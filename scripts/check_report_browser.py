@@ -49,6 +49,7 @@ def main():
         page.get_by_role("button", name="Recovery requires the whole chain").click()
         page.get_by_role("button", name="Day 45", exact=True).click()
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Mobile page overflows horizontally"
+        assert page.locator(".bar").evaluate_all("bars => bars.every(b => { const r=b.getBoundingClientRect(); return r.left>=0 && r.right<=innerWidth; })"), "Mobile reservation bars must be visible without horizontal scrolling"
         page.screenshot(path=str(output / "mobile.png"), full_page=True)
         page.locator("#timeline button").last.focus()
         page.keyboard.press("Enter")
