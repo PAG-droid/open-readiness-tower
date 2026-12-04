@@ -2,4 +2,4 @@
 -e ./packages/fsm_engine
 -e .
 pytest>=9.2.0,<10
-fakeredis>=2.23,<3
+fakeredis>=2.41.0,<3
