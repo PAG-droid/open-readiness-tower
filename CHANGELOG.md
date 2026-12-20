@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add virtual partners: a closed, distribution-only schema for synthetic
+  manufacturer nodes, eight archetype fixtures, and a federation composer with
+  reproducible per-node parameter draws. All nodes are tagged synthetic and
+  uncalibrated.
 - Add a synthetic outbreak-scenario generator over independent, configurable
   axes, with the public scenario and its hidden truth as separate objects.
   Same seed and replicate reproduce byte-identical JSON. Pathogens are coarse

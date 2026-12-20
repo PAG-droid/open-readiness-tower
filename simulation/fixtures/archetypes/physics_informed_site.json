@@ -1,0 +1,105 @@
+{
+  "archetype": "physics_informed_site",
+  "capacity": {
+    "platforms_installed": [
+      "MRNA",
+      "RECOMBINANT_PROTEIN"
+    ],
+    "lines": 2,
+    "changeover_days": {
+      "dist": "triangular",
+      "low": 3,
+      "mode": 6,
+      "high": 12
+    },
+    "surge_multiplier": {
+      "dist": "uniform",
+      "low": 1.0,
+      "high": 1.6
+    },
+    "drug_substance_capacity_per_run": {
+      "value": 1.5,
+      "unit": "illustrative_batch"
+    },
+    "fill_finish_capacity_per_day": {
+      "value": 1,
+      "unit": "illustrative_batch"
+    }
+  },
+  "capability": {
+    "platform_fit": {
+      "MRNA": {
+        "dist": "beta",
+        "a": 6,
+        "b": 2
+      },
+      "RECOMBINANT_PROTEIN": {
+        "dist": "beta",
+        "a": 6,
+        "b": 2
+      }
+    },
+    "process_yield": {
+      "MRNA": {
+        "dist": "beta",
+        "a": 6,
+        "b": 2
+      },
+      "RECOMBINANT_PROTEIN": {
+        "dist": "beta",
+        "a": 6,
+        "b": 2
+      }
+    },
+    "deviation_rate": {
+      "dist": "poisson",
+      "lambda": 1.2
+    },
+    "tech_transfer_speed": {
+      "dist": "lognormal",
+      "mu": -0.3,
+      "sigma": 0.25
+    },
+    "regulatory_maturity": {
+      "review_time_days": {
+        "dist": "triangular",
+        "low": 20,
+        "mode": 40,
+        "high": 100
+      }
+    }
+  },
+  "data_maturity": {
+    "state": "ready",
+    "attestation_latency_days": {
+      "dist": "geometric",
+      "p": 0.6
+    },
+    "completeness_fraction": {
+      "dist": "beta",
+      "a": 7,
+      "b": 2
+    },
+    "machine_readable": "full"
+  },
+  "behaviour": {
+    "sharing_ladder_rung": 4,
+    "willingness_to_federate": {
+      "dist": "beta",
+      "a": 6,
+      "b": 2
+    },
+    "negotiation_style": "eager",
+    "running_cost_sensitivity": "low",
+    "trust_in_host": {
+      "dist": "beta",
+      "a": 5,
+      "b": 2
+    },
+    "responsiveness_under_disruption": "steady"
+  },
+  "calibration": {
+    "source": "uncalibrated",
+    "calibrated_against": null
+  }
+}

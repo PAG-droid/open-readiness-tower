@@ -1,0 +1,116 @@
+{
+  "archetype": "established_dcvm_highvolume",
+  "capacity": {
+    "platforms_installed": [
+      "MRNA",
+      "RECOMBINANT_PROTEIN",
+      "VIRAL_VECTOR"
+    ],
+    "lines": 8,
+    "changeover_days": {
+      "dist": "triangular",
+      "low": 5,
+      "mode": 10,
+      "high": 21
+    },
+    "surge_multiplier": {
+      "dist": "uniform",
+      "low": 1.0,
+      "high": 1.5
+    },
+    "drug_substance_capacity_per_run": {
+      "value": 4,
+      "unit": "illustrative_batch"
+    },
+    "fill_finish_capacity_per_day": {
+      "value": 6,
+      "unit": "illustrative_batch"
+    }
+  },
+  "capability": {
+    "platform_fit": {
+      "MRNA": {
+        "dist": "beta",
+        "a": 4,
+        "b": 3
+      },
+      "RECOMBINANT_PROTEIN": {
+        "dist": "beta",
+        "a": 8,
+        "b": 2
+      },
+      "VIRAL_VECTOR": {
+        "dist": "beta",
+        "a": 5,
+        "b": 3
+      }
+    },
+    "process_yield": {
+      "MRNA": {
+        "dist": "beta",
+        "a": 4,
+        "b": 3
+      },
+      "RECOMBINANT_PROTEIN": {
+        "dist": "beta",
+        "a": 7,
+        "b": 2
+      },
+      "VIRAL_VECTOR": {
+        "dist": "beta",
+        "a": 5,
+        "b": 3
+      }
+    },
+    "deviation_rate": {
+      "dist": "poisson",
+      "lambda": 1.5
+    },
+    "tech_transfer_speed": {
+      "dist": "lognormal",
+      "mu": -0.1,
+      "sigma": 0.25
+    },
+    "regulatory_maturity": {
+      "review_time_days": {
+        "dist": "triangular",
+        "low": 15,
+        "mode": 30,
+        "high": 90
+      }
+    }
+  },
+  "data_maturity": {
+    "state": "separate_systems",
+    "attestation_latency_days": {
+      "dist": "geometric",
+      "p": 0.4
+    },
+    "completeness_fraction": {
+      "dist": "beta",
+      "a": 5,
+      "b": 2
+    },
+    "machine_readable": "partial"
+  },
+  "behaviour": {
+    "sharing_ladder_rung": 3,
+    "willingness_to_federate": {
+      "dist": "beta",
+      "a": 4,
+      "b": 3
+    },
+    "negotiation_style": "pragmatic",
+    "running_cost_sensitivity": "medium",
+    "trust_in_host": {
+      "dist": "beta",
+      "a": 4,
+      "b": 3
+    },
+    "responsiveness_under_disruption": "steady"
+  },
+  "calibration": {
+    "source": "uncalibrated",
+    "calibrated_against": null
+  }
+}

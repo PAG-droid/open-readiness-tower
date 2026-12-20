@@ -43,6 +43,18 @@ results exchanged instead of proprietary source documents.
   post-run scoring only. Pathogen detail is deliberately limited to archetype
   labels. Scenarios are not yet consumed by the planner, a network model, or a
   Monte-Carlo runner, and the axes are uncalibrated assumptions.
+- Virtual partners (`open_readiness_schemas.partners`) are synthetic
+  manufacturer nodes with capacity, capability, data-maturity and behaviour
+  blocks. Every numeric field is a distribution or a quantity in the unit
+  `illustrative_batch`; the schema has no field for a real capacity figure, and
+  calibration is fixed to `uncalibrated`. The schema is closed to free text:
+  archetypes are a fixed list of eight, labels are derived from the archetype,
+  regions are `illustrative_region_A`–`Z`, and ids are `VP-NN`. Eight archetype
+  fixtures live in `simulation/fixtures/archetypes/`, and
+  `simulation/twin/federation.py` composes a federation and samples per-node
+  parameter draws from streams keyed by node id. Virtual partners are never real
+  capacity. They do not yet emit attested status, feed the planner, or change
+  behaviour over simulated time.
 - A command-line replay selects synthetic fixtures, runs allocation, and advances
   allocated actions through APPROVED and ACCEPTED. Included scenarios cover
   successful allocation, capacity shortage, and incompatible platforms.
