@@ -18,6 +18,9 @@
   reproducible replicates. The action engine accepts an injected clock and
   rejects transitions stamped earlier than the previous one; default wall-clock
   timestamps are unchanged. Replace deprecated `datetime.utcnow()` defaults.
+- Use neutral synthetic identifiers in fixtures (`cmo_site_alpha`,
+  `cmo_site_beta`) and remove an external-organization reference from the
+  benchmark guide, so public material carries no real sites or affiliations.
 - Add browser export of bounded synthetic scenario proposals, with a Python
   validator that expands a pinned reference fixture and evaluates the expected
   allocation count. Export alone does not run the solver or authorize actions.
