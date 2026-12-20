@@ -1,0 +1,105 @@
+{
+  "archetype": "reluctant_sharer",
+  "capacity": {
+    "platforms_installed": [
+      "MRNA",
+      "RECOMBINANT_PROTEIN"
+    ],
+    "lines": 4,
+    "changeover_days": {
+      "dist": "triangular",
+      "low": 3,
+      "mode": 7,
+      "high": 14
+    },
+    "surge_multiplier": {
+      "dist": "uniform",
+      "low": 1.0,
+      "high": 1.7
+    },
+    "drug_substance_capacity_per_run": {
+      "value": 3,
+      "unit": "illustrative_batch"
+    },
+    "fill_finish_capacity_per_day": {
+      "value": 3,
+      "unit": "illustrative_batch"
+    }
+  },
+  "capability": {
+    "platform_fit": {
+      "MRNA": {
+        "dist": "beta",
+        "a": 7,
+        "b": 2
+      },
+      "RECOMBINANT_PROTEIN": {
+        "dist": "beta",
+        "a": 7,
+        "b": 2
+      }
+    },
+    "process_yield": {
+      "MRNA": {
+        "dist": "beta",
+        "a": 7,
+        "b": 2
+      },
+      "RECOMBINANT_PROTEIN": {
+        "dist": "beta",
+        "a": 7,
+        "b": 2
+      }
+    },
+    "deviation_rate": {
+      "dist": "poisson",
+      "lambda": 1.2
+    },
+    "tech_transfer_speed": {
+      "dist": "lognormal",
+      "mu": 0.0,
+      "sigma": 0.3
+    },
+    "regulatory_maturity": {
+      "review_time_days": {
+        "dist": "triangular",
+        "low": 15,
+        "mode": 35,
+        "high": 90
+      }
+    }
+  },
+  "data_maturity": {
+    "state": "separate_systems",
+    "attestation_latency_days": {
+      "dist": "geometric",
+      "p": 0.2
+    },
+    "completeness_fraction": {
+      "dist": "beta",
+      "a": 3,
+      "b": 4
+    },
+    "machine_readable": "partial"
+  },
+  "behaviour": {
+    "sharing_ladder_rung": 1,
+    "willingness_to_federate": {
+      "dist": "beta",
+      "a": 1.5,
+      "b": 5
+    },
+    "negotiation_style": "reluctant",
+    "running_cost_sensitivity": "high",
+    "trust_in_host": {
+      "dist": "beta",
+      "a": 1.5,
+      "b": 5
+    },
+    "responsiveness_under_disruption": "drops_out"
+  },
+  "calibration": {
+    "source": "uncalibrated",
+    "calibrated_against": null
+  }
+}

@@ -1,0 +1,112 @@
+{
+  "archetype": "cmo_fillfinish",
+  "capacity": {
+    "platforms_installed": [
+      "MRNA",
+      "RECOMBINANT_PROTEIN",
+      "VIRAL_VECTOR"
+    ],
+    "lines": 2,
+    "changeover_days": {
+      "dist": "triangular",
+      "low": 2,
+      "mode": 4,
+      "high": 10
+    },
+    "surge_multiplier": {
+      "dist": "uniform",
+      "low": 1.0,
+      "high": 1.6
+    },
+    "fill_finish_capacity_per_day": {
+      "value": 5,
+      "unit": "illustrative_batch"
+    }
+  },
+  "capability": {
+    "platform_fit": {
+      "MRNA": {
+        "dist": "beta",
+        "a": 6,
+        "b": 2
+      },
+      "RECOMBINANT_PROTEIN": {
+        "dist": "beta",
+        "a": 6,
+        "b": 2
+      },
+      "VIRAL_VECTOR": {
+        "dist": "beta",
+        "a": 6,
+        "b": 2
+      }
+    },
+    "process_yield": {
+      "MRNA": {
+        "dist": "beta",
+        "a": 8,
+        "b": 2
+      },
+      "RECOMBINANT_PROTEIN": {
+        "dist": "beta",
+        "a": 8,
+        "b": 2
+      },
+      "VIRAL_VECTOR": {
+        "dist": "beta",
+        "a": 8,
+        "b": 2
+      }
+    },
+    "deviation_rate": {
+      "dist": "poisson",
+      "lambda": 1.0
+    },
+    "tech_transfer_speed": {
+      "dist": "lognormal",
+      "mu": -0.2,
+      "sigma": 0.25
+    },
+    "regulatory_maturity": {
+      "review_time_days": {
+        "dist": "triangular",
+        "low": 15,
+        "mode": 30,
+        "high": 75
+      }
+    }
+  },
+  "data_maturity": {
+    "state": "ready",
+    "attestation_latency_days": {
+      "dist": "geometric",
+      "p": 0.5
+    },
+    "completeness_fraction": {
+      "dist": "beta",
+      "a": 6,
+      "b": 2
+    },
+    "machine_readable": "full"
+  },
+  "behaviour": {
+    "sharing_ladder_rung": 3,
+    "willingness_to_federate": {
+      "dist": "beta",
+      "a": 5,
+      "b": 3
+    },
+    "negotiation_style": "pragmatic",
+    "running_cost_sensitivity": "medium",
+    "trust_in_host": {
+      "dist": "beta",
+      "a": 4,
+      "b": 3
+    },
+    "responsiveness_under_disruption": "steady"
+  },
+  "calibration": {
+    "source": "uncalibrated",
+    "calibrated_against": null
+  }
+}

@@ -1,0 +1,94 @@
+{
+  "archetype": "unsettled_science_site",
+  "capacity": {
+    "platforms_installed": [
+      "VIRAL_VECTOR"
+    ],
+    "lines": 2,
+    "changeover_days": {
+      "dist": "triangular",
+      "low": 5,
+      "mode": 9,
+      "high": 18
+    },
+    "surge_multiplier": {
+      "dist": "uniform",
+      "low": 1.0,
+      "high": 1.5
+    },
+    "drug_substance_capacity_per_run": {
+      "value": 1,
+      "unit": "illustrative_batch"
+    },
+    "fill_finish_capacity_per_day": {
+      "value": 1,
+      "unit": "illustrative_batch"
+    }
+  },
+  "capability": {
+    "platform_fit": {
+      "VIRAL_VECTOR": {
+        "dist": "beta",
+        "a": 2,
+        "b": 2
+      }
+    },
+    "process_yield": {
+      "VIRAL_VECTOR": {
+        "dist": "beta",
+        "a": 3,
+        "b": 3
+      }
+    },
+    "deviation_rate": {
+      "dist": "poisson",
+      "lambda": 2.5
+    },
+    "tech_transfer_speed": {
+      "dist": "lognormal",
+      "mu": 0.2,
+      "sigma": 0.5
+    },
+    "regulatory_maturity": {
+      "review_time_days": {
+        "dist": "triangular",
+        "low": 40,
+        "mode": 75,
+        "high": 180
+      }
+    }
+  },
+  "data_maturity": {
+    "state": "science_unsettled",
+    "attestation_latency_days": {
+      "dist": "geometric",
+      "p": 0.3
+    },
+    "completeness_fraction": {
+      "dist": "beta",
+      "a": 3,
+      "b": 3
+    },
+    "machine_readable": "partial"
+  },
+  "behaviour": {
+    "sharing_ladder_rung": 2,
+    "willingness_to_federate": {
+      "dist": "beta",
+      "a": 3,
+      "b": 3
+    },
+    "negotiation_style": "pragmatic",
+    "running_cost_sensitivity": "medium",
+    "trust_in_host": {
+      "dist": "beta",
+      "a": 3,
+      "b": 3
+    },
+    "responsiveness_under_disruption": "degrades"
+  },
+  "calibration": {
+    "source": "uncalibrated",
+    "calibrated_against": null
+  }
+}
