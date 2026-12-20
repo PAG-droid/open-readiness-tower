@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add simulation primitives: validated parameter distributions, a provenance
+  label for non-operational records, and independent named random streams for
+  reproducible replicates. The action engine accepts an injected clock and
+  rejects transitions stamped earlier than the previous one; default wall-clock
+  timestamps are unchanged. Replace deprecated `datetime.utcnow()` defaults.
 - Add browser export of bounded synthetic scenario proposals, with a Python
   validator that expands a pinned reference fixture and evaluates the expected
   allocation count. Export alone does not run the solver or authorize actions.

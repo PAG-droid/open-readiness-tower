@@ -1,5 +1,5 @@
 import unittest
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from open_readiness_schemas.models import ActionRecord, ActionState
 from open_readiness_fsm.engine import ActionStateMachine, InvalidStateTransitionError
 
@@ -64,6 +64,72 @@ class TestActionStateMachine(unittest.TestCase):
         fsm = ActionStateMachine(record)
         with self.assertRaises(ValueError):
             fsm.transition_to(ActionState.VERIFIED, actor_id="agent", reason="No hash provided")
+
+
+def _record(**overrides):
+    fields = dict(
+        action_id="act_sim", domain="MANUFACTURING", title="Reserve synthetic slot",
+        description="Simulated reservation", assigned_human_owner="owner@ops.org",
+        executing_partner_id="virtual_site_1",
+    )
+    fields.update(overrides)
+    return ActionRecord(**fields)
+
+
+class SimulatedClock:
+    def __init__(self, start):
+        self.now = start
+
+    def __call__(self):
+        return self.now
+
+
+class TestInjectedClock(unittest.TestCase):
+    def test_transitions_stamp_the_injected_time(self):
+        clock = SimulatedClock(datetime(2031, 3, 1, tzinfo=UTC))
+        fsm = ActionStateMachine(_record(), clock=clock)
+        fsm.transition_to(ActionState.APPROVED, actor_id="lead@ops.org", reason="Simulated day 0")
+        clock.now += timedelta(days=12)
+        fsm.transition_to(ActionState.ACCEPTED, actor_id="virtual_site_1", reason="Simulated day 12")
+
+        self.assertEqual(fsm.record.updated_at, datetime(2031, 3, 13, tzinfo=UTC))
+        self.assertEqual(
+            [entry["timestamp"] for entry in fsm.audit_log],
+            ["2031-03-01T00:00:00+00:00", "2031-03-13T00:00:00+00:00"],
+        )
+
+    def test_equal_timestamps_are_allowed(self):
+        clock = SimulatedClock(datetime(2031, 3, 1))
+        fsm = ActionStateMachine(_record(), clock=clock)
+        fsm.transition_to(ActionState.APPROVED, actor_id="lead", reason="same tick")
+        fsm.transition_to(ActionState.ACCEPTED, actor_id="site", reason="same tick")
+        self.assertEqual(fsm.current_state, ActionState.ACCEPTED)
+
+    def test_time_going_backwards_is_rejected_without_side_effects(self):
+        clock = SimulatedClock(datetime(2031, 3, 10, tzinfo=UTC))
+        fsm = ActionStateMachine(_record(), clock=clock)
+        fsm.transition_to(ActionState.APPROVED, actor_id="lead", reason="day 10")
+        before = (fsm.record.model_copy(deep=True), list(fsm.audit_log))
+        clock.now = datetime(2031, 3, 9, 23, 0)  # naive, compared as UTC: one hour earlier
+        with self.assertRaises(InvalidStateTransitionError):
+            fsm.transition_to(ActionState.ACCEPTED, actor_id="site", reason="stale clock")
+        self.assertEqual((fsm.record, fsm.audit_log), before)
+
+    def test_rejected_verification_does_not_append_evidence(self):
+        clock = SimulatedClock(datetime(2031, 1, 2))
+        fsm = ActionStateMachine(_record(state=ActionState.EXECUTING), clock=clock)
+        fsm.transition_to(ActionState.COMPLETED, actor_id="site", reason="done")
+        clock.now = datetime(2031, 1, 1)
+        with self.assertRaises(InvalidStateTransitionError):
+            fsm.transition_to(ActionState.VERIFIED, actor_id="auditor", reason="late", evidence_hash="h")
+        self.assertEqual(fsm.record.evidence_hashes, [])
+        self.assertEqual(fsm.current_state, ActionState.COMPLETED)
+
+    def test_default_clock_keeps_naive_utc_timestamps(self):
+        fsm = ActionStateMachine(_record())
+        fsm.transition_to(ActionState.APPROVED, actor_id="lead", reason="wall clock")
+        self.assertIsNone(fsm.record.updated_at.tzinfo)
+        self.assertNotIn("+", fsm.audit_log[0]["timestamp"])
 
 
 if __name__ == "__main__":
