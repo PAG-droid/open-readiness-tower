@@ -17,7 +17,7 @@
   "slots": [
     {
       "slot_id": "slot_cmo_asia_02",
-      "facility_id": "cmo_site_singapore",
+      "facility_id": "cmo_site_beta",
       "facility_country": "SG",
       "supported_platforms": [
         "VIRAL_VECTOR",
