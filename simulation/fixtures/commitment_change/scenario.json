@@ -43,11 +43,11 @@
       "status": "AVAILABLE",
       "evidence_hash": "synthetic-placeholder-not-proof",
       "evidence_expires_at": "2027-05-01T00:00:00Z",
-      "facility_id": "cmo_site_frankfurt"
+      "facility_id": "cmo_site_alpha"
     },
     {
       "slot_id": "slot_beta",
-      "facility_id": "cmo_site_singapore",
+      "facility_id": "cmo_site_beta",
       "facility_country": "SG",
       "supported_platforms": [
         "VIRAL_VECTOR",

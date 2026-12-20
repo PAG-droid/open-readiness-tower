@@ -38,11 +38,11 @@
       "status": "AVAILABLE",
       "evidence_hash": "sha256_verified_reservation_europe_01",
       "evidence_expires_at": "2027-03-01T00:00:00",
-      "facility_id": "cmo_site_frankfurt"
+      "facility_id": "cmo_site_alpha"
     },
     {
       "slot_id": "slot_cmo_asia_02",
-      "facility_id": "cmo_site_singapore",
+      "facility_id": "cmo_site_beta",
       "facility_country": "SG",
       "supported_platforms": [
         "VIRAL_VECTOR",

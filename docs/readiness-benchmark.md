@@ -100,11 +100,11 @@ To create a counterexample, use the report's authoring form and follow the
 data-only edit, pinned to a source fixture and checkpoint. Full validation and
 allocation run in Python, not in the browser.
 
-CEPI's [manufacturing technical resources](https://cepi-tr.tghn.org/manufacturing/)
-describe a rapid-response framework with coordinated activities across CMC and
-related functions. They provide context for asking about missing dependencies.
-These synthetic cases are our design choices, not CEPI-validated scenarios or an
-endorsed implementation of its framework.
+Rapid-response manufacturing depends on coordinated activities across CMC and
+related functions, which is why the cases ask about missing dependencies rather
+than capacity alone. These synthetic cases are design choices made for this
+repository. They are not validated by, or an implementation of, any
+organization's framework.
 
 The [reviewer guide](reviewer-guide.md) includes three targeted review briefs.
 Use the report's counterexample link to open a prefilled issue for a particular
