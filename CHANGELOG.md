@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add simulation primitives: validated parameter distributions, a provenance
+  label for non-operational records, and independent named random streams for
+  reproducible replicates. The action engine accepts an injected clock and
+  rejects transitions stamped earlier than the previous one; default wall-clock
+  timestamps are unchanged. Replace deprecated `datetime.utcnow()` defaults.
 - Use neutral synthetic identifiers in fixtures (`cmo_site_alpha`,
   `cmo_site_beta`) and remove an external-organization reference from the
   benchmark guide, so public material carries no real sites or affiliations.

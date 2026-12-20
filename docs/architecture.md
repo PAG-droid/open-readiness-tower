@@ -24,6 +24,16 @@ results exchanged instead of proprietary source documents.
 - A six-state engine enforces sequential transitions and records an in-memory
   audit entry for each transition. The final transition requires a nonempty
   evidence string.
+- Simulation primitives (`open_readiness_schemas.simulation`) provide parameter
+  distributions (triangular, uniform, beta, Poisson, lognormal, geometric) that
+  reject bare numbers, a `Provenance` label (`synthetic` or `simulated`), and
+  named random streams seeded from `(base_seed, replicate, stream)`, so drawing
+  from one stream never shifts another. The action engine accepts an injected
+  clock, so a simulation can stamp transitions with simulated time; transition
+  times within one machine may not go backwards. These are groundwork for
+  synthetic scenario generation. No scenario generator, virtual partner model,
+  or Monte-Carlo runner exists yet, and sampled values are assumptions, not
+  evidence.
 - A command-line replay selects synthetic fixtures, runs allocation, and advances
   allocated actions through APPROVED and ACCEPTED. Included scenarios cover
   successful allocation, capacity shortage, and incompatible platforms.

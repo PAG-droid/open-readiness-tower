@@ -3,7 +3,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field, HttpUrl, field_validator, model_validator
 
-from .timestamps import as_utc
+from .timestamps import as_utc, naive_utc_now
 
 
 class ActionState(str, Enum):
@@ -24,8 +24,8 @@ class ActionRecord(BaseModel):
     assigned_human_owner: str = Field(..., description="Accountable human owner ID/email")
     executing_partner_id: str = Field(..., description="Entity executing the task")
     evidence_hashes: List[str] = Field(default_factory=list, description="SHA-256 cryptographic proof hashes")
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=naive_utc_now)
+    updated_at: datetime = Field(default_factory=naive_utc_now)
     verification_deadline: Optional[datetime] = None
 
 
@@ -45,7 +45,7 @@ class CandidateIntervention(BaseModel):
     bioreactor_volume_liters_required: float = Field(gt=0, allow_inf_nan=False)
     storage_temp_celsius: float
     regulatory_target_regions: List[str]
-    timestamp_emitted: datetime = Field(default_factory=datetime.utcnow)
+    timestamp_emitted: datetime = Field(default_factory=naive_utc_now)
 
 
 class SlotStatus(str, Enum):
