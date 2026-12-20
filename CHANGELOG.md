@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add a synthetic outbreak-scenario generator over independent, configurable
+  axes, with the public scenario and its hidden truth as separate objects.
+  Same seed and replicate reproduce byte-identical JSON. Pathogens are coarse
+  archetype labels only.
 - Add simulation primitives: validated parameter distributions, a provenance
   label for non-operational records, and independent named random streams for
   reproducible replicates. The action engine accepts an injected clock and

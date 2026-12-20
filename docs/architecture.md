@@ -31,9 +31,18 @@ results exchanged instead of proprietary source documents.
   from one stream never shifts another. The action engine accepts an injected
   clock, so a simulation can stamp transitions with simulated time; transition
   times within one machine may not go backwards. These are groundwork for
-  synthetic scenario generation. No scenario generator, virtual partner model,
-  or Monte-Carlo runner exists yet, and sampled values are assumptions, not
-  evidence.
+  synthetic scenario generation. Sampled values are assumptions, not evidence.
+- A synthetic outbreak-scenario generator (`simulation/scenarios/generator.py`)
+  samples independent axes from `simulation/fixtures/scenario_axes.json`:
+  coarse pathogen archetype labels (including a no-family draw), novelty,
+  platform decision, synthetic nodes offline on Day 0 with optional return,
+  degraded connectivity, material shocks, per-node data maturity, and warning
+  before Day 0. Each axis uses its own random stream, so changing one axis does
+  not change the others for the same seed. It returns the public
+  `OutbreakScenario` and a separate `ScenarioTruth` (platform fit) intended for
+  post-run scoring only. Pathogen detail is deliberately limited to archetype
+  labels. Scenarios are not yet consumed by the planner, a network model, or a
+  Monte-Carlo runner, and the axes are uncalibrated assumptions.
 - A command-line replay selects synthetic fixtures, runs allocation, and advances
   allocated actions through APPROVED and ACCEPTED. Included scenarios cover
   successful allocation, capacity shortage, and incompatible platforms.

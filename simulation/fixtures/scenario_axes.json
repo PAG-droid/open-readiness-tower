@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "synthetic_only": true,
+  "assumptions_note": "Illustrative, uncalibrated modelling assumptions for synthetic scenario generation. Not estimates of any real pathogen, site, supply chain, or programme.",
+  "pathogen_archetypes": {
+    "arenavirus_like": 1,
+    "paramyxovirus_like": 1,
+    "phenuivirus_like": 1,
+    "nairovirus_like": 1,
+    "coronavirus_like": 1,
+    "filovirus_like": 1,
+    "novel_no_family": 1
+  },
+  "novelty": {"known": 1, "partial": 1, "unknown": 1},
+  "sequence_available_day": {"dist": "geometric", "p": 0.3},
+  "platform": {
+    "candidates": ["MRNA", "RECOMBINANT_PROTEIN", "VIRAL_VECTOR"],
+    "forced_probability": 0.5,
+    "fit_weights": {"good": 1, "poor": 1, "unknown": 1}
+  },
+  "network": {
+    "offline_count": {"dist": "poisson", "lambda": 1.0},
+    "return_probability": 0.5,
+    "return_day": {"dist": "triangular", "low": 7, "mode": 18, "high": 45},
+    "degraded_probability": 0.15
+  },
+  "material_shocks": {
+    "per_material_probability": 0.2,
+    "materials": ["excipient", "fill_finish_capacity", "cold_chain", "single_source_reagent"],
+    "lead_time_multiplier": {"dist": "triangular", "low": 1.2, "mode": 2.0, "high": 3.5}
+  },
+  "data_maturity": {
+    "per_node_override_probability": 0.3,
+    "weights": {
+      "paper_only": 1,
+      "separate_systems": 1,
+      "too_little_data": 1,
+      "science_unsettled": 1,
+      "ready": 1
+    }
+  },
+  "signal": {
+    "weights": {"cold_day0": 1, "enhanced_assessment_14d": 1, "standby_escalation": 1},
+    "lead_days": {"cold_day0": null, "enhanced_assessment_14d": -14, "standby_escalation": null}
+  }
+}
