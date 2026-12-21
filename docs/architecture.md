@@ -201,6 +201,28 @@ results exchanged instead of proprietary source documents.
   scenario battery under two policies with common random numbers and diffs the
   conclusions (design section 7.3 item 6). An import-boundary test keeps
   `services/` and `packages/` from importing the policy or the model SDK.
+- A scripted mock Day-0 exercise (`simulation/day0/`) integrates the layer
+  above. Control composes a synthetic federation and a warned scenario and
+  resolves injects: a connectivity drop, a stale attestation and an unverified
+  self-report on sites that are truly offline, two fill-finish slots on one
+  single-line CMO presented as independent, an excipient shock, an approved site
+  going offline mid-response, and an overload burst. The operating states
+  escalate on the warning. At a Day-0 commit gate the system answers days to a
+  first GMP lot, from which sites and what is blocking, then proposes
+  reservations with flags for stale, unverified or shared-line evidence; a
+  scripted player (`simulation/fixtures/day0/players/`) approves or declines
+  each one, and approvals move to APPROVED in the action state machine. The
+  decisions shape the simulated world (only approved sites can be used;
+  double-booking slows fill-finish) before the network model runs the truth; a
+  later gate surfaces the triaged burst. Everything goes to the evidence record
+  as simulated rows, with the hidden truth held back except for its hash. The
+  after-action review rebuilds the record from the evidence record, reveals and
+  hash-checks the truth, scores the nine rubric dimensions (any zero fails the
+  exercise, whatever the total), attributes each shortfall to a model, software,
+  agent, human or data gap, and logs findings as PROPOSED actions with synthetic
+  owners. Timeliness and behaviour realism are automated proxies for assessor
+  judgement, and the players are scripts, not people; there is no interactive
+  player interface yet.
 - A command-line replay selects synthetic fixtures, runs allocation, and advances
   allocated actions through APPROVED and ACCEPTED. Included scenarios cover
   successful allocation, capacity shortage, and incompatible platforms.

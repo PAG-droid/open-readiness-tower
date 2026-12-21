@@ -111,10 +111,21 @@ collisions, existing commitments, cold-storage capacity/temperature, and explici
 unknowns. Formulation, transit, event-runtime integration of this planner, and
 general dependency graphs remain open. This report is not the Phase 3 dashboard.
 
+A synthetic simulation layer (design Part VI) now runs alongside the planner:
+scenario generation, virtual partners, a discrete-event network model separating
+true from attested state, critical-path and single-point-of-failure analysis,
+a Monte-Carlo runner with a simulation register and sensitivity analysis, an
+append-only evidence record that keeps simulated results out of the readiness
+metric, the five operating states, rule-based and replay-only language-model
+partner behaviour, and a scripted mock Day-0 exercise with rubric scoring and an
+after-action review. Every output is synthetic, uncalibrated and labelled
+simulated; none is a forecast or real capacity. See
+[architecture and implementation status](docs/architecture.md).
+
 - [ ] Connect Redis/NATS event bus to stream candidate intervention payloads to workers.
 - [ ] Implement bounded agent runtime manifests (`services/agent_runtime`) to parse mock regulatory filings and CMO contracts into structured `ActionRecord` payloads.
 - [ ] Add cold-chain storage and formulation dependency checks to the constraint solver.
-- [ ] Expand synthetic fixtures with multi-pathogen outbreak timelines and disruption injects.
+- [x] Expand synthetic fixtures with multi-pathogen outbreak timelines and disruption injects (synthetic scenario generator, network-model shocks, mock Day-0 injects; archetype labels only).
 
 ### Phase 3: Zero-Trust Federated Proofs & Control Dashboard
 

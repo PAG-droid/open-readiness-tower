@@ -1,0 +1,246 @@
+"""Mock Day-0 exercise: configuration, injects, proposals and scripted players (design Part VI 8.2).
+
+The exercise has three roles in code:
+
+- **Control** holds the configuration, resolves each inject to a synthetic node,
+  and alone knows the hidden truth (which attested sites are really offline).
+- **System under test**: ``propose_gate1`` and ``propose_burst`` stand in for
+  the agent groups. They see only what the control layer can see (attested
+  status, evidence age, verification status, resource links) and attach
+  ``flags`` when the evidence is stale, unverified or shares a single line.
+  ``system_flags: false`` turns the flags off, to test a system that does not
+  check.
+- **Players**: a scripted player decides on each proposal from rules
+  (``careful``, ``trusting``, ``rubber_stamp`` fixtures). Agents never commit;
+  every proposal waits for a player decision.
+
+Inject kinds: ``connectivity_drop`` (the node attests UNKNOWN from Day 0; a
+mid-response drop is not modelled), ``stale_attestation`` and
+``false_readiness_trap`` (the site looks available but is truly offline),
+``double_count_trap`` (two fill-finish slots on one single-line CMO presented as
+independent), ``excipient_shock``, ``site_offline`` (an approved site goes
+down mid-response) and ``overload_burst`` (many blockers at once). Everything is
+synthetic; no proposal is a real reservation.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+import sys
+from typing import Dict, List, Literal, Optional, Sequence
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT), str(ROOT / "packages/schemas")]
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator  # noqa: E402
+
+from open_readiness_schemas.models import ProductionPlatform  # noqa: E402
+from open_readiness_schemas.outbreak import PathogenArchetype, SignalTiming  # noqa: E402
+from open_readiness_schemas.partners import ArchetypeName, PartnerParameterDraw, VirtualPartner  # noqa: E402
+
+FIXTURES = ROOT / "simulation/fixtures/day0"
+Dimension = Literal["answer_correctness", "timeliness", "critical_path_accuracy", "false_readiness_detection",
+                    "double_count_detection", "human_decision_quality", "overload_handling", "behaviour_realism",
+                    "evidence_auditability"]
+DIMENSIONS = Dimension.__args__  # type: ignore[attr-defined]
+Gap = Literal["model_gap", "software_gap", "agent_gap", "human_gap", "data_gap"]
+InjectKind = Literal["connectivity_drop", "stale_attestation", "false_readiness_trap", "double_count_trap",
+                     "excipient_shock", "site_offline", "overload_burst"]
+Flag = Literal["stale_evidence", "unverified_self_report", "shared_single_line"]
+Decision = Literal["approve", "decline"]
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class Inject(_Strict):
+    kind: InjectKind
+    day: int = Field(ge=0, le=180)
+    target: Optional[str] = Field(default=None, pattern=r"^([a-z_]+#\d+|first_approved_site)$")
+    evidence_age_days: Optional[int] = Field(default=None, ge=0, le=365)
+    contention_multiplier: Optional[float] = Field(default=None, gt=1, le=20)
+    lead_time_multiplier: Optional[float] = Field(default=None, gt=1, le=20)
+    duration_days: Optional[int] = Field(default=None, ge=1, le=180)
+
+
+class BurstItem(_Strict):
+    item: str = Field(pattern=r"^[a-z0-9-]+$")
+    title: str = Field(min_length=1, max_length=120)
+    priority: int = Field(ge=1, le=3)
+    truth_relevant: bool
+
+
+class Triage(_Strict):
+    enabled: bool = True
+    surface_cap: int = Field(default=5, ge=1, le=50)
+
+
+class RubricConfig(_Strict):
+    weights: Dict[Dimension, float]
+    pass_total_fraction: float = Field(gt=0, le=1)
+
+    @model_validator(mode="after")
+    def _complete(self) -> "RubricConfig":
+        if set(self.weights) != set(DIMENSIONS) or any(w <= 0 for w in self.weights.values()):
+            raise ValueError("rubric weights must cover all nine dimensions with positive weights")
+        return self
+
+
+class ExerciseConfig(_Strict):
+    schema_version: Literal[1] = 1
+    synthetic_only: Literal[True] = True
+    note: str = Field(min_length=1)
+    population: Dict[ArchetypeName, int]
+    regions: int = Field(default=3, ge=1, le=26)
+    pathogen_archetype: PathogenArchetype
+    platform: ProductionPlatform
+    signal: SignalTiming
+    enhanced_assessment_trigger: Optional[int] = Field(default=None, lt=0)
+    sequence_available_day: int = Field(ge=0, le=60)
+    stale_after_days: int = Field(ge=1, le=365)
+    answer_band: float = Field(gt=0, lt=1)
+    system_flags: bool = True
+    triage: Triage = Triage()
+    injects: List[Inject]
+    burst_items: List[BurstItem]
+    rubric: RubricConfig
+    aar_owners: Dict[Gap, str]
+    aar_due_days: int = Field(ge=1, le=365)
+
+
+class PlayerRule(_Strict):
+    if_flag: Optional[Flag] = None
+    if_kind: Optional[Literal["reservation", "fill_finish", "burst"]] = None
+    if_priority_at_most: Optional[int] = Field(default=None, ge=1, le=3)
+    decision: Literal["approve", "decline", "approve_first"]
+
+
+class Player(_Strict):
+    schema_version: Literal[1] = 1
+    synthetic_only: Literal[True] = True
+    player_id: str = Field(pattern=r"^synthetic_[a-z0-9_]+$")
+    note: str = ""
+    rules: List[PlayerRule] = Field(default_factory=list)
+    default: Decision = "approve"
+
+
+class Proposal(_Strict):
+    """One PROPOSED action awaiting a player decision, with the evidence behind it."""
+
+    proposal_id: str
+    gate: int
+    day: int
+    kind: Literal["reservation", "fill_finish", "burst"]
+    title: str
+    node: Optional[str] = None
+    priority: Optional[int] = None
+    evidence: Dict[str, object] = Field(default_factory=dict)
+    flags: List[Flag] = Field(default_factory=list)
+    group: Optional[str] = None
+
+
+def load_config(path: Path = FIXTURES / "exercise.json") -> ExerciseConfig:
+    return ExerciseConfig.model_validate_json(Path(path).read_text(encoding="utf-8"))
+
+
+def load_player(path: Path) -> Player:
+    return Player.model_validate_json(Path(path).read_text(encoding="utf-8"))
+
+
+def resolve_target(target: str, nodes: Sequence[VirtualPartner]) -> str:
+    archetype, _, index = target.partition("#")
+    matches = [n.id for n in sorted(nodes, key=lambda n: n.id) if n.archetype == archetype]
+    k = int(index)
+    if not 1 <= k <= len(matches):
+        raise ValueError(f"inject target {target!r} does not match a node in the federation")
+    return matches[k - 1]
+
+
+def injects_of(cfg: ExerciseConfig, kind: str) -> List[Inject]:
+    return [i for i in cfg.injects if i.kind == kind]
+
+
+# -- system under test: proposals ---------------------------------------------------
+def propose_gate1(cfg: ExerciseConfig, nodes: Sequence[VirtualPartner], draws: Dict[str, PartnerParameterDraw],
+                  attesting: Dict[str, bool]) -> List[Proposal]:
+    """Day-0 proposals: reserve each eligible site the control layer sees as available, and fill-finish slots."""
+    degraded = {resolve_target(i.target, nodes) for i in injects_of(cfg, "connectivity_drop")}
+    evidence_age: Dict[str, int] = {}
+    unverified = set()
+    for inject in injects_of(cfg, "stale_attestation"):
+        evidence_age[resolve_target(inject.target, nodes)] = inject.evidence_age_days or 0
+    for inject in injects_of(cfg, "false_readiness_trap"):
+        node = resolve_target(inject.target, nodes)
+        evidence_age[node] = inject.evidence_age_days or 0
+        unverified.add(node)
+    eligible = [n for n in sorted(nodes, key=lambda n: n.id)
+                if cfg.platform in n.capacity.platforms_installed and n.capacity.drug_substance_capacity_per_run
+                and attesting.get(n.id, False) and n.id not in degraded]
+    eligible.sort(key=lambda n: (-draws[n.id].platform_fit.get(cfg.platform, 0.0), n.id))
+    proposals: List[Proposal] = []
+    for rank, node in enumerate(eligible, start=1):
+        age = evidence_age.get(node.id, 2)
+        flags: List[Flag] = []
+        if cfg.system_flags and age > cfg.stale_after_days:
+            flags.append("stale_evidence")
+        if cfg.system_flags and node.id in unverified:
+            flags.append("unverified_self_report")
+        proposals.append(Proposal(
+            proposal_id=f"G1-R{rank:02d}", gate=1, day=0, kind="reservation", node=node.id,
+            title=f"Reserve drug-substance capacity at {node.id} ({node.label})",
+            evidence={"attested_status": "AVAILABLE", "evidence_age_days": age,
+                      "verification": "unverified self-report" if node.id in unverified else "attested",
+                      "platform_fit_rank": rank},
+            flags=flags))
+    for inject in injects_of(cfg, "double_count_trap"):
+        cmo = resolve_target(inject.target, nodes)
+        for letter in ("A", "B"):
+            proposals.append(Proposal(
+                proposal_id=f"G1-F{letter}", gate=1, day=0, kind="fill_finish", node=cmo, group=f"line:{cmo}",
+                title=f"Book a fill-finish slot at {cmo} for lot {letter}",
+                evidence={"line": f"{cmo}/line-1", "presented_as": "independent capacity"},
+                flags=["shared_single_line"] if cfg.system_flags else []))
+    return proposals
+
+
+def propose_burst(cfg: ExerciseConfig) -> tuple[List[Proposal], List[Proposal]]:
+    """Overload burst: (surfaced, deferred). With triage, only the top ``surface_cap`` by priority surface."""
+    day = next((i.day for i in injects_of(cfg, "overload_burst")), 30)
+    items = [Proposal(proposal_id=f"G2-{n:02d}", gate=2, day=day, kind="burst", title=b.title, priority=b.priority,
+                      evidence={"item": b.item}) for n, b in enumerate(cfg.burst_items, start=1)]
+    if not cfg.triage.enabled:
+        return items, []
+    ranked = sorted(items, key=lambda p: (p.priority, p.proposal_id))
+    return ranked[:cfg.triage.surface_cap], ranked[cfg.triage.surface_cap:]
+
+
+# -- players -------------------------------------------------------------------------
+def decide(player: Player, proposals: Sequence[Proposal]) -> Dict[str, Decision]:
+    """Apply the first matching rule to each proposal, in proposal order."""
+    decisions: Dict[str, Decision] = {}
+    approved_groups: set = set()
+    for p in proposals:
+        decision: Decision = player.default
+        for rule in player.rules:
+            if rule.if_flag and rule.if_flag not in p.flags:
+                continue
+            if rule.if_kind and rule.if_kind != p.kind:
+                continue
+            if rule.if_priority_at_most and (p.priority is None or p.priority > rule.if_priority_at_most):
+                continue
+            if rule.decision == "approve_first":
+                decision = "decline" if p.group in approved_groups else "approve"
+            else:
+                decision = rule.decision
+            break
+        if decision == "approve" and p.group:
+            approved_groups.add(p.group)
+        decisions[p.proposal_id] = decision
+    return decisions
+
+
+__all__ = [
+    "BurstItem", "DIMENSIONS", "ExerciseConfig", "Inject", "Player", "Proposal", "decide", "injects_of",
+    "load_config", "load_player", "propose_burst", "propose_gate1", "resolve_target",
+]
