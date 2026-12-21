@@ -87,13 +87,33 @@ def node_status(scenario: OutbreakScenario, node_id: str, day: int) -> Status:
     return "AVAILABLE"
 
 
+class AttestedState(BaseModel):
+    """A node's last attested status as the control layer holds it (may be stale)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    status: Status
+    observed_day: float | None = Field(default=None, description="day of the attestation; None means no evidence")
+
+
+def attests(node: VirtualPartner, scenario: OutbreakScenario) -> bool:
+    """Whether the node can emit machine-readable attested evidence at all."""
+    maturity = scenario.data_maturity_overlay.get(node.id, node.data_maturity.state)
+    return maturity != "paper_only" and node.data_maturity.machine_readable != "none"
+
+
 def node_evidence(
     node: VirtualPartner, draw: PartnerParameterDraw, scenario: OutbreakScenario, day: int, cfg: AttestationConfig
 ) -> Evidence | None:
-    maturity = scenario.data_maturity_overlay.get(node.id, node.data_maturity.state)
-    if maturity == "paper_only" or node.data_maturity.machine_readable == "none":
+    return _evidence_observed(node, scenario, day - draw.attestation_latency_days, cfg)
+
+
+def _evidence_observed(
+    node: VirtualPartner, scenario: OutbreakScenario, observed_day: float, cfg: AttestationConfig
+) -> Evidence | None:
+    if not attests(node, scenario):
         return None
-    observed = _at(cfg, day - draw.attestation_latency_days)
+    observed = _at(cfg, observed_day)
     payload = json.dumps({"node": node.id, "scenario": scenario.scenario_id, "observed": observed.isoformat()},
                          sort_keys=True)
     return Evidence(
@@ -104,17 +124,34 @@ def node_evidence(
 
 
 def attested_status(
-    node: VirtualPartner, draw: PartnerParameterDraw, scenario: OutbreakScenario, day: int, cfg: AttestationConfig
+    node: VirtualPartner,
+    draw: PartnerParameterDraw,
+    scenario: OutbreakScenario,
+    day: int,
+    cfg: AttestationConfig,
+    attested: AttestedState | None = None,
+    horizon_start_day: int = 0,
 ) -> Tuple[List[Resource], List[Offer]]:
-    """What one synthetic node attests on a simulated day."""
+    """What one synthetic node attests on a simulated day.
+
+    Without ``attested``, status follows the scenario schedule and evidence is
+    ``attestation_latency_days`` old. With ``attested`` (from a network model),
+    the node's last attestation is used as-is, however stale.
+    """
     if draw.partner_id != node.id:
         raise ValueError("parameter draw does not belong to this node")
     ds = node.capacity.drug_substance_capacity_per_run
     if ds is None:
         return [], []
-    horizon_start, horizon_end = _at(cfg, 0), _at(cfg, HORIZON_DAYS)
-    status = node_status(scenario, node.id, day)
-    evidence = node_evidence(node, draw, scenario, day, cfg)
+    horizon_start = _at(cfg, horizon_start_day)
+    horizon_end = _at(cfg, horizon_start_day + HORIZON_DAYS)
+    if attested is None:
+        status = node_status(scenario, node.id, day)
+        evidence = node_evidence(node, draw, scenario, day, cfg)
+    else:
+        status = attested.status
+        evidence = None if attested.observed_day is None else _evidence_observed(
+            node, scenario, attested.observed_day, cfg)
     reactor = Resource(
         resource_id=f"{node.id}_reactor",
         facility_id=node.id,
@@ -140,7 +177,9 @@ def attested_status(
     return [reactor], [offer]
 
 
-def scenario_demands(scenario: OutbreakScenario, day: int, cfg: AttestationConfig) -> List[Demand]:
+def scenario_demands(
+    scenario: OutbreakScenario, day: int, cfg: AttestationConfig, horizon_end_day: int = HORIZON_DAYS
+) -> List[Demand]:
     decision = scenario.platform
     platforms = [decision.forced_platform] if decision.selection_mode == "forced" else decision.candidate_platforms
     return [
@@ -149,7 +188,7 @@ def scenario_demands(scenario: OutbreakScenario, day: int, cfg: AttestationConfi
             platform=p,
             volume_liters=cfg.reference_batch_liters,
             earliest_start=_at(cfg, day),
-            latest_end=_at(cfg, HORIZON_DAYS),
+            latest_end=_at(cfg, horizon_end_day),
             production_hours=cfg.production_days * 24,
             cold_chain_required=False,
         )
@@ -163,23 +202,35 @@ def readiness_view(
     draws: Mapping[str, PartnerParameterDraw],
     day: int,
     cfg: AttestationConfig,
+    attested: Mapping[str, AttestedState] | None = None,
+    horizon_start_day: int = 0,
 ) -> Plan:
-    if not 0 <= day < HORIZON_DAYS:
-        raise ValueError(f"day must be within [0, {HORIZON_DAYS})")
+    """Assemble a Plan over [horizon_start_day, horizon_start_day + 100).
+
+    A network model passes a rolling ``horizon_start_day`` so simulated runs can
+    extend past day 100 while every Plan keeps the 100-day reference window.
+    """
+    if horizon_start_day < 0 or not horizon_start_day <= day < horizon_start_day + HORIZON_DAYS:
+        raise ValueError(f"day must be within [horizon_start_day, horizon_start_day + {HORIZON_DAYS})")
     resources: List[Resource] = []
     offers: List[Offer] = []
     for node in sorted(nodes, key=lambda n: n.id):
-        node_resources, node_offers = attested_status(node, draws[node.id], scenario, day, cfg)
+        node_resources, node_offers = attested_status(
+            node, draws[node.id], scenario, day, cfg,
+            attested=None if attested is None else attested[node.id],
+            horizon_start_day=horizon_start_day,
+        )
         resources += node_resources
         offers += node_offers
+    horizon_end_day = horizon_start_day + HORIZON_DAYS
     return Plan(
         scenario_id=scenario.scenario_id,
         as_of=_at(cfg, day),
-        horizon_start=_at(cfg, 0),
-        horizon_end=_at(cfg, HORIZON_DAYS),
+        horizon_start=_at(cfg, horizon_start_day),
+        horizon_end=_at(cfg, horizon_end_day),
         human_owner=cfg.human_owner,
         reservation_inventory_complete=True,
-        demands=scenario_demands(scenario, day, cfg),
+        demands=scenario_demands(scenario, day, cfg, horizon_end_day),
         resources=resources,
         offers=offers,
     )
@@ -191,9 +242,11 @@ def assess(
     draws: Mapping[str, PartnerParameterDraw],
     day: int,
     cfg: AttestationConfig,
+    attested: Mapping[str, AttestedState] | None = None,
+    horizon_start_day: int = 0,
 ) -> Dict:
     """Run the existing planner on the simulated readiness view, labelled as simulated."""
-    plan = readiness_view(scenario, nodes, draws, day, cfg)
+    plan = readiness_view(scenario, nodes, draws, day, cfg, attested, horizon_start_day)
     return {
         "provenance": "simulated",
         "rests_on_synthetic_nodes": True,
