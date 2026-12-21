@@ -1812,6 +1812,38 @@
       "value_sha256": "f850a67cb553a8ed959302039c62d9d97c971b601c2bb50d5a8bd41338f234e2"
     },
     {
+      "id": "operating_policy.authorised_by",
+      "kind": "operating_policy",
+      "source": "Illustrative operating-state policy (design Part II.5; Part VI sections 1.4, 6.5). Not a real escalation procedure.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "ca26d48ffc84fc4c02120884e08f74dda1bc0985402ede176ecf3c953a856ee4"
+    },
+    {
+      "id": "operating_policy.default_response_end_day",
+      "kind": "operating_policy",
+      "source": "Illustrative operating-state policy (design Part II.5; Part VI sections 1.4, 6.5). Not a real escalation procedure.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    {
+      "id": "operating_policy.proposed_by",
+      "kind": "operating_policy",
+      "source": "Illustrative operating-state policy (design Part II.5; Part VI sections 1.4, 6.5). Not a real escalation procedure.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "ff7b3bb68b4ef9de985405907f5169a50418530d4b5661e61cfb78f821b1f88b"
+    },
+    {
+      "id": "operating_policy.standby_lead_days",
+      "kind": "operating_policy",
+      "source": "Illustrative operating-state policy (design Part II.5; Part VI sections 1.4, 6.5). Not a real escalation procedure.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "615bdd17c2556f82f384392ea8557f8cc88b03501c759e23093ab0b2a9b5cd48"
+    },
+    {
       "id": "twin.attestation_interval_days",
       "kind": "twin_config",
       "source": "Network-model modelling choice (cadence, horizon, resource binding). Not a property of a real network.",

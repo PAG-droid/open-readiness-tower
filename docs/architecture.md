@@ -147,6 +147,23 @@ results exchanged instead of proprietary source documents.
   Monte-Carlo runner can append a run (`--ledger`), and
   `simulation/monte_carlo/replay.py` rebuilds the identical report from the
   evidence record alone.
+- A second deterministic state machine
+  (`packages/fsm_engine/open_readiness_fsm/operating_state.py`) holds the five
+  operating states: routine readiness, enhanced assessment, standby, activated
+  response and recovery. Only the seven transitions of the design diagram are
+  allowed; there is no jump from routine readiness to an activated response.
+  Each transition needs a named human authoriser and a reason, may record the
+  agent that proposed it, is timed in simulated days that may not go backwards,
+  and is kept in an audit log; a rejected transition has no side effects. A
+  per-state parameter table (data cadence, agent tempo, attention threshold,
+  standing authorities, dominant service, human role) holds illustrative labels
+  that nothing reads yet. `simulation/twin/operating_states.py` derives the
+  transitions a scenario's timing implies, under a registered illustrative
+  policy (`simulation/fixtures/operating_policy.json`), and applies them
+  through the machine; a cold Day 0 escalates through every state on Day 0.
+  Transitions can be appended to the evidence record as simulated rows, which
+  never move the readiness metric. The authorisers are synthetic ids: these
+  transitions are simulations, not human authorisations.
 - A command-line replay selects synthetic fixtures, runs allocation, and advances
   allocated actions through APPROVED and ACCEPTED. Included scenarios cover
   successful allocation, capacity shortage, and incompatible platforms.
