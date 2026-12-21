@@ -1,0 +1,112 @@
+"""Local control dashboard: decisions over HTTP, simulated-only record, local-only and forgery-resistant writes."""
+
+import importlib.util
+import json
+from pathlib import Path
+import sys
+import threading
+import urllib.error
+import urllib.request
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT), str(ROOT / "packages/schemas"), str(ROOT / "packages/fsm_engine")]
+
+_spec = importlib.util.spec_from_file_location("control_dashboard_server", ROOT / "apps/control-dashboard/server.py")
+dashboard = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = dashboard  # so pydantic can resolve the module's postponed annotations
+_spec.loader.exec_module(dashboard)
+
+
+@pytest.fixture(scope="module")
+def base():
+    """Build the dashboard and serve it on one thread (SQLite connections stay on their thread)."""
+    ready, holder = threading.Event(), {}
+
+    def run():
+        board = dashboard.Dashboard(seeds=(7,), replicates=6)
+        httpd = dashboard.serve(board, 0)
+        holder["httpd"] = httpd
+        ready.set()
+        httpd.serve_forever()
+        httpd.server_close()
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    assert ready.wait(120)
+    yield f"http://127.0.0.1:{holder['httpd'].server_port}"
+    holder["httpd"].shutdown()
+
+
+def request(url, method="GET", body=None, headers=None):
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(url, data=data, method=method, headers=headers or {})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.loads(r.read()) if r.headers.get("Content-Type", "").startswith("application/json") else r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
+
+
+WRITE = {"Content-Type": "application/json", "X-OpenReadiness": "exercise"}
+
+
+def queue(base):
+    return request(f"{base}/api/scenario/7")[1]["decision_queue"]
+
+
+def test_page_and_read_api(base):
+    status, page = request(f"{base}/")
+    assert status == 200 and b"Decision queue" in page and b"SYNTHETIC EXERCISE" in page
+    status, scenarios = request(f"{base}/api/scenarios")
+    assert status == 200 and [s["seed"] for s in scenarios] == [7]
+    items = queue(base)
+    assert items and {q["state"] for q in items} == {"PROPOSED"}
+    assert request(f"{base}/api/scenario/99")[0] == 404
+
+
+def test_approve_and_decline_are_recorded_as_simulated_exercise_decisions(base):
+    first, second = queue(base)[:2]
+    status, out = request(f"{base}/api/decision", "POST",
+                          {"action_id": first["action_id"], "decision": "approve", "decided_by": "jane.doe",
+                           "reason": "worth doing"}, WRITE)
+    assert status == 200 and out["state"] == "APPROVED" and "not a real authorization" in out["note"]
+    status, out = request(f"{base}/api/decision", "POST",
+                          {"action_id": second["action_id"], "decision": "decline", "decided_by": "jane.doe",
+                           "reason": "not now"}, WRITE)
+    assert status == 200 and out["state"] == "DECLINED"
+    states = {q["action_id"]: q["state"] for q in queue(base)}
+    assert states[first["action_id"]] == "APPROVED" and states[second["action_id"]] == "DECLINED"
+    evidence = request(f"{base}/api/evidence")[1]
+    assert evidence["chain_intact"] is True and evidence["readiness_metric"] == 0
+    assert all(k.endswith(":simulated") for k in evidence["counts"])
+    assert {d["actor"] for d in evidence["decisions"]} == {"exercise:jane.doe"}
+
+    # A decided action cannot be decided again.
+    status, out = request(f"{base}/api/decision", "POST",
+                          {"action_id": first["action_id"], "decision": "decline", "decided_by": "jane.doe",
+                           "reason": "changed my mind"}, WRITE)
+    assert status == 409
+
+
+def test_writes_need_the_custom_header_valid_input_and_a_known_action(base):
+    target = next(q for q in queue(base) if q["state"] == "PROPOSED")["action_id"]
+    body = {"action_id": target, "decision": "approve", "decided_by": "jane.doe", "reason": "ok ok"}
+    assert request(f"{base}/api/decision", "POST", body, {"Content-Type": "application/json"})[0] == 403
+    assert request(f"{base}/api/decision", "POST", body, {"X-OpenReadiness": "exercise",
+                                                          "Content-Type": "text/plain"})[0] == 403
+    assert request(f"{base}/api/decision", "POST", dict(body, decided_by="x y z <script>"), WRITE)[0] == 400
+    assert request(f"{base}/api/decision", "POST", dict(body, decision="verify"), WRITE)[0] == 400
+    assert request(f"{base}/api/decision", "POST", dict(body, action_id="nope"), WRITE)[0] == 404
+    assert next(q for q in queue(base) if q["action_id"] == target)["state"] == "PROPOSED"
+
+
+def test_non_local_host_headers_are_refused(base):
+    assert request(f"{base}/api/scenarios", headers={"Host": "evil.example"})[0] == 403
+    body = {"action_id": "x", "decision": "approve", "decided_by": "jane.doe", "reason": "ok ok"}
+    assert request(f"{base}/api/decision", "POST", body, dict(WRITE, Host="evil.example:80"))[0] == 403
+
+
+def test_server_binds_to_loopback_only():
+    assert dashboard.HOST == "127.0.0.1"

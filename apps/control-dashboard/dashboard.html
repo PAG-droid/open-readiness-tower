@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenReadiness control dashboard (synthetic exercise)</title>
+<style>
+:root{--ink:#192c31;--muted:#526467;--paper:#f4f2eb;--panel:#fffef9;--line:#ccd3cd;--orange:#ae421f;--blue:#285b7d;--green:#24664d}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font-family:"Segoe UI",system-ui,sans-serif;font-size:16px;line-height:1.5}
+header{padding:16px 28px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+.brand{font-weight:700;letter-spacing:.12em}.banner{color:var(--orange);font-weight:700;letter-spacing:.05em;font-size:14px}
+main{max-width:1150px;margin:0 auto;padding:20px 28px 60px}h1{margin:0 0 6px;font-size:28px}h2{margin-top:30px;border-top:1px solid var(--line);padding-top:12px;font-size:20px}
+.note{color:var(--muted);font-size:14px}label{font-weight:600}input,select,button{font:inherit}input,select{padding:5px 7px;border:1px solid var(--line);background:var(--panel);max-width:100%}
+button{cursor:pointer;padding:5px 10px;border:1px solid var(--ink);background:var(--panel)}button.approve{border-color:var(--green);color:var(--green)}button.decline{border-color:var(--orange);color:var(--orange)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--blue);outline-offset:2px}button:disabled{opacity:.45;cursor:not-allowed}
+.controls{display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin:12px 0}
+.answer{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:14px 0}
+.metric{background:var(--panel);border:1px solid var(--line);padding:12px}.metric strong{display:block;font-size:24px;font-variant-numeric:tabular-nums}.metric span{color:var(--muted);font-size:14px}
+table{width:100%;border-collapse:collapse;background:var(--panel);margin:8px 0}caption{text-align:left;font-weight:600;padding:6px 0}
+th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.state{font-weight:700;font-size:13px}.state-APPROVED{color:var(--green)}.state-DECLINED{color:var(--orange)}
+#status{min-height:1.5em;font-weight:600}
+@media(max-width:700px){header,main{padding-left:14px;padding-right:14px}table{table-layout:fixed}th,td{font-size:13px;padding:4px}}
+</style>
+</head>
+<body>
+<header><div class="brand">OPENREADINESS · CONTROL DASHBOARD</div><div class="banner">SYNTHETIC EXERCISE / provenance: simulated</div></header>
+<main>
+<h1>How many days, and what will you decide?</h1>
+<p class="note">Agent groups propose; you decide at the commit gate. Your decisions are exercise decisions on simulated proposals: they are recorded in the evidence record as simulated rows, never move the readiness metric, and are not real authorizations.</p>
+<div class="controls">
+  <label for="scenario">Scenario <select id="scenario"></select></label>
+  <label for="who">Your name (exercise) <input id="who" autocomplete="off" placeholder="e.g. jane.doe" maxlength="40"></label>
+</div>
+<p id="scenario-label" class="note"></p>
+<div class="answer" aria-live="polite">
+  <div class="metric"><strong id="p50">-</strong><span>median days to first GMP lot</span></div>
+  <div class="metric"><strong id="range">-</strong><span>10th to 90th percentile</span></div>
+  <div class="metric"><strong id="within">-</strong><span>share of runs within 100 days</span></div>
+  <div class="metric"><strong id="sites">-</strong><span>sites the runs used</span></div>
+  <div class="metric"><strong id="pending">-</strong><span>proposals awaiting a decision</span></div>
+</div>
+<p class="note" id="blocking"></p>
+
+<h2>Decision queue</h2>
+<p id="status" role="status" aria-live="polite"></p>
+<table><caption>Proposed actions (simulated)</caption><thead><tr><th>Group</th><th>Proposal</th><th>Why</th><th>State</th><th>Your reason and decision</th></tr></thead><tbody id="queue"></tbody></table>
+
+<h2>Evidence record</h2>
+<table><caption>Append-only record (simulated)</caption><tbody id="evidence"></tbody></table>
+<table><caption>Recent decisions at the commit gate</caption><thead><tr><th>Action</th><th>Decision</th><th>By</th><th>Reason</th></tr></thead><tbody id="decisions"></tbody></table>
+<p class="note">Every value comes from uncalibrated, illustrative models over synthetic nodes. Not a forecast, not real capacity, authorizes nothing.</p>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const fmt = (v) => v === null || v === undefined ? 'beyond horizon' : String(Math.round(v * 10) / 10);
+let current = null;
+function cell(tr, content) { const td = document.createElement('td'); if (content instanceof Node) td.appendChild(content); else td.textContent = content; tr.appendChild(td); return td; }
+async function getJSON(url) { const r = await fetch(url, {cache: 'no-store'}); if (!r.ok) throw new Error((await r.json()).error || r.statusText); return r.json(); }
+async function decide(actionId, decision, reasonInput) {
+  const who = $('who').value.trim();
+  if (!/^[A-Za-z0-9_.-]{2,40}$/.test(who)) { $('status').textContent = 'Enter your name (2-40 letters, digits, . _ -) before deciding.'; $('who').focus(); return; }
+  const reason = reasonInput.value.trim();
+  if (reason.length < 3) { $('status').textContent = 'Give a reason (at least 3 characters).'; reasonInput.focus(); return; }
+  const r = await fetch('/api/decision', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-OpenReadiness': 'exercise'},
+    body: JSON.stringify({action_id: actionId, decision: decision, decided_by: who, reason: reason})});
+  const body = await r.json();
+  $('status').textContent = r.ok ? actionId + ': ' + body.state + ' (' + body.note + ')' : 'Not recorded: ' + JSON.stringify(body.error);
+  await show(current);
+}
+function renderQueue(queue) {
+  const tbody = $('queue'); tbody.replaceChildren();
+  for (const q of queue) {
+    const tr = document.createElement('tr'); tr.dataset.action = q.action_id;
+    cell(tr, q.group.replace(/_/g, ' ')); cell(tr, q.title); cell(tr, q.rationale);
+    const st = document.createElement('span'); st.className = 'state state-' + q.state; st.textContent = q.state; cell(tr, st);
+    const box = document.createElement('div');
+    if (q.state === 'PROPOSED') {
+      const reason = document.createElement('input'); reason.placeholder = 'reason'; reason.maxLength = 500; reason.setAttribute('aria-label', 'Reason for ' + q.title);
+      const yes = document.createElement('button'); yes.className = 'approve'; yes.textContent = 'Approve'; yes.onclick = () => decide(q.action_id, 'approve', reason);
+      const no = document.createElement('button'); no.className = 'decline'; no.textContent = 'Decline'; no.onclick = () => decide(q.action_id, 'decline', reason);
+      box.append(reason, ' ', yes, ' ', no);
+    } else { box.textContent = 'decided'; }
+    cell(tr, box); tbody.appendChild(tr);
+  }
+}
+async function show(seed) {
+  current = seed;
+  const s = await getJSON('/api/scenario/' + seed);
+  const lot = s.first_gmp_lot;
+  $('scenario-label').textContent = s.label + ' (' + s.scenario_id + ')';
+  $('p50').textContent = fmt(lot.p50); $('range').textContent = fmt(lot.p10) + ' to ' + fmt(lot.p90);
+  $('within').textContent = Math.round(lot.fraction_within_window * 100) + '%';
+  $('sites').textContent = Object.keys(s.sites_used).join(', ');
+  $('pending').textContent = s.decision_queue.filter(q => q.state === 'PROPOSED').length;
+  $('blocking').textContent = 'Blocking at the horizon: ' + (Object.entries(s.blockers).map(([k, v]) => k + ' (' + v + ' runs)').join(', ') || 'nothing');
+  renderQueue(s.decision_queue);
+  const ev = await getJSON('/api/evidence');
+  const et = $('evidence'); et.replaceChildren();
+  for (const [k, v] of [['Rows', ev.rows], ['Chain intact', ev.chain_intact ? 'yes' : 'NO'], ['Readiness metric (verified actions)', ev.readiness_metric + ' (simulated rows never count)'],
+                        ['By kind and provenance', Object.entries(ev.counts).map(([a, b]) => a + ': ' + b).join(', ')]]) { const tr = document.createElement('tr'); cell(tr, k); cell(tr, String(v)); et.appendChild(tr); }
+  const dt = $('decisions'); dt.replaceChildren();
+  for (const d of ev.decisions.slice().reverse()) { const tr = document.createElement('tr'); cell(tr, d.proposal_id); cell(tr, d.decision); cell(tr, d.actor); cell(tr, d.reason || ''); dt.appendChild(tr); }
+}
+(async () => {
+  for (const s of await getJSON('/api/scenarios')) { const o = document.createElement('option'); o.value = s.seed; o.textContent = 'Seed ' + s.seed + ': ' + s.label; $('scenario').appendChild(o); }
+  $('scenario').addEventListener('change', (e) => show(Number(e.target.value)));
+  await show(Number($('scenario').value));
+})().catch((e) => { $('status').textContent = 'Could not load: ' + e.message; });
+</script>
+</body>
+</html>

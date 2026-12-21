@@ -50,6 +50,11 @@ WINDOW = 100
 def answer(seed: int, replicates: int = 50) -> dict:
     """Everything the page shows for one scenario."""
     reports, session = anyio.run(run_in_process, seed)
+    return view(seed, reports, session, replicates)
+
+
+def view(seed: int, reports, session, replicates: int = 50) -> dict:
+    """The answer for one scenario, from agent-group reports already filed in ``session``'s evidence record."""
     scenario, nodes, att = session.scenario, session.nodes, session.att
     twin = load_twin_config()
     graph = load_graph(twin.graph)
@@ -63,7 +68,7 @@ def answer(seed: int, replicates: int = 50) -> dict:
         for b in timeline.blockers:
             blockers[b.split(":")[0]] += 1
     weights = [1.0 / replicates] * replicates
-    rows = {row.subject: row for row in session.ledger.rows("proposal")}
+    rows = {row.subject: row for row in session.ledger.rows("proposal") if row.scenario_id == scenario.scenario_id}
     queue = []
     for report in reports:
         for action_id in report.proposals:
