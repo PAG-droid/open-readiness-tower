@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "synthetic_only": true,
+  "note": "The nine bounded agent groups (design Part II.3 and Part III), as deterministic simulation-mode workers. Each reads, compares and proposes through the MCP tool layer; none approves, commits or signs. Owners are synthetic role ids. Thresholds are illustrative.",
+  "evidence_stale_after_days": 14,
+  "groups": [
+    {
+      "mandate": "Frame the threat: pathogen archetype, novelty, warning signal; propose operating-state reviews to the accountable human.",
+      "manifest": {"agent_id": "grp-threat-intelligence", "functional_group": "threat_intelligence",
+                   "accountable_human_owner": "synthetic_threat_lead", "permitted_sources": ["scenario"],
+                   "allowed_tools": ["scenario_brief", "propose_action"], "trigger": "ON_UPSTREAM_EVENT",
+                   "output_schema_name": "GroupReport"}
+    },
+    {
+      "mandate": "Compare candidate platforms against the sites that could run them; propose a platform where the scenario leaves the choice open.",
+      "manifest": {"agent_id": "grp-vaccine-platform-readiness", "functional_group": "vaccine_platform_readiness",
+                   "accountable_human_owner": "synthetic_platform_lead", "permitted_sources": ["scenario", "nodes"],
+                   "allowed_tools": ["scenario_brief", "list_nodes", "propose_action"], "trigger": "ON_UPSTREAM_EVENT",
+                   "output_schema_name": "GroupReport"}
+    },
+    {
+      "mandate": "Check the evidence behind each site's attested status: missing, stale or non-machine-readable evidence; propose re-attestation.",
+      "manifest": {"agent_id": "grp-cmc-quality", "functional_group": "cmc_quality",
+                   "accountable_human_owner": "synthetic_quality_lead", "permitted_sources": ["nodes", "attested_status"],
+                   "allowed_tools": ["list_nodes", "get_attested_status", "propose_action"], "trigger": "CRON_SCHEDULED",
+                   "output_schema_name": "GroupReport"}
+    },
+    {
+      "mandate": "Read the planner's assessment of the attested view and the scenario's material shocks; propose capacity and supply actions for unresolved needs.",
+      "manifest": {"agent_id": "grp-manufacturing-supply", "functional_group": "manufacturing_supply",
+                   "accountable_human_owner": "synthetic_supply_lead", "permitted_sources": ["scenario", "planner"],
+                   "allowed_tools": ["scenario_brief", "assess_readiness", "propose_action"], "trigger": "CRON_SCHEDULED",
+                   "output_schema_name": "GroupReport"}
+    },
+    {
+      "mandate": "Report clinical-trial readiness preconditions. Simulation mode exposes no clinical source, so this group reports the gap and proposes nothing.",
+      "manifest": {"agent_id": "grp-clinical-readiness", "functional_group": "clinical_readiness",
+                   "accountable_human_owner": "synthetic_clinical_lead", "permitted_sources": ["scenario"],
+                   "allowed_tools": ["scenario_brief"], "trigger": "ON_UPSTREAM_EVENT",
+                   "output_schema_name": "GroupReport"}
+    },
+    {
+      "mandate": "Read the regulatory path on the critical path; propose early regulator engagement when the dossier milestone sits near or beyond the 100-day window.",
+      "manifest": {"agent_id": "grp-regulatory-ethics", "functional_group": "regulatory_ethics",
+                   "accountable_human_owner": "synthetic_regulatory_lead", "permitted_sources": ["critical_path"],
+                   "allowed_tools": ["critical_path", "propose_action"], "trigger": "ON_UPSTREAM_EVENT",
+                   "output_schema_name": "GroupReport"}
+    },
+    {
+      "mandate": "Identify single points of failure that a contribution mechanism or buy-down could remove; propose them for funding review.",
+      "manifest": {"agent_id": "grp-financing-access", "functional_group": "financing_access",
+                   "accountable_human_owner": "synthetic_financing_lead", "permitted_sources": ["critical_path"],
+                   "allowed_tools": ["single_points_of_failure", "propose_action"], "trigger": "CRON_SCHEDULED",
+                   "output_schema_name": "GroupReport"}
+    },
+    {
+      "mandate": "Answer how many days to a first GMP lot and an EUA dossier, what is critical and what is fragile; propose pre-positioning where a site is a single point of failure.",
+      "manifest": {"agent_id": "grp-mission-planning", "functional_group": "mission_planning",
+                   "accountable_human_owner": "synthetic_mission_lead", "permitted_sources": ["scenario", "nodes", "critical_path"],
+                   "allowed_tools": ["scenario_brief", "list_nodes", "critical_path", "single_points_of_failure", "propose_action"], "trigger": "ON_UPSTREAM_EVENT",
+                   "output_schema_name": "GroupReport"}
+    },
+    {
+      "mandate": "Audit the evidence record: chain integrity, provenance, pending proposals, and that the readiness metric has not moved on simulated rows. Reads only.",
+      "manifest": {"agent_id": "grp-evidence-assurance", "functional_group": "evidence_assurance",
+                   "accountable_human_owner": "synthetic_assurance_lead", "permitted_sources": ["evidence_record"],
+                   "allowed_tools": ["evidence_record_summary"], "trigger": "CRON_SCHEDULED",
+                   "output_schema_name": "GroupReport"}
+    }
+  ]
+}

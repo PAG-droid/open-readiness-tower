@@ -41,4 +41,5 @@ claude mcp add openreadiness-sim -- python simulation/mcp_server/server.py --see
 - **What is hidden.** The server keeps each node's sampled parameters and the scenario's hidden truth internal. A test serialises every tool response and checks that neither appears.
 - **What tools can do.** Tools read and propose only. The action lifecycle beyond `PROPOSED` belongs to accountable humans, and simulated rows never move the readiness metric.
 - **One world per server.** One server process holds one simulated world (seed, federation, scenario). There is no multi-scenario session management yet.
-- **No agents yet.** The nine agent groups that call these tools are the next build step.
+- **Agent groups.** The nine agent groups that call these tools live in `simulation/agents/`; run them with
+  `python simulation/agents/run_groups.py --seed 7` (add `--stdio` to spawn this server and talk over stdio).
