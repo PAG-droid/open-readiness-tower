@@ -165,9 +165,22 @@ results exchanged instead of proprietary source documents.
   Monte-Carlo runner negotiates with every node that has drug-substance
   capacity (nodes offline on Day 0 or with degraded connectivity negotiate
   under disruption) and reports the reachable-capacity fraction within an
-  agreement window, with validator override counts. The negotiation outcome
-  does not yet restrict which sites the network model may use. No language
-  model is involved; outcomes are synthetic and are not real partner decisions.
+  agreement window, with validator override counts. By default the
+  negotiation outcome does not restrict which sites the network model may use.
+  An arm with `negotiation_gates_sites: true` (for example
+  `simulation/fixtures/monte_carlo/arm_4_plus_20_gated.json`) does: in each
+  replicate, nodes that did not join within the window lose their
+  drug-substance capacity for the network model and the static critical path,
+  so they are never the bound site, and the report records the flag and how
+  many sites each replicate gated out. Scenario, draws and durations are those
+  of the ungated arm, so the paired comparison isolates the gate. Ungated
+  reports are byte-identical to those produced before the option existed. The
+  gate changes only which sites are eligible: platform choice follows the
+  gated site counts, and lot outcomes, re-binding and contention remain
+  unmodelled. A gated arm refuses the language-model persona policy, so its
+  answers never move a simulated milestone. No language model is involved in
+  the rule-based runs; outcomes are synthetic and are not real partner
+  decisions.
 - A second deterministic state machine
   (`packages/fsm_engine/open_readiness_fsm/operating_state.py`) holds the five
   operating states: routine readiness, enhanced assessment, standby, activated

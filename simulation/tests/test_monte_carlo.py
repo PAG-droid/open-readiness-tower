@@ -104,7 +104,7 @@ def test_arm_envelope_changes_reachable_capacity_only():
     report, _ = run_experiment([SMALL, stingy], base_seed=11, n=28)
     base, other = (a["metrics"] for a in report["arms"])
     assert other["reachable_capacity_fraction"]["mean"] < base["reachable_capacity_fraction"]["mean"]
-    assert other["days_to_first_gmp_lot"] == base["days_to_first_gmp_lot"]  # does not yet restrict sites
+    assert other["days_to_first_gmp_lot"] == base["days_to_first_gmp_lot"]  # ungated arms: sites not restricted
     assert report["arms"][1]["envelope"]["concessions"] == []
 
 
@@ -212,6 +212,111 @@ def test_full_run_replays_from_the_evidence_record_alone(tmp_path):
     out = tmp_path / "replayed.json"
     assert replay_main(["--ledger", str(path), "--out", str(out)]) == 0
     assert out.read_bytes() == report_bytes(report)
+
+
+# -- negotiation-gated sites -------------------------------------------------------
+GATED = load_arm(ARMS / "arm_4_plus_20_gated.json")
+
+
+@pytest.fixture(scope="module")
+def gated_run(tmp_path_factory):
+    from services.evidence_record.ledger import EvidenceLedger
+
+    path = tmp_path_factory.mktemp("gated") / "evidence.sqlite"
+    with EvidenceLedger(path) as ledger:
+        report, _ = run_experiment([SMALL, LARGE, GATED], base_seed=11, n=28, ledger=ledger, run_id="run-g")
+    return report, path
+
+
+def test_gated_arm_fixture_matches_the_ungated_federation():
+    assert GATED.negotiation_gates_sites is True and LARGE.negotiation_gates_sites is False
+    assert GATED.tranches == LARGE.tranches and GATED.regions == LARGE.regions
+    assert ArmConfig.model_validate(json.loads((ARMS / "arm_4_nodes.json").read_text(encoding="utf-8"))) \
+        .negotiation_gates_sites is False
+
+
+def test_gate_sites_keeps_every_node_and_strips_only_non_joiners():
+    from simulation.monte_carlo.run_mc import gate_sites
+
+    nodes = compose_arm(LARGE, load_archetypes(), RandomStreams(11, 0))
+    with_capacity = [n.id for n in nodes if n.capacity.drug_substance_capacity_per_run is not None]
+    joined = with_capacity[::2]
+    gated, out = gate_sites(nodes, {"joined_nodes": joined})
+    assert [n.id for n in gated] == [n.id for n in nodes]
+    assert out == sorted(set(with_capacity) - set(joined))
+    for before, after in zip(nodes, gated):
+        if before.id in out:
+            assert after.capacity.drug_substance_capacity_per_run is None
+            assert after.capacity.platforms_installed == before.capacity.platforms_installed
+        else:
+            assert after == before
+
+
+def test_gated_arm_never_binds_a_node_that_did_not_join(gated_run):
+    report, _ = gated_run
+    small, large, gated = report["arms"]
+    assert gated["negotiation_gates_sites"] is True
+    assert "negotiation_gates_sites" not in large and "negotiation_gates_sites" not in small
+    assert all("sites_gated_out" not in r for r in large["replicates"])
+    some_gated_out = 0
+    for row in gated["replicates"]:
+        neg = row["negotiation"]
+        joined = set(neg["joined_nodes"])
+        assert row["sites_gated_out"] == neg["nodes_with_capacity"] - neg["nodes_joined_in_window"]
+        assert row["sites_gated_out"] == len(row["gated_out_nodes"])
+        assert not set(row["gated_out_nodes"]) & joined
+        some_gated_out += bool(row["gated_out_nodes"])
+        assert row["site_node"] is None or row["site_node"] in joined
+        assert row["site_node"] not in row["gated_out_nodes"]
+        assert not set(row["site_slots"].values()) & set(row["gated_out_nodes"])
+    assert some_gated_out > 0  # the fixture exercises the gate
+    summary = gated["metrics"]["reachable_capacity_fraction"]["sites_gated_out"]
+    assert summary["max"] == max(r["sites_gated_out"] for r in gated["replicates"])
+    assert "sites_gated_out" not in large["metrics"]["reachable_capacity_fraction"]
+    # The negotiation itself does not change with the gate: same replicates, same outcome.
+    assert [r["negotiation"] for r in gated["replicates"]] == [r["negotiation"] for r in large["replicates"]]
+    assert [r["scenario_id"] for r in gated["replicates"]] == [r["scenario_id"] for r in large["replicates"]]
+
+
+def test_gated_arm_differs_from_ungated_under_common_random_numbers():
+    report, _ = run_experiment([LARGE, GATED], base_seed=11, n=28)
+    comp = report["comparisons"][0]
+    assert comp["common_random_numbers"] is True
+    assert any(d["replicates_differing"] > 0 for d in comp["milestones"].values())
+    ungated, gated = report["arms"]
+    assert any(a["site_node"] != b["site_node"] for a, b in zip(ungated["replicates"], gated["replicates"]))
+    twin_arm = GATED.model_copy(update={"name": "gated again"})
+    same, _ = run_experiment([GATED, twin_arm], base_seed=11, n=28)
+    for diff in same["comparisons"][0]["milestones"].values():
+        assert diff["replicates_differing"] == 0 and diff["mean_difference_days"] == 0.0
+    assert same["arms"][0]["metrics"] == same["arms"][1]["metrics"]
+
+
+def test_adding_a_gated_arm_leaves_the_ungated_arms_unchanged(gated_run):
+    report, _ = gated_run
+    alone, _ = run_experiment([SMALL, LARGE], base_seed=11, n=28)
+    assert report["arms"][:2] == alone["arms"]
+    assert report["comparisons"][0] == alone["comparisons"][0]
+
+
+def test_gated_arm_refuses_a_language_model_policy():
+    from simulation.behaviour.llm_policy import LLMBehaviourPolicy, ResponseStore
+
+    with pytest.raises(ValueError, match="rule-based behaviour policy"):
+        run_experiment([LARGE, GATED], base_seed=11, n=28, behaviour_policy=LLMBehaviourPolicy(ResponseStore()))
+
+
+def test_gated_run_replays_from_the_evidence_record(gated_run):
+    from services.evidence_record.ledger import EvidenceLedger
+    from simulation.monte_carlo.run_mc import replay_report
+
+    report, path = gated_run
+    with EvidenceLedger(path) as ledger:
+        replayed = replay_report(ledger, "run-g")
+    assert report_bytes(replayed) == report_bytes(report)
+    page = render_html(report)
+    assert "sites gated by the negotiation" in page
+    assert page.count("<table>") == page.count(metrics.LABEL) - 1
 
 
 def test_replay_refuses_an_incomplete_run(tmp_path):
