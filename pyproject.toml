@@ -14,7 +14,8 @@ dependencies = [
     "ortools>=9.9.3963,<10",
     "redis>=5,<9",
     "open-readiness-schemas==0.1.0",
-    "open-readiness-fsm==0.1.0"
+    "open-readiness-fsm==0.1.0",
+    "mcp>=1.20,<2"
 ]
 
 [project.optional-dependencies]

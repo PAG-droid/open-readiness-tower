@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add a simulation-mode MCP server (eight read-and-propose tools over a
+  synthetic federation) as the tool layer for the agent groups, with a truth
+  guard and a propose-only contract; add the `mcp` dependency.
 - Add a scripted mock Day-0 exercise: inject schedule with false-readiness and
   double-count traps, an overload burst with triage, a commit gate whose
   decisions shape the simulated world, nine-dimension rubric scoring against
