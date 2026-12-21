@@ -185,7 +185,7 @@ const PLAT = {MRNA: 'mRNA', RECOMBINANT_PROTEIN: 'protein', VIRAL_VECTOR: 'viral
 const STAGE_NAME = {drug_substance: 'drug substance', fill_finish: 'fill-finish', release: 'release'};
 const whereName = (w) => w.split('->').map(s => STAGE_NAME[s]).join(' → ');
 function age(s) { return s.evidence_age_days === null ? 'no machine-readable evidence' : 'evidence ' + s.evidence_age_days + ' d old' + (s.evidence_expired ? ' (expired)' : ''); }
-function offline(s) { return s.offline_whole_response ? 'offline for the whole response' : s.returns_on_day !== null ? 'offline from Day 0, returns on day ' + s.returns_on_day : (s.offline_windows.length ? 'offline later: ' + s.offline_windows.map(w => 'day ' + w.from_day + (w.to_day === null ? '+' : '–' + w.to_day)).join(', ') : ''); }
+function offline(s) { return s.offline_whole_response ? 'offline for the whole response' : s.returns_on_day !== null ? 'offline from Day 0, back on day ' + s.returns_on_day : (s.offline_windows.length ? 'offline later: ' + s.offline_windows.map(w => 'day ' + w.from_day + (w.to_day === null ? '+' : '–' + w.to_day)).join(', ') : ''); }
 function flags(s) { return [offline(s), s.degraded_connectivity ? 'degraded connectivity' : '', s.paper_only_or_not_machine_readable ? (s.data_maturity === 'paper_only' ? 'paper-only records' : 'not machine-readable') : ''].filter(Boolean); }
 function siteTip(s, stage) {
   return [s.id + ' · ' + s.label, 'stage: ' + STAGE_NAME[stage] + (s.stages.length > 1 ? ' (also ' + s.stages.filter(x => x !== stage).map(x => STAGE_NAME[x]).join(', ') + ')' : ''),
@@ -237,9 +237,10 @@ async function drawSupplyChain(seed) {
     const t1 = el('text', {x: 12, y: 17, 'font-size': 12.5, 'font-weight': 700}, node); t1.textContent = s.id + ' · ' + nice(s.region).replace('illustrative ', '');
     const t2 = el('text', {x: 12, y: 32, 'font-size': 11.5}, node); t2.textContent = nice(s.archetype);
     const t3 = el('text', {x: 12, y: 47, 'font-size': 11.5, fill: '#526467'}, node); t3.textContent = s.platforms.map(p => PLAT[p] || p).join(', ');
-    const label = st.icon + ' ' + s.status, bw = 12 + label.length * 7;
-    el('rect', {x: 12, y: 53, width: bw, height: 16, rx: 3, fill: st.color}, node);
-    const bt = el('text', {class: 'on-status', x: 17, y: 65, 'font-size': 11, 'font-weight': 700}, node); bt.textContent = label;
+    // Size the badge from the rendered label so no font clips it.
+    const badgeRect = el('rect', {x: 12, y: 53, height: 16, rx: 3, fill: st.color}, node);
+    const bt = el('text', {class: 'on-status', x: 17, y: 65, 'font-size': 11, 'font-weight': 700}, node); bt.textContent = st.icon + ' ' + s.status;
+    const bw = Math.ceil(bt.getComputedTextLength()) + 11; badgeRect.setAttribute('width', bw);
     const at = el('text', {x: 18 + bw, y: 65, 'font-size': 11}, node); at.textContent = s.evidence_age_days === null ? 'no evidence' : s.evidence_age_days + ' d old' + (s.evidence_expired ? ', expired' : '');
     wrap(flags(s).join(' · '), 36).forEach((line, j) => { const f = el('text', {x: 12, y: 83 + j * 14, 'font-size': 11, 'font-weight': 600}, node); f.textContent = line; });
     focusable(node, lines);
@@ -247,9 +248,10 @@ async function drawSupplyChain(seed) {
   rel.steps.forEach((step, i) => {
     const lines = [step.label + ' (process step)', 'expected ' + step.expected_days + ' days in the reference graph', 'needs: ' + step.resources.map(nice).join(', ')];
     const node = el('g', {class: 'step', tabindex: '0', transform: `translate(${SC.COLS[2]},${SC.TOP + i * SC.ROW})`, 'aria-label': lines.join('. ')}, svg);
-    el('rect', {class: 'box', width: SC.STEP_W, height: 64, rx: 14, fill: '#fffef9', stroke: '#8a9697', 'stroke-width': 1.25}, node);
-    const t = el('text', {x: 14, y: 26, 'font-size': 12.5, 'font-weight': 700}, node); t.textContent = step.label;
-    const t2 = el('text', {x: 14, y: 46, 'font-size': 11.5}, node); t2.textContent = step.expected_days + ' d expected · ' + step.resources.map(nice).join(', ');
+    el('rect', {class: 'box', width: SC.STEP_W, height: 76, rx: 14, fill: '#fffef9', stroke: '#8a9697', 'stroke-width': 1.25}, node);
+    const t = el('text', {x: 14, y: 24, 'font-size': 12.5, 'font-weight': 700}, node); t.textContent = step.label;
+    const t2 = el('text', {x: 14, y: 43, 'font-size': 11.5}, node); t2.textContent = step.expected_days + ' d expected';
+    const t3 = el('text', {x: 14, y: 60, 'font-size': 11.5, fill: '#526467'}, node); t3.textContent = 'needs ' + step.resources.map(nice).join(', ');
     focusable(node, lines);
   });
   const tb = $('sc-rows'); tb.replaceChildren();
