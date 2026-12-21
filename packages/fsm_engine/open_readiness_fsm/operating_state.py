@@ -97,29 +97,46 @@ class StateParameters(_Strict):
     human_role: str = Field(min_length=1)
 
 
-# Illustrative placeholders after design Part II.5. Labels, not calibrated
-# settings: nothing in the prototype reads them to change a calculation yet.
+# Conceptual settings per state, following the design's Part II.5 table. The
+# design marks exact values as a configuration decision for CEPI; these are
+# labels, not calibrated settings, and nothing in the prototype reads them to
+# change a calculation yet.
 ILLUSTRATIVE_STATE_PARAMETERS: Dict[OperatingState, StateParameters] = {
     OperatingState.ROUTINE_READINESS: StateParameters(
-        data_cadence="monthly", agent_tempo="background", attention_threshold="high",
-        standing_authorities="none pre-delegated", dominant_service="readiness benchmark",
-        human_role="periodic review"),
+        data_cadence="normal (e.g. weekly or monthly attestation)",
+        agent_tempo="low; compile and watch for drift",
+        attention_threshold="standard",
+        standing_authorities="baseline",
+        dominant_service="evidence",
+        human_role="monitor; decide what to fund or fix"),
     OperatingState.ENHANCED_ASSESSMENT: StateParameters(
-        data_cadence="weekly", agent_tempo="elevated", attention_threshold="medium",
-        standing_authorities="assessment only", dominant_service="gap analysis",
-        human_role="assessment lead"),
+        data_cadence="increased for the relevant threat and sites",
+        agent_tempo="focused scenario work",
+        attention_threshold="tightened for the threat",
+        standing_authorities="baseline",
+        dominant_service="evidence and planning",
+        human_role="decide what to assess harder"),
     OperatingState.STANDBY: StateParameters(
-        data_cadence="daily", agent_tempo="high", attention_threshold="low",
-        standing_authorities="reservations pre-staged", dominant_service="pre-positioning plan",
-        human_role="standby duty officer"),
+        data_cadence="high; relevant nodes on frequent attestation",
+        agent_tempo="pre-positioning analysis",
+        attention_threshold="tight",
+        standing_authorities="selected delegations pre-armed",
+        dominant_service="planning and activation (preparation)",
+        human_role="decide what to pre-position"),
     OperatingState.ACTIVATED_RESPONSE: StateParameters(
-        data_cadence="continuous", agent_tempo="maximum", attention_threshold="lowest",
-        standing_authorities="pre-agreed response authorities", dominant_service="allocation and tracking",
-        human_role="incident command"),
+        data_cadence="continuous",
+        agent_tempo="maximum; lifecycle runs hot",
+        attention_threshold="lowest (most surfaced)",
+        standing_authorities="pre-armed authorities in force",
+        dominant_service="activation",
+        human_role="commit, approve, sign at tempo"),
     OperatingState.RECOVERY: StateParameters(
-        data_cadence="weekly", agent_tempo="tapering", attention_threshold="medium",
-        standing_authorities="wind-down only", dominant_service="after-action review",
-        human_role="recovery lead"),
+        data_cadence="return to normal, with re-baselining",
+        agent_tempo="reflective; after-action",
+        attention_threshold="standard, applied to re-verification",
+        standing_authorities="reverting to baseline",
+        dominant_service="assurance",
+        human_role="decide what to correct; accept re-verification"),
 }
 
 TransitionHook = Callable[[OperatingTransition], None]
