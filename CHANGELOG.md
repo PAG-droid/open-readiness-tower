@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Let the negotiation outcome gate which sites the network model may use, as an
+  opt-in Monte-Carlo arm setting (`negotiation_gates_sites`, fixture
+  `arm_4_plus_20_gated.json`): nodes that did not join within the agreement
+  window cannot be bound, the report records the flag and sites gated out per
+  replicate, and ungated reports keep their exact bytes.
 - Add a critical-path graph view to the local dashboard: the activity graph
   solved under each scenario's public state, with the critical chain and
   single-point-of-failure activities marked (badge, not colour alone), hover and

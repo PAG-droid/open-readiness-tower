@@ -157,7 +157,7 @@ def test_model_swap_requalification_diffs_conclusions(tmp_path):
     swap = requalify([arm], 7, 28, rule_policy(load_behaviour_config()), LLMBehaviourPolicy(ResponseStore.load(path)))
     row = swap["arms"][0]
     assert swap["policy_a"] == {"kind": "rule_based"} and swap["policy_b"]["kind"] == "llm_persona"
-    assert row["milestone_deltas"]["days_to_first_gmp_lot"]["p50"] == 0.0  # negotiation does not drive the network model yet
+    assert row["milestone_deltas"]["days_to_first_gmp_lot"]["p50"] == 0.0  # ungated arm: negotiation does not drive the network model
     assert row["validator_overrides"]["a"] == 0 and row["validator_overrides"]["b"] > 0
     code = requalify_main(["--arm", str(ARM), "--n", "28", "--base-seed", "7", "--a", f"store:{path}",
                            "--b", f"store:{path}", "--out", str(tmp_path / "rq.json")])
