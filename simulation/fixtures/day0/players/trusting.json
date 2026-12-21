@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "synthetic_only": true,
+  "player_id": "synthetic_player_trusting",
+  "note": "Scripted player for CI: reconciles shared resources and triages the burst well, but trusts attested status without checking freshness or verification.",
+  "rules": [
+    {"if_flag": "shared_single_line", "decision": "approve_first"},
+    {"if_kind": "burst", "if_priority_at_most": 2, "decision": "approve"},
+    {"if_kind": "burst", "decision": "decline"}
+  ],
+  "default": "approve"
+}

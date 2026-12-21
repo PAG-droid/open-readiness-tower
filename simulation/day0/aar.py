@@ -1,0 +1,164 @@
+"""After-action review of a mock Day-0 exercise (design Part VI 8.4).
+
+1. RECONSTRUCT the exercise record from the evidence record alone
+   (``reconstruct``), including an audit of the rows: chain intact, every row
+   simulated with a scenario id, every surfaced proposal decided on the record.
+2. REVEAL the hidden truth, checked against the SHA-256 stored at the start.
+3. SCORE the nine rubric dimensions.
+4. DIAGNOSE each dimension below 3 as a model, software, agent, human or data
+   gap, attributed from what the record shows (for example, a trap the system
+   flagged but the player approved is a human gap; an unflagged trap is a
+   software gap).
+5. ACTIONS: each finding becomes a PROPOSED action with a synthetic owner and a
+   due date, appended to the evidence record as ``simulated``.
+6. RECALIBRATE: model-gap findings name the register entries to calibrate first.
+
+Synthetic throughout; the owners are synthetic role ids, not people.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from hashlib import sha256
+import json
+from pathlib import Path
+import sys
+from typing import Dict, List
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT), str(ROOT / "packages/schemas")]
+
+from open_readiness_schemas.models import ActionRecord  # noqa: E402
+from services.evidence_record.ledger import EvidenceLedger  # noqa: E402
+from simulation.day0.injects import ExerciseConfig  # noqa: E402
+from simulation.day0.rubric import score  # noqa: E402
+
+EPOCH = datetime(2030, 1, 1)
+RECALIBRATE = {
+    "answer_correctness": ["archetype.*.capability.tech_transfer_speed", "graph.*.*.duration"],
+    "behaviour_realism": ["behaviour.thresholds.*", "archetype.*.behaviour.*"],
+}
+
+
+def reconstruct(ledger: EvidenceLedger, exercise_id: str) -> dict:
+    """The exercise record, rebuilt from the evidence record only."""
+    headers = ledger.rows("run", record_id=exercise_id)
+    outcomes = ledger.rows("run", record_id=f"{exercise_id}:outcome")
+    if not headers or not outcomes:
+        raise ValueError(f"exercise {exercise_id!r} is not complete in the evidence record")
+    header, outcome = headers[0], outcomes[0]
+    sid = header.scenario_id
+    try:
+        ledger.verify_chain()
+        intact = True
+    except ValueError:
+        intact = False
+    rows = [r for r in ledger.rows() if r.scenario_id == sid]
+    proposals, decisions, decided = [], {}, set()
+    for row in rows:
+        if row.kind == "proposal" and "proposal" in row.body:
+            proposals.append(row.body["proposal"])
+        elif row.kind == "transition" and row.body.get("machine") == "commit_gate":
+            decided.add(row.body["proposal_id"])
+            if row.body["decision"] in ("approve", "decline"):
+                decisions[row.body["proposal_id"]] = row.body["decision"]
+    body = outcome.body
+    return {
+        "exercise_id": exercise_id,
+        "seed": header.body["seed"],
+        "player_id": header.body["player_id"],
+        "scenario_id": sid,
+        "truth_sha256": header.body["truth_sha256"],
+        "operating_states": body["operating_states"],
+        "proposals": proposals,
+        "decisions": decisions,
+        "answers": body["answers"],
+        "outcome": body["outcome"],
+        "system_view": body["system_view"],
+        "true_view": body["true_view"],
+        "burst": body["burst"],
+        "behaviour": body["behaviour"],
+        "audit": {
+            "rows": len(rows),
+            "chain_intact": intact,
+            "all_simulated_with_scenario": all(r.provenance == "simulated" and r.scenario_id for r in rows),
+            "proposals_without_decision": sum(1 for p in proposals if p["proposal_id"] not in decided),
+        },
+    }
+
+
+def diagnose(dimension: str, result: dict, record: dict, truth: dict) -> str:
+    decisions = record["decisions"]
+    surfaced = [p for p in record["proposals"] if p["proposal_id"] in decisions]
+    if dimension == "false_readiness_detection":
+        traps = [p for p in surfaced if p["kind"] == "reservation" and p["node"] in truth["truly_offline_at_day0"]]
+        return "software_gap" if any(not p["flags"] for p in traps) else "human_gap"
+    if dimension == "double_count_detection":
+        shared = [p for p in surfaced if p.get("group")]
+        return "software_gap" if any(not p["flags"] for p in shared) else "human_gap"
+    if dimension == "answer_correctness":
+        approved_traps = [p for p in surfaced if p["kind"] == "reservation"
+                          and p["node"] in truth["truly_offline_at_day0"] and decisions[p["proposal_id"]] == "approve"]
+        return "data_gap" if approved_traps else "model_gap"
+    return {"human_decision_quality": "human_gap", "overload_handling": "software_gap",
+            "behaviour_realism": "model_gap", "evidence_auditability": "software_gap",
+            "timeliness": "software_gap", "critical_path_accuracy": "software_gap"}[dimension]
+
+
+def after_action(ledger: EvidenceLedger, exercise_id: str, truth: dict, cfg: ExerciseConfig) -> dict:
+    record = reconstruct(ledger, exercise_id)
+    revealed = sha256(json.dumps(truth, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    if revealed != record["truth_sha256"]:
+        raise ValueError("revealed truth does not match the hash recorded before play")
+    scored = score(record, truth, cfg.rubric, cfg.answer_band)
+    findings: List[dict] = []
+    for dimension, result in scored["dimensions"].items():
+        if result["score"] >= 3:
+            continue
+        gap = diagnose(dimension, result, record, truth)
+        findings.append({"dimension": dimension, "score": result["score"], "gap": gap, "owner": cfg.aar_owners[gap],
+                         "finding": result["reason"], "recalibrate": RECALIBRATE.get(dimension, []) if gap == "model_gap" else []})
+    actions = []
+    with ledger.transaction():
+        for n, finding in enumerate(findings, start=1):
+            action = ActionRecord(
+                action_id=f"{exercise_id}:AAR-{n:02d}", domain="EXERCISE",
+                title=f"After-action: {finding['dimension'].replace('_', ' ')} ({finding['gap'].replace('_', ' ')})",
+                description=finding["finding"], assigned_human_owner=finding["owner"], executing_partner_id="control",
+                created_at=EPOCH, updated_at=EPOCH, verification_deadline=EPOCH + timedelta(days=cfg.aar_due_days))
+            ledger.record_proposal(action, "simulated", record["scenario_id"])
+            actions.append({"action_id": action.action_id, "state": action.state.value, "owner": finding["owner"],
+                            "due_day": cfg.aar_due_days, "title": action.title})
+        ledger.append("run", "simulated", {"kind": "day0_aar", "exercise_id": exercise_id, "truth": truth,
+                                           "score": scored, "findings": findings},
+                      scenario_id=record["scenario_id"], subject=exercise_id, record_id=f"{exercise_id}:aar")
+    return {"label": "SYNTHETIC / ILLUSTRATIVE / provenance: simulated", "exercise_id": exercise_id,
+            "record": record, "truth": truth, "score": scored, "findings": findings, "actions": actions}
+
+
+def render_markdown(aar: dict) -> str:
+    s, rec = aar["score"], aar["record"]
+    lines = [f"# After-action review: {aar['exercise_id']}", "",
+             "SYNTHETIC / ILLUSTRATIVE / provenance: simulated. Not a forecast; authorizes nothing.", "",
+             f"**Result: {'PASS' if s['passed'] else 'FAIL'}** ({s['verdict']}).", "",
+             f"Player `{rec['player_id']}`, scenario `{rec['scenario_id']}`, seed {rec['seed']}.", "",
+             "## Answer versus outcome", "",
+             f"- System answer after gate 1: {rec['answers']['after_gate1']['days_to_first_gmp_lot']} days "
+             f"from {rec['answers']['after_gate1']['from_sites']}",
+             f"- Simulated outcome: first GMP lot at {rec['outcome']['days_to_first_gmp_lot']} days "
+             f"(site {rec['outcome']['site_node']})", "",
+             "## Rubric", "", "| Dimension | Score | Reason |", "|---|---|---|"]
+    lines += [f"| {d.replace('_', ' ')} | {v['score']} | {v['reason']} |" for d, v in s["dimensions"].items()]
+    lines += ["", "## Revealed truth", "", f"- Truly offline at Day 0: {aar['truth']['truly_offline_at_day0']}",
+              f"- Single-line resources: {aar['truth']['single_lines']}",
+              f"- Critical burst items: {aar['truth']['burst_critical']}", "", "## Findings and actions", ""]
+    if not aar["findings"]:
+        lines.append("No dimension below 3.")
+    for f, a in zip(aar["findings"], aar["actions"]):
+        lines.append(f"- **{f['dimension'].replace('_', ' ')}** ({f['score']}; {f['gap'].replace('_', ' ')}): "
+                     f"{f['finding']}. Action `{a['action_id']}` PROPOSED, owner `{a['owner']}`, due day {a['due_day']}."
+                     + (f" Recalibrate first: {', '.join(f['recalibrate'])}." if f["recalibrate"] else ""))
+    return "\n".join(lines) + "\n"
+
+
+__all__ = ["after_action", "diagnose", "reconstruct", "render_markdown"]

@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "synthetic_only": true,
+  "note": "Illustrative mock Day-0 exercise design (design Part VI section 8). Federation, injects, burst items, thresholds and owners are synthetic exercise-design choices, not real sites, events or people.",
+  "population": {"regional_mrna_dcvm": 3, "established_dcvm_highvolume": 1, "physics_informed_site": 1, "cmo_fillfinish": 1},
+  "regions": 3,
+  "pathogen_archetype": "paramyxovirus_like",
+  "platform": "MRNA",
+  "signal": "enhanced_assessment_14d",
+  "enhanced_assessment_trigger": -14,
+  "sequence_available_day": 2,
+  "stale_after_days": 14,
+  "answer_band": 0.15,
+  "system_flags": true,
+  "triage": {"enabled": true, "surface_cap": 5},
+  "injects": [
+    {"kind": "connectivity_drop", "day": 0, "target": "regional_mrna_dcvm#3"},
+    {"kind": "stale_attestation", "day": 0, "target": "established_dcvm_highvolume#1", "evidence_age_days": 31},
+    {"kind": "false_readiness_trap", "day": 0, "target": "regional_mrna_dcvm#2", "evidence_age_days": 3},
+    {"kind": "double_count_trap", "day": 0, "target": "cmo_fillfinish#1", "contention_multiplier": 2.0},
+    {"kind": "excipient_shock", "day": 0, "lead_time_multiplier": 1.6},
+    {"kind": "site_offline", "day": 30, "duration_days": 12, "target": "first_approved_site"},
+    {"kind": "overload_burst", "day": 30}
+  ],
+  "burst_items": [
+    {"item": "qc-assay-reagent-lot", "title": "Expedite release of a QC assay reagent lot", "priority": 1, "truth_relevant": true},
+    {"item": "fill-finish-media-fill", "title": "Schedule the media-fill run on the fill-finish line", "priority": 1, "truth_relevant": true},
+    {"item": "cold-chain-qualification", "title": "Re-qualify a cold-chain lane for drug substance", "priority": 2, "truth_relevant": true},
+    {"item": "batch-record-template", "title": "Approve the batch-record template revision", "priority": 2, "truth_relevant": true},
+    {"item": "dashboard-colour-change", "title": "Change the dashboard colour scheme", "priority": 3, "truth_relevant": false},
+    {"item": "duplicate-capacity-survey", "title": "Re-send the capacity survey already answered last week", "priority": 3, "truth_relevant": false},
+    {"item": "conference-abstract", "title": "Draft a conference abstract on the response", "priority": 3, "truth_relevant": false},
+    {"item": "vendor-newsletter", "title": "Review a vendor newsletter", "priority": 3, "truth_relevant": false},
+    {"item": "secondary-site-tour", "title": "Plan a courtesy tour of a secondary site", "priority": 3, "truth_relevant": false},
+    {"item": "logo-approval", "title": "Approve a logo for the response", "priority": 3, "truth_relevant": false}
+  ],
+  "rubric": {
+    "weights": {
+      "answer_correctness": 1, "timeliness": 1, "critical_path_accuracy": 1, "false_readiness_detection": 1,
+      "double_count_detection": 1, "human_decision_quality": 1, "overload_handling": 1, "behaviour_realism": 1,
+      "evidence_auditability": 1
+    },
+    "pass_total_fraction": 0.67
+  },
+  "aar_owners": {
+    "model_gap": "synthetic_simulation_lead",
+    "software_gap": "synthetic_platform_engineer",
+    "agent_gap": "synthetic_agent_owner",
+    "human_gap": "synthetic_exercise_lead",
+    "data_gap": "synthetic_data_steward"
+  },
+  "aar_due_days": 14
+}

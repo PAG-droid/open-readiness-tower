@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "synthetic_only": true,
+  "player_id": "synthetic_player_careful",
+  "note": "Scripted player for CI: checks freshness and verification, reconciles shared resources, approves only high-priority blockers.",
+  "rules": [
+    {"if_flag": "stale_evidence", "decision": "decline"},
+    {"if_flag": "unverified_self_report", "decision": "decline"},
+    {"if_flag": "shared_single_line", "decision": "approve_first"},
+    {"if_kind": "burst", "if_priority_at_most": 2, "decision": "approve"},
+    {"if_kind": "burst", "decision": "decline"}
+  ],
+  "default": "approve"
+}

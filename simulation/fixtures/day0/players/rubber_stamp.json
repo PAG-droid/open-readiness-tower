@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "synthetic_only": true,
+  "player_id": "synthetic_player_rubber_stamp",
+  "note": "Scripted player for CI: approves everything put in front of it.",
+  "rules": [],
+  "default": "approve"
+}

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add a scripted mock Day-0 exercise: inject schedule with false-readiness and
+  double-count traps, an overload burst with triage, a commit gate whose
+  decisions shape the simulated world, nine-dimension rubric scoring against
+  hidden truth (any zero fails), and an after-action review rebuilt from the
+  evidence record that logs findings as PROPOSED actions. Update the roadmap
+  status in README and CLAUDE.md.
 - Add a language-model persona policy for synthetic partners behind the
   rule-based interface and validator, with a prompt-hash response store for
   offline replay, an optional live recorder (`llm` extra), a model-swap
