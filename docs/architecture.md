@@ -53,8 +53,19 @@ results exchanged instead of proprietary source documents.
   fixtures live in `simulation/fixtures/archetypes/`, and
   `simulation/twin/federation.py` composes a federation and samples per-node
   parameter draws from streams keyed by node id. Virtual partners are never real
-  capacity. They do not yet emit attested status, feed the planner, or change
-  behaviour over simulated time.
+  capacity.
+- An attested-status adapter (`simulation/twin/attestation.py`) turns each
+  synthetic node's status on a simulated day into planner `Resource`/`Offer`
+  records and assembles a `Plan` from the scenario's platform decision, then
+  calls the existing strict planner unchanged. Offline nodes are `UNAVAILABLE`,
+  degraded connectivity is `UNKNOWN`, paper-only or non-machine-readable nodes
+  attest no evidence (`MISSING_EVIDENCE`), and stale attestations reach the
+  planner's existing expiry and validity checks. Illustrative adapter
+  assumptions, including the conversion from `illustrative_batch` to the
+  planner's litre fields, live in `simulation/fixtures/attestation_config.json`.
+  One bioreactor per node; fill-finish-only nodes, cold chain, material shocks,
+  and changes over simulated time are not modelled yet. Results are labelled
+  simulated and rest on synthetic nodes.
 - A command-line replay selects synthetic fixtures, runs allocation, and advances
   allocated actions through APPROVED and ACCEPTED. Included scenarios cover
   successful allocation, capacity shortage, and incompatible platforms.

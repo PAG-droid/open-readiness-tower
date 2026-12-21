@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "synthetic_only": true,
+  "assumptions_note": "Illustrative adapter assumptions for turning synthetic nodes into planner inputs. reference_batch_liters converts the illustrative batch unit into the planner's litre fields and is not a real process scale.",
+  "epoch": "2030-01-01T00:00:00+00:00",
+  "reference_batch_liters": 1000,
+  "evidence_validity_days": 45,
+  "slot_length_days": 21,
+  "production_days": 21,
+  "human_owner": "synthetic_readiness_officer"
+}

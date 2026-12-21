@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add an attested-status adapter that turns synthetic nodes into planner inputs
+  for a simulated day and runs the existing strict planner unchanged, plus a
+  command-line readiness view over a generated scenario and federation.
 - Add virtual partners: a closed, distribution-only schema for synthetic
   manufacturer nodes, eight archetype fixtures, and a federation composer with
   reproducible per-node parameter draws. All nodes are tagged synthetic and
