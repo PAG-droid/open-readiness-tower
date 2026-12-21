@@ -136,7 +136,7 @@ simulated; none is a forecast or real capacity. See
 
 - [ ] Implement Vault Connector edge adapters calculating and verifying SHA-256 evidence hashes.
 - [ ] Automated cryptographic decay engine (marking unconfirmed reservations as `EXPIRED`).
-- [ ] Web-based operational readiness dashboard (`apps/control-dashboard`) for human decision queues and supply chain graph visualization. (Partial: a local, synthetic exercise dashboard with a decision queue exists; accounts, roles and the graph view do not.)
+- [ ] Web-based operational readiness dashboard (`apps/control-dashboard`) for human decision queues and supply chain graph visualization. (Partial: a local, synthetic exercise dashboard with a role-gated decision queue exists; authentication and the graph view do not.)
 
 In Phase 3, "decay" means expiration of evidence validity or commitments, not
 expiration of a SHA-256 digest. Current evidence-expiry filtering does not

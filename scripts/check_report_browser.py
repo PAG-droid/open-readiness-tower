@@ -112,14 +112,21 @@ def main():
             pending = int(board.locator("#pending").inner_text())
             first = board.locator("#queue tr").first
             first.locator("button.approve").click()
-            expect(board.locator("#status")).to_contain_text("Enter your name")
-            board.locator("#who").fill("ci.reviewer")
+            expect(board.locator("#status")).to_contain_text("Give a reason")
             first.locator("input").fill("exercise check")
-            first.locator("button.approve").click()
+            first.locator("button.approve").click()  # default identity: the exercise director
             expect(board.locator("#status")).to_contain_text("APPROVED")
             expect(board.locator("#queue tr").first.locator(".state")).to_have_text("APPROVED")
             expect(board.locator("#pending")).to_have_text(str(pending - 1))
-            expect(board.locator("#decisions")).to_contain_text("exercise:ci.reviewer")
+            expect(board.locator("#decisions")).to_contain_text("exercise:synthetic_exercise_director")
+            board.locator("#who").select_option("synthetic_observer")
+            expect(board.locator("#queue")).to_contain_text("needs approver:")
+            assert board.locator("#queue button.approve").count() == 0, "an observer must not see decision buttons"
+            board.get_by_role("button", name="Show the full evidence record (auditor role)").click()
+            expect(board.locator("#status")).to_contain_text("Not allowed")
+            board.locator("#who").select_option("synthetic_auditor")
+            board.get_by_role("button", name="Show the full evidence record (auditor role)").click()
+            expect(board.locator("#audit-table")).to_be_visible()
             board.screenshot(path=str(output / "dashboard-desktop.png"), full_page=True)
             board.set_viewport_size({"width": 390, "height": 844})
             assert board.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Dashboard overflows on mobile"
@@ -129,7 +136,7 @@ def main():
             server.wait(timeout=10)
         assert not errors, errors
         browser.close()
-    print("PASS: six-case navigation, checkpoint results, unknown state, candidate selection, deep links, JSON download, mobile layout, keyboard activation, query page scenarios and decision queue, dashboard approval round trip, and no JavaScript errors")
+    print("PASS: six-case navigation, checkpoint results, unknown state, candidate selection, deep links, JSON download, mobile layout, keyboard activation, query page scenarios and decision queue, dashboard approval round trip and role gating, and no JavaScript errors")
 
 
 if __name__ == "__main__":

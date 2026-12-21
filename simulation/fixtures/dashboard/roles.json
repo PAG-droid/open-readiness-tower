@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "synthetic_only": true,
+  "note": "Exercise identities and roles for the local control dashboard. This is role-based authorization for an exercise, not authentication: whoever is at the keyboard picks an identity. It shows how the control layer gates who may decide what. All ids are synthetic roles, not people.",
+  "users": [
+    {"id": "synthetic_exercise_director", "display": "Exercise director", "roles": ["approver:*"]},
+    {"id": "synthetic_threat_lead", "display": "Threat intelligence lead", "roles": ["approver:threat_intelligence"]},
+    {"id": "synthetic_platform_lead", "display": "Vaccine and platform readiness lead", "roles": ["approver:vaccine_platform_readiness"]},
+    {"id": "synthetic_quality_lead", "display": "CMC and quality lead", "roles": ["approver:cmc_quality"]},
+    {"id": "synthetic_supply_lead", "display": "Manufacturing and supply lead", "roles": ["approver:manufacturing_supply"]},
+    {"id": "synthetic_clinical_lead", "display": "Clinical readiness lead", "roles": ["approver:clinical_readiness"]},
+    {"id": "synthetic_regulatory_lead", "display": "Regulatory and ethics lead", "roles": ["approver:regulatory_ethics"]},
+    {"id": "synthetic_financing_lead", "display": "Financing and access lead", "roles": ["approver:financing_access"]},
+    {"id": "synthetic_mission_lead", "display": "Mission planning lead", "roles": ["approver:mission_planning"]},
+    {"id": "synthetic_assurance_lead", "display": "Evidence assurance lead", "roles": ["approver:evidence_assurance", "auditor"]},
+    {"id": "synthetic_auditor", "display": "Independent auditor", "roles": ["auditor"]},
+    {"id": "synthetic_observer", "display": "Observer", "roles": ["observer"]}
+  ]
+}

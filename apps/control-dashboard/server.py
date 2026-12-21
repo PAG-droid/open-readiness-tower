@@ -10,11 +10,21 @@ groups against each through the simulation MCP server, and serves:
 - the decision queue: every PROPOSED action, with **Approve** and **Decline**;
 - the evidence record: counts, chain integrity, and the readiness metric.
 
-A decision is an *exercise* decision by the person at the keyboard. Approve
-moves the action PROPOSED -> APPROVED through the action state machine; decline
-records the decision at the commit gate. Both are appended to the evidence
-record as ``simulated`` rows, so they never move the readiness metric, and they
-are not real authorizations. Nothing goes beyond APPROVED here.
+A decision is an *exercise* decision under an exercise identity picked from
+``simulation/fixtures/dashboard/roles.json``. Roles gate what each identity may
+do, and the server enforces them on every request:
+
+- ``approver:<group>`` may approve or decline proposals filed by that agent
+  group; ``approver:*`` (the exercise director) may decide any proposal;
+- ``auditor`` may read the full evidence record (``/api/evidence/rows``);
+- ``observer`` may only read the answer and the queue.
+
+This is role-based authorization for an exercise, not authentication: whoever
+is at the keyboard picks the identity. Approve moves the action PROPOSED ->
+APPROVED through the action state machine; decline records the decision at the
+commit gate. Both are appended to the evidence record as ``simulated`` rows,
+with the identity and its roles, so they never move the readiness metric, and
+they are not real authorizations. Nothing goes beyond APPROVED here.
 
 Safety for a local tool: the server binds to 127.0.0.1 only, rejects requests
 whose Host header is not local (DNS rebinding), and requires a custom
@@ -50,6 +60,7 @@ from simulation.mcp_server.server import SimulationSession, build_server  # noqa
 from simulation.query.build import view  # noqa: E402
 
 PAGE = Path(__file__).with_name("dashboard.html")
+ROLES = ROOT / "simulation/fixtures/dashboard/roles.json"
 HOST = "127.0.0.1"
 DEFAULT_SEEDS = (7, 11, 23)
 LOCAL_HOSTS = {"127.0.0.1", "localhost"}
@@ -61,8 +72,41 @@ class Decision(BaseModel):
 
     action_id: str = Field(min_length=1, max_length=120)
     decision: Literal["approve", "decline"]
-    decided_by: str = Field(pattern=r"^[A-Za-z0-9_.-]{2,40}$")
+    decided_by: str = Field(pattern=r"^synthetic_[a-z0-9_]{2,40}$")
     reason: str = Field(min_length=3, max_length=500)
+
+
+class User(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: str = Field(pattern=r"^synthetic_[a-z0-9_]{2,40}$")
+    display: str = Field(min_length=1, max_length=80)
+    roles: list[str] = Field(min_length=1)
+
+    def may_decide(self, group: str) -> bool:
+        return "approver:*" in self.roles or f"approver:{group}" in self.roles
+
+    def has(self, role: str) -> bool:
+        return role in self.roles
+
+
+class RoleBook(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    schema_version: Literal[1] = 1
+    synthetic_only: Literal[True] = True
+    note: str = Field(min_length=1)
+    users: list[User] = Field(min_length=1)
+
+    def get(self, user_id: str) -> User:
+        for user in self.users:
+            if user.id == user_id:
+                return user
+        raise DecisionError(403, f"unknown exercise identity {user_id!r}")
+
+
+def load_roles(path: Path = ROLES) -> RoleBook:
+    return RoleBook.model_validate_json(Path(path).read_text(encoding="utf-8"))
 
 
 class DecisionError(ValueError):
@@ -75,8 +119,9 @@ class Dashboard:
     """State behind the dashboard: one evidence record, one simulated session per scenario."""
 
     def __init__(self, seeds: Sequence[int] = DEFAULT_SEEDS, ledger: Optional[EvidenceLedger] = None,
-                 replicates: int = 30):
+                 replicates: int = 30, roles: Optional[RoleBook] = None):
         self.ledger = ledger or EvidenceLedger()
+        self.roles = roles or load_roles()
         self.sessions: Dict[int, SimulationSession] = {}
         self.views: Dict[int, dict] = {}
         for seed in seeds:
@@ -105,8 +150,18 @@ class Dashboard:
         if seed not in self.views:
             raise DecisionError(404, f"unknown scenario seed {seed}")
         data = dict(self.views[seed])
-        data["decision_queue"] = [dict(q, state=self.state_of(q["action_id"])) for q in data["decision_queue"]]
+        data["decision_queue"] = [dict(q, state=self.state_of(q["action_id"]),
+                                       required_role=f"approver:{q['group']}") for q in data["decision_queue"]]
         return data
+
+    def users(self) -> list:
+        return [u.model_dump() for u in self.roles.users]
+
+    def evidence_rows(self, user_id: str) -> list:
+        if not self.roles.get(user_id).has("auditor"):
+            raise DecisionError(403, f"{user_id} lacks the auditor role")
+        return [{"seq": r.seq, "kind": r.kind, "provenance": r.provenance, "scenario_id": r.scenario_id,
+                 "subject": r.subject, "body": r.body, "row_sha256": r.row_sha256} for r in self.ledger.rows()]
 
     def evidence(self) -> dict:
         rows = self.ledger.rows()
@@ -132,12 +187,17 @@ class Dashboard:
         if self.state_of(decision.action_id) != "PROPOSED":
             raise DecisionError(409, f"{decision.action_id} has already been decided")
         proposal = proposals[-1]
+        user = self.roles.get(decision.decided_by)
+        group = json.loads(proposal.body.get("description") or "{}").get("proposed_by", "")
+        if not user.may_decide(group):
+            raise DecisionError(403, f"{user.id} may not decide {group} proposals (needs approver:{group})")
         actor = f"exercise:{decision.decided_by}"
         note = "exercise decision on a simulated proposal; not a real authorization"
         with self.ledger.transaction():
             self.ledger.append("transition", "simulated",
                                {"machine": "commit_gate", "proposal_id": decision.action_id,
-                                "decision": decision.decision, "actor": actor, "reason": decision.reason, "note": note},
+                                "decision": decision.decision, "actor": actor, "actor_roles": list(user.roles),
+                                "reason": decision.reason, "note": note},
                                scenario_id=proposal.scenario_id, subject=decision.action_id)
             if decision.decision == "approve":
                 action = ActionRecord.model_validate(proposal.body)
@@ -187,6 +247,10 @@ def make_handler(board: Dashboard, port: int):
                     return self._json(200, board.scenario(int(match.group(1))))
                 if self.path == "/api/evidence":
                     return self._json(200, board.evidence())
+                if self.path == "/api/users":
+                    return self._json(200, board.users())
+                if self.path == "/api/evidence/rows":
+                    return self._json(200, board.evidence_rows(self.headers.get("X-OpenReadiness-User") or ""))
                 return self._json(404, {"error": "not found"})
             except DecisionError as exc:
                 return self._json(exc.status, {"error": str(exc)})

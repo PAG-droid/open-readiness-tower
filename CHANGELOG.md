@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add role-based authorization to the local dashboard: synthetic exercise
+  identities, group-scoped approvers, an exercise director, an auditor-only
+  full evidence view and a read-only observer, enforced by the server and
+  recorded with each decision (no authentication).
 - Add a ten-minute newcomer tour (`simulation/tour.py`, run in CI) and
   walkthrough (`docs/walkthrough.md`) from a fresh clone to the "how many
   days?" answer, linked from the README quickstart.
