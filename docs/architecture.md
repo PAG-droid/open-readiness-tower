@@ -230,7 +230,21 @@ results exchanged instead of proprietary source documents.
   evidence-record summary, and `propose_action`, which appends a PROPOSED action
   attributed to one of the nine agent groups. It never returns sampled partner
   parameters or the hidden scenario truth, and no tool can move an action
-  beyond PROPOSED. The agent groups themselves are not built yet.
+  beyond PROPOSED.
+- Nine agent groups (`simulation/agents/`) call that server as MCP clients:
+  threat intelligence, vaccine and platform readiness, CMC and quality,
+  manufacturing and supply, clinical readiness, regulatory and ethics, financing
+  and access, mission planning, and evidence assurance. Each has a manifest
+  (`simulation/fixtures/agents/groups.json`: mandate, synthetic accountable owner,
+  allowed tools, output schema) that a client wrapper enforces before any call
+  reaches the server, and returns a fixed `GroupReport` of findings and the ids of
+  the PROPOSED actions it filed. The groups are deterministic, with no language
+  model; evidence assurance runs last and audits the others' proposals.
+  Clinical readiness has no source in simulation mode and says so. A recorded
+  test set for fixed seeds is the re-qualification contract: any change to a
+  group, or a future model-backed group, must match it or be re-recorded
+  deliberately. The runner works in process or over stdio against a spawned
+  server.
 - A command-line replay selects synthetic fixtures, runs allocation, and advances
   allocated actions through APPROVED and ACCEPTED. Included scenarios cover
   successful allocation, capacity shortage, and incompatible platforms.

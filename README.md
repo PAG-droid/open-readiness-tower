@@ -117,8 +117,9 @@ true from attested state, critical-path and single-point-of-failure analysis,
 a Monte-Carlo runner with a simulation register and sensitivity analysis, an
 append-only evidence record that keeps simulated results out of the readiness
 metric, the five operating states, rule-based and replay-only language-model
-partner behaviour, and a scripted mock Day-0 exercise with rubric scoring and an
-after-action review. Every output is synthetic, uncalibrated and labelled
+partner behaviour, a scripted mock Day-0 exercise with rubric scoring and an
+after-action review, and nine deterministic agent groups that read and propose
+through a simulation-mode MCP server. Every output is synthetic, uncalibrated and labelled
 simulated; none is a forecast or real capacity. See
 [architecture and implementation status](docs/architecture.md).
 

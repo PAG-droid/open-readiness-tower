@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add the nine agent groups as deterministic MCP clients of the simulation
+  server, each behind an enforced manifest with a fixed report schema, filing
+  only PROPOSED actions, with a recorded test set for re-qualification and a
+  stdio runner.
 - Add a simulation-mode MCP server (eight read-and-propose tools over a
   synthetic federation) as the tool layer for the agent groups, with a truth
   guard and a propose-only contract; add the `mcp` dependency.

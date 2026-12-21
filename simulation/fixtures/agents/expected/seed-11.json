@@ -1,0 +1,210 @@
+{
+ "reports": [
+  {
+   "agent_id": "grp-threat-intelligence",
+   "findings": [
+    {
+     "code": "threat_framing",
+     "evidence_refs": [
+      "scenario:SCN-4cf6b214-11-0000"
+     ],
+     "summary": "nairovirus like, novelty known, sequence on day 1, warning signal standby_escalation"
+    }
+   ],
+   "group": "threat_intelligence",
+   "proposals": [
+    "SCN-4cf6b214-11-0000:P-0001"
+   ],
+   "provenance": "simulated",
+   "tools_called": [
+    "scenario_brief",
+    "propose_action"
+   ]
+  },
+  {
+   "agent_id": "grp-vaccine-platform-readiness",
+   "findings": [
+    {
+     "code": "eligible_sites_by_platform",
+     "evidence_refs": [
+      "list_nodes",
+      "scenario:SCN-4cf6b214-11-0000:network_state"
+     ],
+     "summary": "MRNA: 4, RECOMBINANT_PROTEIN: 2, VIRAL_VECTOR: 1"
+    }
+   ],
+   "group": "vaccine_platform_readiness",
+   "proposals": [
+    "SCN-4cf6b214-11-0000:P-0002"
+   ],
+   "provenance": "simulated",
+   "tools_called": [
+    "scenario_brief",
+    "list_nodes",
+    "propose_action"
+   ]
+  },
+  {
+   "agent_id": "grp-cmc-quality",
+   "findings": [
+    {
+     "code": "no_attested_evidence",
+     "evidence_refs": [
+      "attested:VP-03"
+     ],
+     "summary": "VP-03 (paper_only) attests no machine-readable evidence"
+    }
+   ],
+   "group": "cmc_quality",
+   "proposals": [
+    "SCN-4cf6b214-11-0000:P-0003"
+   ],
+   "provenance": "simulated",
+   "tools_called": [
+    "list_nodes",
+    "get_attested_status",
+    "get_attested_status",
+    "propose_action",
+    "get_attested_status",
+    "get_attested_status",
+    "get_attested_status"
+   ]
+  },
+  {
+   "agent_id": "grp-manufacturing-supply",
+   "findings": [
+    {
+     "code": "allocations",
+     "evidence_refs": [
+      "assess_readiness:0"
+     ],
+     "summary": "program_mrna -> VP-05_slot; program_recombinant_protein -> VP-02_slot"
+    },
+    {
+     "code": "unresolved_need",
+     "evidence_refs": [
+      "assess_readiness:0"
+     ],
+     "summary": "program_viral_vector unresolved (BLOCKED)"
+    }
+   ],
+   "group": "manufacturing_supply",
+   "proposals": [
+    "SCN-4cf6b214-11-0000:P-0004"
+   ],
+   "provenance": "simulated",
+   "tools_called": [
+    "scenario_brief",
+    "assess_readiness",
+    "propose_action"
+   ]
+  },
+  {
+   "agent_id": "grp-clinical-readiness",
+   "findings": [
+    {
+     "code": "no_clinical_source",
+     "evidence_refs": [
+      "scenario:SCN-4cf6b214-11-0000"
+     ],
+     "summary": "simulation mode exposes no clinical-trial readiness source; nothing to assess or propose"
+    }
+   ],
+   "group": "clinical_readiness",
+   "proposals": [],
+   "provenance": "simulated",
+   "tools_called": [
+    "scenario_brief"
+   ]
+  },
+  {
+   "agent_id": "grp-regulatory-ethics",
+   "findings": [
+    {
+     "code": "dossier_timing",
+     "evidence_refs": [
+      "critical_path"
+     ],
+     "summary": "EUA dossier at day 72 via seq_available > antigen_design > platform_selection > process_setup > ctm_manufacture > analytical_release > gmp_lot_released > eua_dossier_ready"
+    }
+   ],
+   "group": "regulatory_ethics",
+   "proposals": [],
+   "provenance": "simulated",
+   "tools_called": [
+    "critical_path"
+   ]
+  },
+  {
+   "agent_id": "grp-financing-access",
+   "findings": [
+    {
+     "code": "spofs",
+     "evidence_refs": [
+      "single_points_of_failure"
+     ],
+     "summary": "design_capability, excipient_single_source, fill_finish_capacity, qc_assays"
+    }
+   ],
+   "group": "financing_access",
+   "proposals": [
+    "SCN-4cf6b214-11-0000:P-0005",
+    "SCN-4cf6b214-11-0000:P-0006",
+    "SCN-4cf6b214-11-0000:P-0007",
+    "SCN-4cf6b214-11-0000:P-0008"
+   ],
+   "provenance": "simulated",
+   "tools_called": [
+    "single_points_of_failure",
+    "propose_action",
+    "propose_action",
+    "propose_action",
+    "propose_action"
+   ]
+  },
+  {
+   "agent_id": "grp-mission-planning",
+   "findings": [
+    {
+     "code": "how_many_days",
+     "evidence_refs": [
+      "scenario_brief",
+      "list_nodes",
+      "critical_path"
+     ],
+     "summary": "first GMP lot about day 68 (sequence on day 1, expected durations, 4 usable MRNA site(s), shocks none on the path); critical chain seq_available > antigen_design > platform_selection > process_setup > ctm_manufacture > analytical_release > gmp_lot_released"
+    }
+   ],
+   "group": "mission_planning",
+   "proposals": [],
+   "provenance": "simulated",
+   "tools_called": [
+    "scenario_brief",
+    "list_nodes",
+    "critical_path",
+    "critical_path",
+    "single_points_of_failure"
+   ]
+  },
+  {
+   "agent_id": "grp-evidence-assurance",
+   "findings": [
+    {
+     "code": "record_audit",
+     "evidence_refs": [
+      "evidence_record_summary"
+     ],
+     "summary": "8 rows, chain intact, 8 proposals pending, verified actions 0"
+    }
+   ],
+   "group": "evidence_assurance",
+   "proposals": [],
+   "provenance": "simulated",
+   "tools_called": [
+    "evidence_record_summary"
+   ]
+  }
+ ],
+ "seed": 11,
+ "synthetic_only": true
+}
