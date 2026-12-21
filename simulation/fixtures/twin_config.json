@@ -11,6 +11,9 @@
     "excipient_single_source": "excipient",
     "fill_finish_capacity": "fill_finish_capacity"
   },
+  "sequence_gated_activities": [
+    "seq_available"
+  ],
   "until_day": 180,
   "attestation_interval_days": 7,
   "observation_interval_days": 7

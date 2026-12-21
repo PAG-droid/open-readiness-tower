@@ -20,10 +20,17 @@ Critical-path activities from an ``ActivityGraph`` run over the clock:
   then sampled platform fit, then id). Work progresses only while the site is
   truly online: a shock pauses in-flight work, a recovery resumes it with the
   remaining duration, and work waiting on a down site stays pending.
-- Same-day ordering: activity finish, recovery, shock, arrival, status update,
-  observation. An activity finishing on a shock's day completes first, and new
-  work starts only after all of a day's events, so nothing starts on a site
-  that goes down that day.
+- The response clock starts at Day 0 (arrival), but work waits for the
+  pathogen's sequence. Root activities named in the twin config's
+  ``sequence_gated_activities`` are released by a ``sequence_available`` event
+  on the scenario's ``pathogen.sequence_available_day`` and cannot start
+  before it; everything downstream shifts with them. Day 0 reproduces the
+  ungated run exactly.
+- Same-day ordering: activity finish, recovery, shock, arrival, sequence
+  available, status update, observation. An activity finishing on a shock's
+  day completes first, and new work starts only after all of a day's events,
+  so nothing starts on a site that goes down that day, and a gated activity
+  released that day starts that same day.
 - The run stops at the first event after ``until_day``.
 
 Weekly observations call the existing planner on the attested states over a
@@ -58,7 +65,8 @@ from simulation.twin.attestation import AttestationConfig, AttestedState, assess
 DEFAULT_TWIN_CONFIG = ROOT / "simulation/fixtures/twin_config.json"
 GRAPHS_DIR = ROOT / "simulation/fixtures/activity_graphs"
 
-PRIORITY = {"activity_finish": 0, "recovery": 1, "shock": 2, "arrival": 3, "status_update": 4, "observation": 5}
+PRIORITY = {"activity_finish": 0, "recovery": 1, "shock": 2, "arrival": 3, "sequence_available": 4, "status_update": 5,
+            "observation": 6}
 STATUS_RANK = {"AVAILABLE": 0, "UNKNOWN": 1, "UNAVAILABLE": 2}
 
 
@@ -75,6 +83,7 @@ class TwinConfig(_Strict):
     graph: str = Field(pattern=r"^[a-z0-9_]+$")
     site_resources: List[str] = Field(min_length=1)
     material_resources: Dict[str, MaterialCategory] = Field(default_factory=dict)
+    sequence_gated_activities: List[str] = Field(default_factory=list)
     until_day: int = Field(default=180, ge=1, le=365)
     attestation_interval_days: int = Field(default=7, ge=1, le=90)
     observation_interval_days: int = Field(default=7, ge=1, le=90)
@@ -170,6 +179,13 @@ class _Run:
         self.gaps: List[dict] = []
         self.open_gap: Dict[str, dict] = {}
         self.observations: List[Observation] = []
+        for aid in twin.sequence_gated_activities:
+            if aid not in self.activities:
+                raise ValueError(f"sequence-gated activity {aid} is not in graph {graph.graph_id}")
+            if self.activities[aid].depends_on:
+                raise ValueError(f"sequence-gated activity {aid} must have no predecessors")
+        self.gated = set(twin.sequence_gated_activities)
+        self.sequence_released = False
         self.platform = choose_platform(scenario, nodes)
         self.site_node: Optional[str] = None
         self.site_choice_failed = False
@@ -190,6 +206,7 @@ class _Run:
             if window.to_day is not None:
                 self.push(window.to_day, "recovery", node=window.node)
         self.push(0, "arrival")
+        self.push(scenario.pathogen.sequence_available_day, "sequence_available")
         for day in range(0, twin.until_day + 1, twin.observation_interval_days):
             self.push(day, "observation")
 
@@ -249,6 +266,8 @@ class _Run:
             activity = self.activities[aid]
             if any(d not in self.finished for d in activity.depends_on):
                 continue
+            if aid in self.gated and not self.sequence_released:
+                continue  # pending: the pathogen's sequence is not yet available
             node_id = None
             if self.site_bound(activity):
                 node_id = self.bind_site(day)
@@ -347,6 +366,9 @@ class _Run:
                 self.recovery(day, payload["node"])
             elif kind == "arrival":
                 self.log(day, "arrival", self.scenario.scenario_id, "response clock starts")
+            elif kind == "sequence_available":
+                self.sequence_released = True
+                self.log(day, "sequence_available", self.scenario.scenario_id, "sequence-gated work may start")
             elif kind == "status_update":
                 self.status_update(day, payload["node"])
             elif kind == "observation":
@@ -374,6 +396,8 @@ class _Run:
                 if self.site_bound(activity):
                     reason = (f"no eligible site for {self.platform.value}" if self.site_node is None
                               else f"waiting for site {self.site_node} (offline)")
+                elif aid in self.gated and not self.sequence_released:
+                    reason = "waiting for the pathogen sequence"
                 else:
                     reason = "not started"
                 blockers.append(f"{aid}: {reason}")
