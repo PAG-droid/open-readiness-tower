@@ -10,6 +10,9 @@
   material shocks on the flow; and the usable drug-substance sites against the
   activity graph's two site slots. Keyboard tooltips, a table view, and a test
   that no sampled parameter or hidden truth leaves the server.
+- Fix: the local dashboard now reads a request body before rejecting a write,
+  so clients on Windows get the 403/404 instead of an intermittent connection
+  reset (the source of a rare flaky test).
 - Add a critical-path graph view to the local dashboard: the activity graph
   solved under each scenario's public state, with the critical chain and
   single-point-of-failure activities marked (badge, not colour alone), hover and

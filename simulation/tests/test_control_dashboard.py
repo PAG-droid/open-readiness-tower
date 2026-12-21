@@ -250,3 +250,37 @@ def test_supply_chain_reveals_no_sampled_parameters_or_truth(base):
     truth = json.loads(session._truth.model_dump_json())
     assert truth["platform_fit"]  # ScenarioTruth carries platform_fit, and the field name never appears above
     assert "ScenarioTruth" not in text and "_truth" not in text
+
+
+def test_rejected_writes_answer_cleanly_instead_of_resetting_the_connection(base):
+    """Regression: the server must read the body before rejecting, or Windows resets the socket."""
+    body = {"action_id": "x", "decision": "approve", "decided_by": "synthetic_exercise_director", "reason": "padding " * 40}
+    for _ in range(40):
+        assert request(f"{base}/api/decision", "POST", body, {"Content-Type": "application/json"})[0] == 403
+        assert request(f"{base}/api/nowhere", "POST", body, WRITE)[0] == 404
+
+
+def test_oversize_body_gets_413():
+    import socket
+    from urllib.parse import urlparse
+    # Use a fresh server: this test closes its connection abruptly.
+    ready, holder = threading.Event(), {}
+
+    def run():
+        httpd = dashboard.serve(dashboard.Dashboard(seeds=(7,), replicates=2), 0)
+        holder["httpd"] = httpd
+        ready.set()
+        httpd.serve_forever()
+        httpd.server_close()
+
+    threading.Thread(target=run, daemon=True).start()
+    assert ready.wait(120)
+    port = holder["httpd"].server_port
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=30) as s:
+            s.sendall(b"POST /api/decision HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n"
+                      b"X-OpenReadiness: exercise\r\nContent-Length: 999999\r\n\r\n")
+            status_line = s.makefile("rb").readline()
+        assert b" 413 " in status_line
+    finally:
+        holder["httpd"].shutdown()
