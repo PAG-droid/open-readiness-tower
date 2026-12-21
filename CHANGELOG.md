@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add a Monte-Carlo runner with stratified sampling, common random numbers
+  across arms, a convergence check on p50/p90, and the eight design output
+  metrics (two reported as `not_modelled`), with a reproducible `report.json`,
+  a static HTML report and per-replicate timing. The scenario generator accepts
+  forced strata; federations can be composed in tranches that keep node ids.
 - Add a discrete-event network model separating true from attested node state,
   with false-readiness gap incidents, outage pauses and resumes, sampled
   durations, and weekly planner observations over a rolling 100-day window.

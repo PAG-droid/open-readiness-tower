@@ -46,18 +46,31 @@ def _region(index: int) -> str:
 
 
 def compose_federation(
-    spec: FederationSpec, archetypes: Mapping[str, PartnerArchetype], streams: RandomStreams
+    spec: FederationSpec,
+    archetypes: Mapping[str, PartnerArchetype],
+    streams: RandomStreams,
+    *,
+    first_index: int = 1,
+    width: int | None = None,
 ) -> List[VirtualPartner]:
+    """Compose nodes ``VP-<first_index>`` onward.
+
+    ``first_index`` and ``width`` let a second tranche continue the numbering of
+    a first, so a larger federation keeps the smaller one's node ids (and hence
+    its per-node draws) unchanged.
+    """
     missing = sorted(set(spec.population) - set(archetypes))
     if missing:
         raise ValueError(f"unknown archetypes: {missing}")
+    if first_index < 1:
+        raise ValueError("first_index must be at least 1")
     total = sum(spec.population.values())
-    width = max(2, len(str(total)))
+    width = width or max(2, len(str(first_index + total - 1)))
     nodes: List[VirtualPartner] = []
     for name in sorted(spec.population):
         profile = archetypes[name].model_dump(exclude={"archetype"})
         for _ in range(spec.population[name]):
-            node_id = f"VP-{len(nodes) + 1:0{width}d}"
+            node_id = f"VP-{first_index + len(nodes):0{width}d}"
             region = _region(streams.stream(f"region:{node_id}").randrange(spec.regions))
             nodes.append(VirtualPartner(id=node_id, archetype=name, region=region, **profile))
     return nodes

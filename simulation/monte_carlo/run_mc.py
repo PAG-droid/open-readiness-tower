@@ -1,0 +1,511 @@
+"""Monte-Carlo runner over synthetic outbreak scenarios.
+
+    python simulation/monte_carlo/run_mc.py --n 280 --base-seed 7 \\
+        --arm simulation/fixtures/monte_carlo/arm_4_nodes.json \\
+        --arm simulation/fixtures/monte_carlo/arm_4_plus_20_nodes.json
+
+Each replicate composes the arm's federation, generates a scenario, runs the
+discrete-event network model, then solves the critical path and sweeps single
+points of failure on that replicate's sampled durations.
+
+Design choices:
+
+- Common random numbers. Every draw comes from a named stream keyed by
+  (base seed, replicate, name): scenario axes, per-node draws and activity
+  durations. All arms run the same replicates, so a difference between arms
+  reflects the change under test. Federations are composed in tranches that
+  continue the node numbering, so a larger arm keeps the smaller arm's node ids
+  and their draws. Which nodes go offline on Day 0 is drawn from the arm's own
+  node list, so that draw is shared only between arms with the same nodes.
+- Stratified sampling over pathogen archetype x Day-0 offline count, with equal
+  allocation, so rare strata (a novel pathogen, three sites down) are not
+  swamped. Each replicate is weighted by its stratum's probability over the
+  replicates drawn in it, so weighted summaries estimate the unstratified
+  distribution. ``--sampling simple`` turns this off.
+- Convergence. Replicates run in batches (one per stratum); the run stops
+  when the weighted p50 and p90 of the primary milestone move by no more than
+  ``--tolerance-days`` between batches in every arm, or at ``--n``.
+- The static critical path maps the graph's site slots to the arm's eligible
+  sites in the order the network model would choose them, and treats a site
+  offline for the whole horizon as unavailable. Outages that end are captured
+  by the network model's milestone days, not by the static path.
+
+Doses-by-day-100 and the reachable-capacity fraction are reported as
+``not_modelled``, never as zero. ``report.json`` is a pure function of the
+inputs (same seed, same bytes); wall-clock per replicate goes to
+``timing.json`` (decision T6). Everything is synthetic, illustrative and
+simulated. It is not a forecast and authorizes nothing.
+"""
+
+from __future__ import annotations
+
+import argparse
+from hashlib import sha256
+import html
+import json
+import math
+from pathlib import Path
+import sys
+import time
+from typing import Dict, List, Literal, Optional, Sequence, Tuple
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT), str(ROOT / "packages/schemas")]
+
+from pydantic import BaseModel, ConfigDict, Field  # noqa: E402
+
+from open_readiness_schemas.outbreak import OutbreakScenario, ScenarioAxes  # noqa: E402
+from open_readiness_schemas.partners import (  # noqa: E402
+    ArchetypeName,
+    FederationSpec,
+    PartnerArchetype,
+    PartnerParameterDraw,
+    VirtualPartner,
+)
+from open_readiness_schemas.simulation import Poisson, RandomStreams  # noqa: E402
+from services.constraint_solver.critical_path import (  # noqa: E402
+    DEFAULT_WINDOW_DAYS,
+    ActivityGraph,
+    ResourceState,
+    solve,
+    spof_sweep,
+)
+from simulation.monte_carlo import metrics  # noqa: E402
+from simulation.scenarios.generator import axes_digest, generate_scenario, load_axes  # noqa: E402
+from simulation.twin.attestation import AttestationConfig, attests, load_config  # noqa: E402
+from simulation.twin.des import (  # noqa: E402
+    STATUS_RANK,
+    TwinConfig,
+    choose_platform,
+    load_graph,
+    load_twin_config,
+    simulate_response,
+)
+from simulation.twin.federation import compose_federation, load_archetypes, sample_parameters  # noqa: E402
+
+TEMPLATE = Path(__file__).with_name("report.html")
+OFFLINE_STRATA = ("0", "1", "2", "3+")
+PRIMARY_MILESTONE = "days_to_first_gmp_lot"
+WEIGHT_SAMPLES = 20000
+MAX_REJECTION_DRAWS = 100000
+
+
+class ArmConfig(BaseModel):
+    """One experimental arm: the federation under test."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    schema_version: Literal[1] = 1
+    synthetic_only: Literal[True] = True
+    name: str = Field(min_length=1, max_length=80)
+    note: str = Field(min_length=1)
+    regions: int = Field(default=3, ge=1, le=26)
+    tranches: List[Dict[ArchetypeName, int]] = Field(min_length=1)
+    spof_degradations: Dict[str, float] = Field(default_factory=dict)
+
+
+def load_arm(path: Path) -> ArmConfig:
+    return ArmConfig.model_validate_json(Path(path).read_text(encoding="utf-8"))
+
+
+# -- federation ---------------------------------------------------------------
+def compose_arm(arm: ArmConfig, archetypes: Dict[str, PartnerArchetype], streams: RandomStreams) -> List[VirtualPartner]:
+    specs = [FederationSpec(population=t, regions=arm.regions) for t in arm.tranches]
+    total = sum(sum(s.population.values()) for s in specs)
+    if total > 1000:
+        raise ValueError("an arm needs at most 1000 nodes")
+    width = max(2, len(str(total)))
+    nodes: List[VirtualPartner] = []
+    for spec in specs:
+        nodes += compose_federation(spec, archetypes, streams, first_index=len(nodes) + 1, width=width)
+    return nodes
+
+
+# -- strata -------------------------------------------------------------------
+def _offline_label(count: int) -> str:
+    return str(count) if count < 3 else "3+"
+
+
+def offline_probabilities(axes: ScenarioAxes) -> Dict[str, float]:
+    """Probability of each Day-0 offline-count stratum (before capping at the node count)."""
+    dist = axes.network.offline_count
+    if isinstance(dist, Poisson):
+        pmf = [math.exp(-dist.lam) * dist.lam ** k / math.factorial(k) for k in range(3)]
+        probs = {"0": pmf[0], "1": pmf[1], "2": pmf[2], "3+": max(0.0, 1.0 - sum(pmf))}
+    else:  # estimated from a fixed stream, so weights never depend on the base seed
+        rng = RandomStreams(0, 0).stream("strata:offline_count")
+        counts = {label: 0 for label in OFFLINE_STRATA}
+        for _ in range(WEIGHT_SAMPLES):
+            counts[_offline_label(int(dist.sample(rng)))] += 1
+        probs = {k: v / WEIGHT_SAMPLES for k, v in counts.items()}
+    return {k: v for k, v in probs.items() if v > 0}
+
+
+def build_strata(axes: ScenarioAxes) -> List[dict]:
+    weights = {k: v for k, v in axes.pathogen_archetypes.items() if v > 0}
+    wsum = math.fsum(weights.values())
+    offline = offline_probabilities(axes)
+    strata = []
+    for archetype in sorted(weights):
+        for label in OFFLINE_STRATA:
+            if label in offline:
+                strata.append({
+                    "key": f"{archetype}|offline={label}",
+                    "archetype": archetype,
+                    "offline": label,
+                    "probability": weights[archetype] / wsum * offline[label],
+                })
+    return strata
+
+
+def forced_offline_count(axes: ScenarioAxes, label: str, base_seed: int, replicate: int) -> int:
+    if label != "3+":
+        return int(label)
+    rng = RandomStreams(base_seed, replicate).stream("stratum:offline_count")
+    for _ in range(MAX_REJECTION_DRAWS):
+        value = int(axes.network.offline_count.sample(rng))
+        if value >= 3:
+            return value
+    raise RuntimeError("could not draw an offline count of 3 or more")
+
+
+# -- one replicate --------------------------------------------------------------
+def _initial_rank(node: VirtualPartner, scenario: OutbreakScenario) -> int:
+    if not attests(node, scenario) or node.id in scenario.network_state.degraded_connectivity:
+        return STATUS_RANK["UNKNOWN"]
+    return STATUS_RANK["AVAILABLE"]
+
+
+def static_view(scenario: OutbreakScenario, nodes: Sequence[VirtualPartner], draws: Dict[str, PartnerParameterDraw],
+                graph: ActivityGraph, twin: TwinConfig, streams: RandomStreams) -> Tuple[ActivityGraph, ResourceState, dict]:
+    """Per-replicate graph (sampled durations) and resource state for the critical path."""
+    platform = choose_platform(scenario, nodes)
+    eligible = [n for n in sorted(nodes, key=lambda n: n.id)
+                if platform in n.capacity.platforms_installed and n.capacity.drug_substance_capacity_per_run]
+    eligible.sort(key=lambda n: (_initial_rank(n, scenario), -draws[n.id].platform_fit.get(platform, 0.0), n.id))
+    down_all_horizon = {w.node for w in scenario.network_state.offline_schedule
+                        if w.from_day <= 0 and (w.to_day is None or w.to_day > twin.until_day)}
+    unavailable, multipliers, slots = [], {}, {}
+    for i, resource in enumerate(twin.site_resources):
+        node = eligible[i] if i < len(eligible) else None
+        slots[resource] = node.id if node else None
+        if node is None or node.id in down_all_horizon:
+            unavailable.append(resource)
+        else:
+            multipliers[resource] = draws[node.id].tech_transfer_speed
+    shocks = {s.material: s.lead_time_multiplier for s in scenario.material_shocks}
+    for resource, category in sorted(twin.material_resources.items()):
+        if category in shocks:
+            multipliers[resource] = shocks[category]
+    activities = [
+        a.model_copy(update={"duration_days": a.duration.sample(streams.stream(f"duration:{a.activity_id}")),
+                             "duration": None}) if a.duration is not None else a
+        for a in graph.activities
+    ]
+    return graph.model_copy(update={"activities": activities}), ResourceState(unavailable=unavailable, multipliers=multipliers), slots
+
+
+def _chain_resources(graph: ActivityGraph, state: ResourceState, chain: Sequence[str]) -> List[str]:
+    by_id, used = graph.by_id(), set()
+    for aid in chain:
+        for requirement in by_id[aid].requires:
+            options = [r for r in requirement.any_of if state.available(r)]
+            if options:
+                used.add(min(options, key=lambda r: (state.multiplier(r), r)))
+    return sorted(used)
+
+
+def run_replicate(arm: ArmConfig, replicate: int, ctx: dict, stratum: Optional[dict]) -> Tuple[dict, float]:
+    base_seed = ctx["base_seed"]
+    streams = RandomStreams(base_seed, replicate)
+    nodes = compose_arm(arm, ctx["archetypes"], streams)
+    draws = {n.id: sample_parameters(n, streams) for n in nodes}
+    force = {}
+    if stratum is not None:
+        force = {"force_archetype": stratum["archetype"],
+                 "force_offline_count": forced_offline_count(ctx["axes"], stratum["offline"], base_seed, replicate)}
+    scenario, _truth = generate_scenario(ctx["axes"], base_seed, replicate, [n.id for n in nodes], **force)
+    started = time.perf_counter()
+    timeline = simulate_response(scenario, nodes, draws, ctx["graph"], ctx["twin"], ctx["att"], streams,
+                                 observe_planner=ctx["observe_planner"])
+    graph_r, state, slots = static_view(scenario, nodes, draws, ctx["graph"], ctx["twin"], RandomStreams(base_seed, replicate))
+    path = solve(graph_r, state)
+    spofs = spof_sweep(graph_r, state, window_days=ctx["window_days"], degradations=arm.spof_degradations or None)
+    elapsed = time.perf_counter() - started
+    milestones = sorted(ctx["graph"].milestones)
+    spof_by = {m: sorted({s.resource for s in spofs if s.milestone == m}) for m in milestones}
+    row = {
+        "replicate": replicate,
+        "stratum": stratum["key"] if stratum else None,
+        "scenario_id": scenario.scenario_id,
+        "pathogen_archetype": scenario.pathogen.archetype,
+        "offline_on_day0": len(scenario.network_state.offline_schedule),
+        "platform": timeline.selected_platform.value,
+        "site_node": timeline.site_node,
+        "site_slots": slots,
+        "milestones": {m: metrics.rnd(timeline.milestones.get(m)) for m in milestones},
+        "blockers": len(timeline.blockers),
+        "gap_incidents": len(timeline.gap_incidents),
+        "bottlenecks": {m: _chain_resources(graph_r, state, path.milestones[m].critical_chain)
+                        if path.milestones[m].feasible else [] for m in milestones},
+        "critical_activities": {m: list(path.milestones[m].critical_chain) for m in milestones},
+        "spof": spof_by,
+        "baseline_not_attributable": [m for m in milestones if not path.milestones[m].feasible
+                                      or path.milestones[m].days > ctx["window_days"]],
+    }
+    return row, elapsed
+
+
+# -- aggregation ------------------------------------------------------------------
+def replicate_weights(rows: Sequence[dict], strata: Dict[str, dict]) -> List[float]:
+    if not strata:
+        return [1.0 / len(rows)] * len(rows)
+    counts: Dict[str, int] = {}
+    for row in rows:
+        counts[row["stratum"]] = counts.get(row["stratum"], 0) + 1
+    return [strata[r["stratum"]]["probability"] / counts[r["stratum"]] for r in rows]
+
+
+def summarise_arm(rows: Sequence[dict], weights: Sequence[float], ctx: dict) -> dict:
+    horizon, window = ctx["twin"].until_day, ctx["window_days"]
+    milestones = sorted(ctx["graph"].milestones)
+    out = {m: metrics.duration_summary([r["milestones"][m] for r in rows], weights, horizon, window) for m in milestones}
+    out["doses_by_day_100"] = metrics.not_modelled(
+        "Lot size, yield and fill-finish throughput are not modelled yet; no dose count is reported.")
+    out["bottleneck_frequency"] = {
+        "label": metrics.LABEL,
+        "definition": "weighted share of replicates in which the resource is on the static critical chain",
+        "resources": {m: metrics.frequency([r["bottlenecks"][m] for r in rows], weights) for m in milestones},
+        "activities": {m: metrics.frequency([r["critical_activities"][m] for r in rows], weights) for m in milestones},
+    }
+    out["spof_frequency"] = {
+        "label": metrics.LABEL,
+        "definition": f"weighted share of replicates in which losing the resource breaks the {window}-day window",
+        "window_days": window,
+        "resources": {m: metrics.frequency([r["spof"][m] for r in rows], weights) for m in milestones},
+        "baseline_not_attributable_share": {
+            m: metrics.rnd(math.fsum(w for r, w in zip(rows, weights) if m in r["baseline_not_attributable"])
+                           / math.fsum(weights), 4) for m in milestones},
+    }
+    out["blocking_count"] = metrics.count_summary([r["blockers"] for r in rows], weights)
+    out["true_attested_gap_incidents"] = {
+        "label": metrics.LABEL,
+        "share_with_incident": metrics.rnd(math.fsum(w for r, w in zip(rows, weights) if r["gap_incidents"])
+                                           / math.fsum(weights), 4),
+        "count": metrics.count_summary([r["gap_incidents"] for r in rows], weights),
+    }
+    out["reachable_capacity_fraction"] = metrics.not_modelled(
+        "Negotiation outcomes arrive with the behaviour policy (build increment 10); no fraction is reported.")
+    return out
+
+
+def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, sampling: str = "stratified",
+                   batch: Optional[int] = None, tolerance_days: float = 2.0, early_stop: bool = True,
+                   observe_planner: bool = False, axes: Optional[ScenarioAxes] = None,
+                   twin: Optional[TwinConfig] = None, att: Optional[AttestationConfig] = None) -> Tuple[dict, dict]:
+    """Return ``(report, timing)``. ``report`` is deterministic in its inputs."""
+    if not arms:
+        raise ValueError("at least one arm is required")
+    if len({a.name for a in arms}) != len(arms):
+        raise ValueError("arm names must be unique")
+    if n < 1:
+        raise ValueError("n must be at least 1")
+    axes = axes or load_axes()
+    twin = twin or load_twin_config()
+    ctx = {
+        "base_seed": base_seed, "axes": axes, "twin": twin, "att": att or load_config(),
+        "graph": load_graph(twin.graph), "archetypes": load_archetypes(), "observe_planner": observe_planner,
+        "window_days": DEFAULT_WINDOW_DAYS,
+    }
+    strata_list = build_strata(axes) if sampling == "stratified" else []
+    strata = {s["key"]: s for s in strata_list}
+    if sampling == "stratified":
+        batch = len(strata_list)
+    elif sampling == "simple":
+        batch = batch or 25
+    else:
+        raise ValueError("sampling must be 'stratified' or 'simple'")
+    max_n = math.ceil(n / batch) * batch
+    primary = PRIMARY_MILESTONE if PRIMARY_MILESTONE in ctx["graph"].milestones else sorted(ctx["graph"].milestones)[0]
+
+    rows: Dict[str, List[dict]] = {a.name: [] for a in arms}
+    seconds: Dict[str, List[float]] = {a.name: [] for a in arms}
+    trace, previous, converged = [], None, False
+    for start in range(0, max_n, batch):
+        for replicate in range(start, start + batch):
+            stratum = strata_list[replicate % len(strata_list)] if strata_list else None
+            for arm in arms:
+                row, elapsed = run_replicate(arm, replicate, ctx, stratum)
+                rows[arm.name].append(row)
+                seconds[arm.name].append(elapsed)
+        current = {}
+        for arm in arms:
+            w = replicate_weights(rows[arm.name], strata)
+            current[arm.name] = metrics.tail_quantiles([r["milestones"][primary] for r in rows[arm.name]], w)
+        trace.append({"replicates": start + batch,
+                      "arms": {k: {"p50": None if math.isinf(v[0]) else metrics.rnd(v[0]),
+                                   "p90": None if math.isinf(v[1]) else metrics.rnd(v[1])} for k, v in current.items()}})
+        if previous is not None and all(metrics.stable(previous[k], current[k], tolerance_days) for k in current):
+            converged = True
+            if early_stop:
+                break
+        else:
+            converged = False
+        previous = current
+
+    replicates_run = len(next(iter(rows.values())))
+    arm_reports = []
+    for arm in arms:
+        w = replicate_weights(rows[arm.name], strata)
+        arm_reports.append({
+            "name": arm.name, "note": arm.note, "label": metrics.LABEL,
+            "tranches": [dict(sorted(t.items())) for t in arm.tranches],
+            "node_count": sum(sum(t.values()) for t in arm.tranches),
+            "spof_degradations": dict(sorted(arm.spof_degradations.items())),
+            "metrics": summarise_arm(rows[arm.name], w, ctx),
+            "replicates": [dict(r, weight=metrics.rnd(wi, 8)) for r, wi in zip(rows[arm.name], w)],
+        })
+    comparisons = []
+    base_arm = arms[0]
+    for arm in arms[1:]:
+        w = replicate_weights(rows[base_arm.name], strata)
+        comparisons.append({
+            "base": base_arm.name, "other": arm.name, "label": metrics.LABEL,
+            "common_random_numbers": True,
+            "milestones": {m: metrics.paired_difference([r["milestones"][m] for r in rows[base_arm.name]],
+                                                        [r["milestones"][m] for r in rows[arm.name]], w)
+                           for m in sorted(ctx["graph"].milestones)},
+        })
+    report = {
+        "label": metrics.LABEL,
+        "provenance": "simulated",
+        "rests_on_synthetic_nodes": True,
+        "notice": "Synthetic, illustrative and uncalibrated. Not a forecast, not real capacity, authorizes nothing.",
+        "config": {
+            "base_seed": base_seed, "sampling": sampling, "replicates_requested": n, "replicates_max": max_n,
+            "replicates_run": replicates_run, "batch_size": batch, "tolerance_days": tolerance_days,
+            "early_stop": early_stop, "converged": converged, "primary_milestone": primary,
+            "observe_planner": observe_planner, "window_days": ctx["window_days"],
+            "axes_sha256": axes_digest(axes), "graph_id": ctx["graph"].graph_id,
+            "twin": json.loads(twin.model_dump_json()),
+        },
+        "convergence_trace": trace,
+        "strata": [dict(s, probability=metrics.rnd(s["probability"], 6),
+                        replicates=sum(1 for r in rows[arms[0].name] if r["stratum"] == s["key"]))
+                   for s in strata_list],
+        "arms": arm_reports,
+        "comparisons": comparisons,
+    }
+    timing = {
+        "label": metrics.LABEL,
+        "note": "Wall-clock seconds per replicate (network model, critical path and SPOF sweep). Machine-dependent; kept out of report.json so the report stays reproducible.",
+        "observe_planner": observe_planner,
+        "python": sys.version.split()[0],
+        "arms": {name: {"replicates": len(s), "mean_seconds": round(sum(s) / len(s), 6),
+                        "max_seconds": round(max(s), 6), "total_seconds": round(sum(s), 3),
+                        "per_replicate_seconds": [round(x, 6) for x in s]} for name, s in seconds.items()},
+    }
+    return report, timing
+
+
+def report_bytes(report: dict) -> bytes:
+    return (json.dumps(report, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
+
+def report_sha256(report: dict) -> str:
+    return sha256(report_bytes(report)).hexdigest()
+
+
+# -- HTML -------------------------------------------------------------------------
+def _table(caption: str, headers: Sequence[str], rows: Sequence[Sequence[object]]) -> str:
+    esc = html.escape
+    head = "".join(f"<th>{esc(str(h))}</th>" for h in headers)
+    body = "".join("<tr>" + "".join(f"<td>{esc('—' if c is None else str(c))}</td>" for c in row) + "</tr>"
+                   for row in rows)
+    return (f'<table><caption>{esc(caption)} <span class="label">{esc(metrics.LABEL)}</span></caption>'
+            f"<thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>")
+
+
+def render_html(report: dict) -> str:
+    cfg = report["config"]
+    parts = [f"<p>Base seed {cfg['base_seed']}, {cfg['replicates_run']} replicates per arm "
+             f"({cfg['sampling']} sampling, converged: {'yes' if cfg['converged'] else 'no'}). "
+             f"{html.escape(report['notice'])}</p>"]
+    for arm in report["arms"]:
+        m = arm["metrics"]
+        parts.append(f"<h2>{html.escape(arm['name'])} <small>{arm['node_count']} synthetic nodes</small></h2>")
+        milestone_rows = []
+        for name in sorted(k for k in m if k.startswith("days_to_")):
+            d = m[name]
+            milestone_rows.append([name, d["p10"], d["p50"], d["p90"], d["fraction_within_window"],
+                                   d["fraction_not_reached_by_horizon"]])
+        parts.append(_table("Days to milestone (weighted; — = beyond the horizon)",
+                            ["Milestone", "p10", "p50", "p90", f"Share within {cfg['window_days']} d",
+                             f"Share not reached by day {cfg['twin']['until_day']}"], milestone_rows))
+        for name in sorted(k for k in m if k.startswith("days_to_")):
+            hist = m[name]["histogram"]["weighted_share"]
+            parts.append(_table(f"Distribution of {name}", ["Days", "Weighted share"], list(hist.items())))
+        prim = cfg["primary_milestone"]
+        parts.append(_table(f"Bottleneck frequency ({prim})", ["Resource", "Share on critical chain"],
+                            list(m["bottleneck_frequency"]["resources"][prim].items()) or [["none", 0]]))
+        parts.append(_table(f"Single-point-of-failure frequency ({prim})", ["Resource", "Share breaking the window"],
+                            list(m["spof_frequency"]["resources"][prim].items()) or [["none", 0]]))
+        parts.append(_table("Blocking count and false readiness", ["Metric", "Value"], [
+            ["Mean blockers per replicate", m["blocking_count"]["mean"]],
+            ["Max blockers", m["blocking_count"]["max"]],
+            ["Share with a true/attested gap incident", m["true_attested_gap_incidents"]["share_with_incident"]],
+            ["Doses by day 100", m["doses_by_day_100"]["status"]],
+            ["Reachable-capacity fraction", m["reachable_capacity_fraction"]["status"]],
+        ]))
+    for comp in report["comparisons"]:
+        rows = [[name, d["mean_difference_days"], d["std_error_days"], d["replicates_differing"],
+                 d["replicates_reachability_changed"]] for name, d in comp["milestones"].items()]
+        parts.append(f"<h2>{html.escape(comp['other'])} versus {html.escape(comp['base'])}</h2>")
+        parts.append(_table("Paired difference under common random numbers (other minus base)",
+                            ["Milestone", "Mean difference (d)", "Std error (d)", "Replicates differing",
+                             "Reachability changed"], rows))
+    return TEMPLATE.read_text(encoding="utf-8").replace("__BODY__", "\n".join(parts))
+
+
+# -- CLI ------------------------------------------------------------------------
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Monte-Carlo over synthetic outbreak scenarios")
+    parser.add_argument("--n", type=int, required=True, help="maximum replicates per arm (rounded up to a whole batch)")
+    parser.add_argument("--base-seed", type=int, required=True)
+    parser.add_argument("--arm", type=Path, action="append", required=True, help="arm config JSON; repeat for more arms")
+    parser.add_argument("--sampling", choices=["stratified", "simple"], default="stratified")
+    parser.add_argument("--batch", type=int, help="batch size under simple sampling (default 25)")
+    parser.add_argument("--tolerance-days", type=float, default=2.0)
+    parser.add_argument("--no-early-stop", action="store_true", help="run all --n replicates even after convergence")
+    parser.add_argument("--observe-planner", action="store_true", help="also run the weekly planner observations (slow; T6)")
+    parser.add_argument("--out", type=Path, default=ROOT / "artifacts/monte-carlo")
+    args = parser.parse_args(argv)
+    try:
+        arms = [load_arm(p) for p in args.arm]
+        report, timing = run_experiment(arms, args.base_seed, args.n, sampling=args.sampling, batch=args.batch,
+                                        tolerance_days=args.tolerance_days, early_stop=not args.no_early_stop,
+                                        observe_planner=args.observe_planner)
+    except ValueError as exc:
+        parser.error(str(exc))
+    args.out.mkdir(parents=True, exist_ok=True)
+    (args.out / "report.json").write_bytes(report_bytes(report))
+    (args.out / "timing.json").write_text(json.dumps(timing, indent=2) + "\n", encoding="utf-8")
+    (args.out / "report.html").write_text(render_html(report), encoding="utf-8")
+    cfg = report["config"]
+    print(f"{metrics.LABEL}")
+    print(f"  {cfg['replicates_run']} replicates per arm, converged: {cfg['converged']}, report sha256 {report_sha256(report)[:16]}")
+    for arm in report["arms"]:
+        d = arm["metrics"][cfg["primary_milestone"]]
+        t = timing["arms"][arm["name"]]
+        print(f"  {arm['name']}: {cfg['primary_milestone']} p50 {d['p50']} p90 {d['p90']}, "
+              f"share within {cfg['window_days']} d {d['fraction_within_window']}, {t['mean_seconds'] * 1000:.1f} ms/replicate")
+    for comp in report["comparisons"]:
+        d = comp["milestones"][cfg["primary_milestone"]]
+        print(f"  {comp['other']} - {comp['base']}: mean {d['mean_difference_days']} d over paired replicates")
+    print(f"  wrote {args.out}")
+    print("Illustrative only: not a forecast, not real capacity, no authorization.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

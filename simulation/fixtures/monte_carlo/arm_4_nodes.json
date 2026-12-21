@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "synthetic_only": true,
+  "name": "4 nodes",
+  "note": "Illustrative arm: four synthetic nodes standing in for a small founding network. Not real sites.",
+  "regions": 3,
+  "tranches": [
+    {"regional_mrna_dcvm": 2, "established_dcvm_highvolume": 1, "cmo_fillfinish": 1}
+  ],
+  "spof_degradations": {}
+}

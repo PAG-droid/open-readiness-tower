@@ -18,7 +18,7 @@ import json
 from pathlib import Path
 from random import Random
 import sys
-from typing import Dict, Iterable, List, Sequence, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "packages/schemas")]
@@ -66,18 +66,39 @@ def _days(value: float) -> int:
 
 
 def generate_scenario(
-    axes: ScenarioAxes, seed: int, replicate: int = 0, node_ids: Sequence[str] = ()
+    axes: ScenarioAxes,
+    seed: int,
+    replicate: int = 0,
+    node_ids: Sequence[str] = (),
+    *,
+    force_archetype: Optional[str] = None,
+    force_offline_count: Optional[int] = None,
 ) -> Tuple[OutbreakScenario, ScenarioTruth]:
+    """Sample one scenario. ``force_*`` pin a stratum for stratified Monte-Carlo.
+
+    A forced axis still consumes its draws, so every other draw in that stream
+    stays where it would have been. Forced scenarios carry a stratum suffix in
+    their id, so they never share an id with an unforced scenario.
+    """
     nodes = sorted(node_ids)
     if len(set(nodes)) != len(nodes) or any(not n for n in nodes):
         raise ValueError("node_ids must be unique and nonempty")
+    if force_archetype is not None and force_archetype not in axes.pathogen_archetypes:
+        raise ValueError(f"unknown pathogen archetype {force_archetype!r}")
+    if force_offline_count is not None and force_offline_count < 0:
+        raise ValueError("force_offline_count must be non-negative")
     streams = RandomStreams(seed, replicate)
     digest = axes_digest(axes)
     scenario_id = f"SCN-{digest[:8]}-{seed}-{replicate:04d}"
+    if force_archetype is not None or force_offline_count is not None:
+        parts = [force_archetype or "any", "any" if force_offline_count is None else f"off{force_offline_count}"]
+        scenario_id += "-S-" + "-".join(parts)
 
     # Pathogen: coarse archetype label only.
     rng = streams.stream("pathogen")
     archetype = _choose(rng, axes.pathogen_archetypes)
+    if force_archetype is not None:
+        archetype = force_archetype
     novelty = _choose(rng, axes.novelty)
     if archetype == NOVEL_ARCHETYPE:
         novelty = "unknown"
@@ -103,7 +124,10 @@ def generate_scenario(
 
     # Network: which synthetic nodes are offline on Day 0, and whether they return.
     rng = streams.stream("network")
-    offline_count = min(len(nodes), int(axes.network.offline_count.sample(rng)))
+    drawn_count = int(axes.network.offline_count.sample(rng))
+    if force_offline_count is not None:
+        drawn_count = force_offline_count
+    offline_count = min(len(nodes), drawn_count)
     offline = sorted(rng.sample(nodes, offline_count))
     schedule = []
     for node in offline:
