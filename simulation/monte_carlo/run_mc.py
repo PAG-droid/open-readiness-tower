@@ -2,7 +2,8 @@
 
     python simulation/monte_carlo/run_mc.py --n 280 --base-seed 7 \\
         --arm simulation/fixtures/monte_carlo/arm_4_nodes.json \\
-        --arm simulation/fixtures/monte_carlo/arm_4_plus_20_nodes.json
+        --arm simulation/fixtures/monte_carlo/arm_4_plus_20_nodes.json \\
+        --arm simulation/fixtures/monte_carlo/arm_4_plus_20_gated.json
 
 Each replicate composes the arm's federation, generates a scenario, runs the
 discrete-event network model, then solves the critical path and sweeps single
@@ -35,8 +36,15 @@ Design choices:
   ``simulation/fixtures/behaviour_policy.json``), with every node that has
   drug-substance capacity; a node offline on Day 0 or with degraded
   connectivity negotiates under disruption. The fraction counts only
-  agreements reached within the agreement window. The outcome does not yet
-  restrict which sites the network model may use.
+  agreements reached within the agreement window. By default the outcome
+  does not restrict which sites the network model may use. An arm with
+  ``negotiation_gates_sites`` passes the network model and the static critical
+  path a copy of the federation in which every node that did not join within
+  the window has no drug-substance capacity, so it can never be the bound site;
+  it stays in the list so its scenario offline windows still resolve. Only the
+  site set changes: per-node draws, scenario and durations are those of the
+  ungated arm, so common random numbers still hold. The negotiation runs before
+  the network model and draws no random numbers.
 
 Doses-by-day-100 is reported as ``not_modelled``, never as zero.
 ``report.json`` is a pure function of the inputs (same seed, same bytes);
@@ -126,6 +134,26 @@ class ArmConfig(BaseModel):
     tranches: List[Dict[ArchetypeName, int]] = Field(min_length=1)
     spof_degradations: Dict[str, float] = Field(default_factory=dict)
     envelope: Optional[NegotiationEnvelope] = None  # None: the behaviour fixture's default envelope
+    # True: only nodes that joined within the agreement window keep their
+    # drug-substance capacity for the network model and the static critical path.
+    negotiation_gates_sites: bool = False
+
+
+def gate_sites(nodes: Sequence[VirtualPartner], negotiation: dict) -> Tuple[List[VirtualPartner], List[str]]:
+    """Copy of ``nodes`` where capacity-holding nodes that did not join in the window lose it.
+
+    Returns ``(gated_nodes, gated_out_ids)``. Nodes keep their order and ids, so
+    scenario offline windows and per-node draws still resolve.
+    """
+    joined = set(negotiation["joined_nodes"])
+    gated, out = [], []
+    for node in nodes:
+        if node.capacity.drug_substance_capacity_per_run is not None and node.id not in joined:
+            node = node.model_copy(update={"capacity": node.capacity.model_copy(
+                update={"drug_substance_capacity_per_run": None})})
+            out.append(node.id)
+        gated.append(node)
+    return gated, sorted(out)
 
 
 def load_arm(path: Path) -> ArmConfig:
@@ -250,15 +278,18 @@ def run_replicate(arm: ArmConfig, replicate: int, ctx: dict, stratum: Optional[d
                  "force_offline_count": forced_offline_count(ctx["axes"], stratum["offline"], base_seed, replicate)}
     scenario, _truth = generate_scenario(ctx["axes"], base_seed, replicate, [n.id for n in nodes], **force)
     started = time.perf_counter()
-    timeline = simulate_response(scenario, nodes, draws, ctx["graph"], ctx["twin"], ctx["att"], streams,
-                                 observe_planner=ctx["observe_planner"])
-    graph_r, state, slots = static_view(scenario, nodes, draws, ctx["graph"], ctx["twin"], RandomStreams(base_seed, replicate))
-    path = solve(graph_r, state)
-    spofs = spof_sweep(graph_r, state, window_days=ctx["window_days"], degradations=arm.spof_degradations or None)
+    # The negotiation draws no random numbers, so running it first leaves every stream unchanged.
     behaviour: BehaviourConfig = ctx["behaviour"]
     disrupted = set(scenario.network_state.offline_nodes) | set(scenario.network_state.degraded_connectivity)
     negotiation = reachable_capacity(nodes, draws, disrupted, arm.envelope or behaviour.default_envelope,
                                      ctx["policy"], behaviour.agreement_window_days)
+    site_nodes, gated_out = gate_sites(nodes, negotiation) if arm.negotiation_gates_sites else (nodes, [])
+    timeline = simulate_response(scenario, site_nodes, draws, ctx["graph"], ctx["twin"], ctx["att"], streams,
+                                 observe_planner=ctx["observe_planner"])
+    graph_r, state, slots = static_view(scenario, site_nodes, draws, ctx["graph"], ctx["twin"],
+                                        RandomStreams(base_seed, replicate))
+    path = solve(graph_r, state)
+    spofs = spof_sweep(graph_r, state, window_days=ctx["window_days"], degradations=arm.spof_degradations or None)
     elapsed = time.perf_counter() - started
     milestones = sorted(ctx["graph"].milestones)
     spof_by = {m: sorted({s.resource for s in spofs if s.milestone == m}) for m in milestones}
@@ -282,6 +313,9 @@ def run_replicate(arm: ArmConfig, replicate: int, ctx: dict, stratum: Optional[d
                                       or path.milestones[m].days > ctx["window_days"]],
         "negotiation": negotiation,
     }
+    if arm.negotiation_gates_sites:  # only on gated arms, so ungated reports keep their exact bytes
+        row["sites_gated_out"] = len(gated_out)
+        row["gated_out_nodes"] = gated_out
     return row, elapsed
 
 
@@ -296,7 +330,7 @@ def replicate_weights(rows: Sequence[dict], strata: Dict[str, dict]) -> List[flo
 
 
 def summarise_arm(rows: Sequence[dict], weights: Sequence[float], horizon: int, window: int,
-                  milestones: Sequence[str]) -> dict:
+                  milestones: Sequence[str], gates_sites: bool = False) -> dict:
     out = {m: metrics.duration_summary([r["milestones"][m] for r in rows], weights, horizon, window) for m in milestones}
     out["doses_by_day_100"] = metrics.not_modelled(
         "Lot size, yield and fill-finish throughput are not modelled yet; no dose count is reported.")
@@ -333,6 +367,14 @@ def summarise_arm(rows: Sequence[dict], weights: Sequence[float], horizon: int, 
                                  total=sum(n["validator_overrides"] for n in negotiation)),
         conditions_unmet_frequency=metrics.frequency([n["conditions_unmet"] for n in negotiation], weights),
     )
+    if gates_sites:  # ungated arms keep their pre-existing text and bytes
+        reach = out["reachable_capacity_fraction"]
+        reach["definition"] = (
+            "per replicate, illustrative drug-substance capacity of nodes that joined (rule-based sharing-ladder "
+            "policy, harness-validated) within the agreement window, over the capacity of all nodes with "
+            "drug-substance capacity; this arm gates sites, so only those joined nodes may be bound by the "
+            "network model and used on the static critical path")
+        reach["sites_gated_out"] = metrics.count_summary([r["sites_gated_out"] for r in rows], weights)
     return out
 
 
@@ -384,11 +426,16 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
     else:
         confidence = {"level": "not_assessed", "reason": "register not checked (sensitivity variant)"}
         register_info = {"checked": False, "parameters_used": len(params)}
+    policy = behaviour_policy or rule_policy(behaviour)
+    if any(a.negotiation_gates_sites for a in arms) and policy_identity(policy).get("kind") != "rule_based":
+        # Decision T1: a language-model persona's answers must never move a simulated milestone.
+        raise ValueError("an arm with negotiation_gates_sites needs the rule-based behaviour policy; "
+                         "language-model persona answers may not gate the sites of the network model")
     ctx = {
         "base_seed": base_seed, "axes": axes, "twin": twin, "att": att,
         "graph": graph, "archetypes": library, "observe_planner": observe_planner,
         "window_days": DEFAULT_WINDOW_DAYS, "behaviour": behaviour,
-        "policy": behaviour_policy or rule_policy(behaviour),
+        "policy": policy,
     }
     strata_list = build_strata(axes) if sampling == "stratified" else []
     strata = {s["key"]: s for s in strata_list}
@@ -435,10 +482,7 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
         # Computed after every replicate, so a recording run reports the finished store.
         "behaviour_policy": policy_identity(ctx["policy"]),
         "register": register_info, "confidence": confidence, "trace": trace, "strata": strata_list,
-        "arms": [{"name": a.name, "note": a.note, "tranches": [dict(sorted(t.items())) for t in a.tranches],
-                  "node_count": sum(sum(t.values()) for t in a.tranches),
-                  "spof_degradations": dict(sorted(a.spof_degradations.items())),
-                  "envelope": json.loads((a.envelope or behaviour.default_envelope).model_dump_json())} for a in arms],
+        "arms": [arm_record(a, behaviour) for a in arms],
         "rows": rows,
     }
     report = assemble_report(raw)
@@ -454,6 +498,22 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
                         "per_replicate_seconds": [round(x, 6) for x in s]} for name, s in seconds.items()},
     }
     return report, timing
+
+
+def arm_record(arm: ArmConfig, behaviour: BehaviourConfig) -> dict:
+    """The arm as recorded in the raw run and the report.
+
+    ``negotiation_gates_sites`` is written only when true, so reports of
+    ungated arms keep the bytes they had before the option existed; an absent
+    key means false.
+    """
+    record = {"name": arm.name, "note": arm.note, "tranches": [dict(sorted(t.items())) for t in arm.tranches],
+              "node_count": sum(sum(t.values()) for t in arm.tranches),
+              "spof_degradations": dict(sorted(arm.spof_degradations.items())),
+              "envelope": json.loads((arm.envelope or behaviour.default_envelope).model_dump_json())}
+    if arm.negotiation_gates_sites:
+        record["negotiation_gates_sites"] = True
+    return record
 
 
 def policy_identity(policy) -> dict:
@@ -477,7 +537,8 @@ def assemble_report(raw: dict) -> dict:
         arm_reports.append(dict(
             arm, label=metrics.LABEL,
             metrics={k: dict(v, confidence=confidence)
-                     for k, v in summarise_arm(rows[arm["name"]], w, horizon, window, milestones).items()},
+                     for k, v in summarise_arm(rows[arm["name"]], w, horizon, window, milestones,
+                                               arm.get("negotiation_gates_sites", False)).items()},
             replicates=[dict(r, weight=metrics.rnd(wi, 8)) for r, wi in zip(rows[arm["name"]], w)],
         ))
     comparisons = []
@@ -588,7 +649,8 @@ def render_html(report: dict) -> str:
              f"{html.escape(report['notice'])}</p>"]
     for arm in report["arms"]:
         m = arm["metrics"]
-        parts.append(f"<h2>{html.escape(arm['name'])} <small>{arm['node_count']} synthetic nodes</small></h2>")
+        gated = ", sites gated by the negotiation" if arm.get("negotiation_gates_sites") else ""
+        parts.append(f"<h2>{html.escape(arm['name'])} <small>{arm['node_count']} synthetic nodes{gated}</small></h2>")
         milestone_rows = []
         for name in sorted(k for k in m if k.startswith("days_to_")):
             d = m[name]
@@ -605,14 +667,18 @@ def render_html(report: dict) -> str:
                             list(m["bottleneck_frequency"]["resources"][prim].items()) or [["none", 0]]))
         parts.append(table(f"Single-point-of-failure frequency ({prim})", ["Resource", "Share breaking the window"],
                             list(m["spof_frequency"]["resources"][prim].items()) or [["none", 0]]))
-        parts.append(table("Blocking count and false readiness", ["Metric", "Value"], [
+        summary_rows = [
             ["Mean blockers per replicate", m["blocking_count"]["mean"]],
             ["Max blockers", m["blocking_count"]["max"]],
             ["Share with a true/attested gap incident", m["true_attested_gap_incidents"]["share_with_incident"]],
             ["Doses by day 100", m["doses_by_day_100"]["status"]],
             ["Mean reachable-capacity fraction (within the agreement window)", m["reachable_capacity_fraction"]["mean"]],
             ["Validator overrides (total)", m["reachable_capacity_fraction"]["validator_overrides"]["total"]],
-        ]))
+        ]
+        if arm.get("negotiation_gates_sites"):
+            summary_rows.append(["Mean sites gated out by the negotiation (network model and critical path)",
+                                 m["reachable_capacity_fraction"]["sites_gated_out"]["mean"]])
+        parts.append(table("Blocking count and false readiness", ["Metric", "Value"], summary_rows))
     for comp in report["comparisons"]:
         rows = [[name, d["mean_difference_days"], d["std_error_days"], d["replicates_differing"],
                  d["replicates_reachability_changed"]] for name, d in comp["milestones"].items()]
@@ -681,6 +747,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         t = timing["arms"][arm["name"]]
         print(f"  {arm['name']}: {cfg['primary_milestone']} p50 {d['p50']} p90 {d['p90']}, "
               f"share within {cfg['window_days']} d {d['fraction_within_window']}, {t['mean_seconds'] * 1000:.1f} ms/replicate")
+        reach = arm["metrics"]["reachable_capacity_fraction"]
+        gated = f", sites gated out mean {reach['sites_gated_out']['mean']}" if arm.get("negotiation_gates_sites") else ""
+        print(f"    reachable capacity mean {reach['mean']}{gated}")
     for comp in report["comparisons"]:
         d = comp["milestones"][cfg["primary_milestone"]]
         print(f"  {comp['other']} - {comp['base']}: mean {d['mean_difference_days']} d over paired replicates")

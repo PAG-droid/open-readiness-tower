@@ -15,8 +15,9 @@ climb, since another identical round would get the same answer.
 
 ``reachable_capacity`` runs one negotiation per node with drug-substance
 capacity and returns the share of illustrative capacity that joined within the
-agreement window. It does not (yet) restrict which sites the network model may
-use. Everything is synthetic and deterministic; nothing here is a real
+agreement window, with the ids of the nodes that joined. On its own it does not
+restrict which sites the network model may use; a Monte-Carlo arm with
+``negotiation_gates_sites`` uses ``joined_nodes`` to do so. Everything is synthetic and deterministic; nothing here is a real
 negotiation or a commitment.
 """
 

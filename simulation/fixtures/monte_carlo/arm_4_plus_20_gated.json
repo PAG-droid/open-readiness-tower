@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "synthetic_only": true,
+  "name": "4 + 20 nodes, negotiation-gated",
+  "note": "Illustrative arm: the same 24 synthetic nodes as '4 + 20 nodes', but only nodes that joined within the agreement window keep their drug-substance capacity for the network model and the static critical path. Not real sites.",
+  "regions": 3,
+  "tranches": [
+    {"regional_mrna_dcvm": 2, "established_dcvm_highvolume": 1, "cmo_fillfinish": 1},
+    {"regional_mrna_dcvm": 10, "thin_data_site": 4, "paper_records_site": 3, "reluctant_sharer": 3}
+  ],
+  "spof_degradations": {},
+  "negotiation_gates_sites": true
+}

@@ -10,6 +10,11 @@
   material shocks on the flow; and the usable drug-substance sites against the
   activity graph's two site slots. Keyboard tooltips, a table view, and a test
   that no sampled parameter or hidden truth leaves the server.
+- Let the negotiation outcome gate which sites the network model may use, as an
+  opt-in Monte-Carlo arm setting (`negotiation_gates_sites`, fixture
+  `arm_4_plus_20_gated.json`): nodes that did not join within the agreement
+  window cannot be bound, the report records the flag and sites gated out per
+  replicate, and ungated reports keep their exact bytes.
 - Fix: the local dashboard now reads a request body before rejecting a write,
   so clients on Windows get the 403/404 instead of an intermittent connection
   reset (the source of a rare flaky test).
