@@ -71,6 +71,13 @@ from services.constraint_solver.critical_path import (  # noqa: E402
     spof_sweep,
 )
 from simulation.monte_carlo import metrics  # noqa: E402
+from simulation.register.check import (  # noqa: E402
+    Register,
+    calibration_counts,
+    collect_parameters,
+    load_register,
+    require_registered,
+)
 from simulation.scenarios.generator import axes_digest, generate_scenario, load_axes  # noqa: E402
 from simulation.twin.attestation import AttestationConfig, attests, load_config  # noqa: E402
 from simulation.twin.des import (  # noqa: E402
@@ -302,8 +309,15 @@ def summarise_arm(rows: Sequence[dict], weights: Sequence[float], ctx: dict) -> 
 def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, sampling: str = "stratified",
                    batch: Optional[int] = None, tolerance_days: float = 2.0, early_stop: bool = True,
                    observe_planner: bool = False, axes: Optional[ScenarioAxes] = None,
-                   twin: Optional[TwinConfig] = None, att: Optional[AttestationConfig] = None) -> Tuple[dict, dict]:
-    """Return ``(report, timing)``. ``report`` is deterministic in its inputs."""
+                   twin: Optional[TwinConfig] = None, att: Optional[AttestationConfig] = None,
+                   archetypes: Optional[Dict[str, PartnerArchetype]] = None, graph: Optional[ActivityGraph] = None,
+                   register: Optional[Register] = None, check_register: bool = True) -> Tuple[dict, dict]:
+    """Return ``(report, timing)``. ``report`` is deterministic in its inputs.
+
+    Unless ``check_register`` is false (sensitivity variants only), every
+    parameter the run uses must be in the simulation register with an unchanged
+    value; otherwise ``RegisterError`` names the parameters.
+    """
     if not arms:
         raise ValueError("at least one arm is required")
     if len({a.name for a in arms}) != len(arms):
@@ -312,9 +326,31 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
         raise ValueError("n must be at least 1")
     axes = axes or load_axes()
     twin = twin or load_twin_config()
+    att = att or load_config()
+    graph = graph or load_graph(twin.graph)
+    library = archetypes or load_archetypes()
+    used_archetypes = sorted({name for arm in arms for t in arm.tranches for name, c in t.items() if c > 0})
+    missing = [a for a in used_archetypes if a not in library]
+    if missing:
+        raise ValueError(f"unknown archetypes: {missing}")
+    params = collect_parameters(axes, {a: library[a] for a in used_archetypes}, graph, twin, att)
+    if check_register:
+        register = register or load_register()
+        require_registered(register, params)
+        counts = calibration_counts(register, params)
+        uncalibrated = counts.get("uncalibrated", 0)
+        confidence = {
+            "level": "low" if uncalibrated else "not_assessed",
+            "reason": (f"rests on {uncalibrated} of {len(params)} registered parameters that are uncalibrated"
+                       if uncalibrated else "all parameters calibrated; validation protocol not yet run"),
+        }
+        register_info = {"sha256": register.sha256(), "parameters_used": len(params), "calibration": counts}
+    else:
+        confidence = {"level": "not_assessed", "reason": "register not checked (sensitivity variant)"}
+        register_info = {"checked": False, "parameters_used": len(params)}
     ctx = {
-        "base_seed": base_seed, "axes": axes, "twin": twin, "att": att or load_config(),
-        "graph": load_graph(twin.graph), "archetypes": load_archetypes(), "observe_planner": observe_planner,
+        "base_seed": base_seed, "axes": axes, "twin": twin, "att": att,
+        "graph": graph, "archetypes": library, "observe_planner": observe_planner,
         "window_days": DEFAULT_WINDOW_DAYS,
     }
     strata_list = build_strata(axes) if sampling == "stratified" else []
@@ -362,7 +398,7 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
             "tranches": [dict(sorted(t.items())) for t in arm.tranches],
             "node_count": sum(sum(t.values()) for t in arm.tranches),
             "spof_degradations": dict(sorted(arm.spof_degradations.items())),
-            "metrics": summarise_arm(rows[arm.name], w, ctx),
+            "metrics": {k: dict(v, confidence=confidence) for k, v in summarise_arm(rows[arm.name], w, ctx).items()},
             "replicates": [dict(r, weight=metrics.rnd(wi, 8)) for r, wi in zip(rows[arm.name], w)],
         })
     comparisons = []
@@ -371,7 +407,7 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
         w = replicate_weights(rows[base_arm.name], strata)
         comparisons.append({
             "base": base_arm.name, "other": arm.name, "label": metrics.LABEL,
-            "common_random_numbers": True,
+            "common_random_numbers": True, "confidence": confidence,
             "milestones": {m: metrics.paired_difference([r["milestones"][m] for r in rows[base_arm.name]],
                                                         [r["milestones"][m] for r in rows[arm.name]], w)
                            for m in sorted(ctx["graph"].milestones)},
@@ -381,6 +417,8 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
         "provenance": "simulated",
         "rests_on_synthetic_nodes": True,
         "notice": "Synthetic, illustrative and uncalibrated. Not a forecast, not real capacity, authorizes nothing.",
+        "register": register_info,
+        "confidence": confidence,
         "config": {
             "base_seed": base_seed, "sampling": sampling, "replicates_requested": n, "replicates_max": max_n,
             "replicates_run": replicates_run, "batch_size": batch, "tolerance_days": tolerance_days,
@@ -417,17 +455,23 @@ def report_sha256(report: dict) -> str:
 
 
 # -- HTML -------------------------------------------------------------------------
-def _table(caption: str, headers: Sequence[str], rows: Sequence[Sequence[object]]) -> str:
+def _table(caption: str, headers: Sequence[str], rows: Sequence[Sequence[object]], confidence: str = "") -> str:
     esc = html.escape
     head = "".join(f"<th>{esc(str(h))}</th>" for h in headers)
     body = "".join("<tr>" + "".join(f"<td>{esc('—' if c is None else str(c))}</td>" for c in row) + "</tr>"
                    for row in rows)
-    return (f'<table><caption>{esc(caption)} <span class="label">{esc(metrics.LABEL)}</span></caption>'
+    flag = f' <span class="label">confidence: {esc(confidence)}</span>' if confidence else ""
+    return (f'<table><caption>{esc(caption)} <span class="label">{esc(metrics.LABEL)}</span>{flag}</caption>'
             f"<thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>")
 
 
 def render_html(report: dict) -> str:
     cfg = report["config"]
+    conf = report["confidence"]["level"]
+
+    def table(*args):
+        return _table(*args, confidence=conf)
+
     parts = [f"<p>Base seed {cfg['base_seed']}, {cfg['replicates_run']} replicates per arm "
              f"({cfg['sampling']} sampling, converged: {'yes' if cfg['converged'] else 'no'}). "
              f"{html.escape(report['notice'])}</p>"]
@@ -439,18 +483,18 @@ def render_html(report: dict) -> str:
             d = m[name]
             milestone_rows.append([name, d["p10"], d["p50"], d["p90"], d["fraction_within_window"],
                                    d["fraction_not_reached_by_horizon"]])
-        parts.append(_table("Days to milestone (weighted; — = beyond the horizon)",
+        parts.append(table("Days to milestone (weighted; — = beyond the horizon)",
                             ["Milestone", "p10", "p50", "p90", f"Share within {cfg['window_days']} d",
                              f"Share not reached by day {cfg['twin']['until_day']}"], milestone_rows))
         for name in sorted(k for k in m if k.startswith("days_to_")):
             hist = m[name]["histogram"]["weighted_share"]
-            parts.append(_table(f"Distribution of {name}", ["Days", "Weighted share"], list(hist.items())))
+            parts.append(table(f"Distribution of {name}", ["Days", "Weighted share"], list(hist.items())))
         prim = cfg["primary_milestone"]
-        parts.append(_table(f"Bottleneck frequency ({prim})", ["Resource", "Share on critical chain"],
+        parts.append(table(f"Bottleneck frequency ({prim})", ["Resource", "Share on critical chain"],
                             list(m["bottleneck_frequency"]["resources"][prim].items()) or [["none", 0]]))
-        parts.append(_table(f"Single-point-of-failure frequency ({prim})", ["Resource", "Share breaking the window"],
+        parts.append(table(f"Single-point-of-failure frequency ({prim})", ["Resource", "Share breaking the window"],
                             list(m["spof_frequency"]["resources"][prim].items()) or [["none", 0]]))
-        parts.append(_table("Blocking count and false readiness", ["Metric", "Value"], [
+        parts.append(table("Blocking count and false readiness", ["Metric", "Value"], [
             ["Mean blockers per replicate", m["blocking_count"]["mean"]],
             ["Max blockers", m["blocking_count"]["max"]],
             ["Share with a true/attested gap incident", m["true_attested_gap_incidents"]["share_with_incident"]],
@@ -461,7 +505,7 @@ def render_html(report: dict) -> str:
         rows = [[name, d["mean_difference_days"], d["std_error_days"], d["replicates_differing"],
                  d["replicates_reachability_changed"]] for name, d in comp["milestones"].items()]
         parts.append(f"<h2>{html.escape(comp['other'])} versus {html.escape(comp['base'])}</h2>")
-        parts.append(_table("Paired difference under common random numbers (other minus base)",
+        parts.append(table("Paired difference under common random numbers (other minus base)",
                             ["Milestone", "Mean difference (d)", "Std error (d)", "Replicates differing",
                              "Reachability changed"], rows))
     return TEMPLATE.read_text(encoding="utf-8").replace("__BODY__", "\n".join(parts))
@@ -478,13 +522,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--tolerance-days", type=float, default=2.0)
     parser.add_argument("--no-early-stop", action="store_true", help="run all --n replicates even after convergence")
     parser.add_argument("--observe-planner", action="store_true", help="also run the weekly planner observations (slow; T6)")
+    parser.add_argument("--register", type=Path, help="simulation register (default simulation/register/register.json)")
     parser.add_argument("--out", type=Path, default=ROOT / "artifacts/monte-carlo")
     args = parser.parse_args(argv)
     try:
         arms = [load_arm(p) for p in args.arm]
         report, timing = run_experiment(arms, args.base_seed, args.n, sampling=args.sampling, batch=args.batch,
                                         tolerance_days=args.tolerance_days, early_stop=not args.no_early_stop,
-                                        observe_planner=args.observe_planner)
+                                        observe_planner=args.observe_planner,
+                                        register=load_register(args.register) if args.register else None)
     except ValueError as exc:
         parser.error(str(exc))
     args.out.mkdir(parents=True, exist_ok=True)
