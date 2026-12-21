@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "synthetic_only": true,
+  "assumptions_note": "Illustrative operating-state policy for synthetic scenarios. standby_lead_days is the day (before the Day 0 declaration) on which a warned scenario moves to standby; default_response_end_day is when the response concludes (null: not within the run). The authoriser and proposer ids are synthetic; a replayed transition is a simulation, not a real human authorisation.",
+  "standby_lead_days": -3,
+  "default_response_end_day": null,
+  "authorised_by": "synthetic_incident_director",
+  "proposed_by": "synthetic_signal_agent"
+}

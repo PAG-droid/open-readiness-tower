@@ -25,9 +25,12 @@ def build(seed=11, latency=2.0, fits=None):
             d = d.model_copy(update={"platform_fit": {**d.platform_fit, "MRNA": fits[n.id]}})
         draws[n.id] = d
     base, _ = generate_scenario(load_axes(), seed, 0, [n.id for n in nodes])
+    # Sequence in hand on Day 0, so the hard-coded design-timeline days below
+    # stay relative to the response start (seed 11 alone would draw day 1).
     scenario = base.model_copy(update={
         "platform": PlatformDecision(selection_mode="forced", candidate_platforms=["MRNA"], forced_platform="MRNA"),
         "network_state": NetworkState(), "material_shocks": [], "data_maturity_overlay": {},
+        "pathogen": base.pathogen.model_copy(update={"sequence_available_day": 0}),
     })
     return streams, nodes, draws, scenario
 
@@ -119,6 +122,39 @@ def test_material_shock_scales_activities_that_need_it(deterministic_twin):
     assert t.milestones["days_to_first_gmp_lot"] == 88
 
 
+def with_sequence_day(scenario, day):
+    return scenario.model_copy(update={"pathogen": scenario.pathogen.model_copy(update={"sequence_available_day": day})})
+
+
+@pytest.mark.parametrize("graph", ["reference_100d", "reference_100d_sampled"])
+def test_sequence_available_day_shifts_the_response_by_exactly_that_many_days(graph):
+    twin = load_twin_config().model_copy(update={"graph": graph})
+    assert twin.sequence_gated_activities == ["seq_available"]
+    streams, nodes, draws, scenario = build()
+    day0 = run(scenario, nodes, draws, streams, twin, observe_planner=False)
+    streams, nodes, draws, scenario = build()  # fresh streams: same sampled durations, only the day differs
+    day5 = run(with_sequence_day(scenario, 5), nodes, draws, streams, twin, observe_planner=False)
+    assert day5.activities["seq_available"].start_day == 5 and day0.activities["seq_available"].start_day == 0
+    for name, d0 in day0.milestones.items():
+        assert day5.milestones[name] == pytest.approx(d0 + 5)
+    assert [e.day for e in day5.events if e.type == "arrival"] == [0]  # the response clock still starts on Day 0
+
+
+def test_ungated_config_ignores_the_sequence_day(deterministic_twin):
+    twin = deterministic_twin.model_copy(update={"sequence_gated_activities": []})
+    streams, nodes, draws, scenario = build()
+    t = run(with_sequence_day(scenario, 5), nodes, draws, streams, twin, observe_planner=False)
+    assert t.milestones["days_to_first_gmp_lot"] == 67.0
+
+
+def test_sequence_after_the_horizon_leaves_work_waiting(deterministic_twin):
+    streams, nodes, draws, scenario = build()
+    twin = deterministic_twin.model_copy(update={"until_day": 50})
+    t = run(with_sequence_day(scenario, 60), nodes, draws, streams, twin, observe_planner=False)
+    assert t.milestones == {"days_to_eua_dossier": None, "days_to_first_gmp_lot": None}
+    assert "seq_available: waiting for the pathogen sequence" in t.blockers
+
+
 def test_site_down_for_good_leaves_milestones_unreached_with_blockers(deterministic_twin):
     streams, nodes, draws, scenario = build()
     site = run(scenario, nodes, draws, streams, deterministic_twin, observe_planner=False).site_node
@@ -177,6 +213,9 @@ def test_inputs_are_validated(deterministic_twin):
         run(scenario, nodes, {k: v for k, v in list(draws.items())[1:]}, streams, deterministic_twin)
     with pytest.raises(ValidationError):
         TwinConfig.model_validate({**deterministic_twin.model_dump(), "synthetic_only": False})
+    for gated in (["no_such_activity"], ["antigen_design"]):  # unknown, or not a root activity
+        with pytest.raises(ValueError):
+            run(scenario, nodes, draws, streams, deterministic_twin.model_copy(update={"sequence_gated_activities": gated}))
 
 
 def test_cli_prints_a_labelled_simulated_response():

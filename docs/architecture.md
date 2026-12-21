@@ -86,7 +86,14 @@ results exchanged instead of proprietary source documents.
   never attest) and logs a gap incident whenever a node is attested available
   while truly offline. Critical-path activities run with sampled durations,
   scaled by the site's sampled tech-transfer speed and by scenario material
-  shocks; the site is chosen from attested status, in-flight work pauses during
+  shocks. The response clock starts on Day 0, but root activities named in the
+  twin config's `sequence_gated_activities` (the reference graphs gate
+  `seq_available`) cannot start before the scenario's sampled
+  `pathogen.sequence_available_day`, so a later sequence shifts every
+  milestone. The Monte-Carlo static critical path is not offset: it attributes
+  bottlenecks and single points of failure on the graph measured from
+  sequence availability, and reported milestone days come from the network
+  model. The site is chosen from attested status, in-flight work pauses during
   an outage and resumes with its remaining duration, and new work starts only
   after all of a day's events. Weekly observations call the strict planner on
   attested states over a rolling 100-day window, so every plan keeps the
@@ -161,6 +168,23 @@ results exchanged instead of proprietary source documents.
   agreement window, with validator override counts. The negotiation outcome
   does not yet restrict which sites the network model may use. No language
   model is involved; outcomes are synthetic and are not real partner decisions.
+- A second deterministic state machine
+  (`packages/fsm_engine/open_readiness_fsm/operating_state.py`) holds the five
+  operating states: routine readiness, enhanced assessment, standby, activated
+  response and recovery. Only the seven transitions of the design diagram are
+  allowed; there is no jump from routine readiness to an activated response.
+  Each transition needs a named human authoriser and a reason, may record the
+  agent that proposed it, is timed in simulated days that may not go backwards,
+  and is kept in an audit log; a rejected transition has no side effects. A
+  per-state parameter table (data cadence, agent tempo, attention threshold,
+  standing authorities, dominant service, human role) holds illustrative labels
+  that nothing reads yet. `simulation/twin/operating_states.py` derives the
+  transitions a scenario's timing implies, under a registered illustrative
+  policy (`simulation/fixtures/operating_policy.json`), and applies them
+  through the machine; a cold Day 0 escalates through every state on Day 0.
+  Transitions can be appended to the evidence record as simulated rows, which
+  never move the readiness metric. The authorisers are synthetic ids: these
+  transitions are simulations, not human authorisations.
 - A command-line replay selects synthetic fixtures, runs allocation, and advances
   allocated actions through APPROVED and ACCEPTED. Included scenarios cover
   successful allocation, capacity shortage, and incompatible platforms.
