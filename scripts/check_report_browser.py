@@ -141,6 +141,9 @@ def main():
             expect(board.locator("#sc-rows tr")).to_have_count(6)
             expect(board.locator("#sc-summary")).to_contain_text("site slots of the reference activity graph")
             expect(board.locator("#sc g.site").first).to_contain_text(re.compile(r"✓ AVAILABLE|\? UNKNOWN|✕ UNAVAILABLE"))
+            # Scroll first and park the pointer: scrolling under a hovered graph node fires its mouseleave.
+            board.locator("#sc g.site").first.scroll_into_view_if_needed()
+            board.mouse.move(1, 1)
             board.locator("#sc g.site").first.focus()  # keyboard focus shows the tooltip
             expect(board.locator("#tip")).to_be_visible()
             expect(board.locator("#tip")).to_contain_text("Day 0 status")
