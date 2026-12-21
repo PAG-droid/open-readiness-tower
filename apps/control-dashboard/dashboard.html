@@ -19,7 +19,7 @@ table{width:100%;border-collapse:collapse;background:var(--panel);margin:8px 0}c
 th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
 .state{font-weight:700;font-size:13px}.state-APPROVED{color:var(--green)}.state-DECLINED{color:var(--orange)}
 #status{min-height:1.5em;font-weight:600}
-@media(max-width:700px){header,main{padding-left:14px;padding-right:14px}table{table-layout:fixed}th,td{font-size:13px;padding:4px}}
+@media(max-width:700px){header,main{padding-left:14px;padding-right:14px}h1{font-size:23px}table{table-layout:fixed}th,td{font-size:13px;padding:4px}.controls label{display:flex;flex-direction:column;gap:4px;width:100%}.controls input,.controls select{width:100%}#queue-table thead{display:none}#queue-table tr{display:block;border-bottom:1px solid var(--line);padding:6px 0}#queue-table td{display:block;border:0;padding:3px 4px}#queue-table td div{display:flex;flex-wrap:wrap;gap:6px}#queue-table td input{flex:1 1 100%;min-width:0}}
 </style>
 </head>
 <body>
@@ -43,7 +43,7 @@ th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 
 <h2>Decision queue</h2>
 <p id="status" role="status" aria-live="polite"></p>
-<table><caption>Proposed actions (simulated)</caption><thead><tr><th>Group</th><th>Proposal</th><th>Why</th><th>State</th><th>Your reason and decision</th></tr></thead><tbody id="queue"></tbody></table>
+<table id="queue-table"><caption>Proposed actions (simulated)</caption><thead><tr><th>Group</th><th>Proposal</th><th>Why</th><th>State</th><th>Your reason and decision</th></tr></thead><tbody id="queue"></tbody></table>
 
 <h2>Evidence record</h2>
 <table><caption>Append-only record (simulated)</caption><tbody id="evidence"></tbody></table>
