@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fix: the network model now waits for the scenario's sequence-available day.
+  Root activities named in the new twin-config field
+  `sequence_gated_activities` (`seq_available` in the reference graphs) are
+  released by a `sequence_available` event on that day; previously the sampled
+  `axes.sequence_available_day` had no effect on any milestone.
 - Add the five operating states as a second deterministic state machine, with
   human-authorised, reasoned, time-ordered transitions, an audit log and an
   illustrative per-state parameter table, and derive each scenario's transition

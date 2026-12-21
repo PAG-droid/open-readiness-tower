@@ -86,7 +86,14 @@ results exchanged instead of proprietary source documents.
   never attest) and logs a gap incident whenever a node is attested available
   while truly offline. Critical-path activities run with sampled durations,
   scaled by the site's sampled tech-transfer speed and by scenario material
-  shocks; the site is chosen from attested status, in-flight work pauses during
+  shocks. The response clock starts on Day 0, but root activities named in the
+  twin config's `sequence_gated_activities` (the reference graphs gate
+  `seq_available`) cannot start before the scenario's sampled
+  `pathogen.sequence_available_day`, so a later sequence shifts every
+  milestone. The Monte-Carlo static critical path is not offset: it attributes
+  bottlenecks and single points of failure on the graph measured from
+  sequence availability, and reported milestone days come from the network
+  model. The site is chosen from attested status, in-flight work pauses during
   an outage and resumes with its remaining duration, and new work starts only
   after all of a day's events. Weekly observations call the strict planner on
   attested states over a rolling 100-day window, so every plan keeps the
