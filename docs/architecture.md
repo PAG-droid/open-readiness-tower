@@ -223,6 +223,14 @@ results exchanged instead of proprietary source documents.
   owners. Timeliness and behaviour realism are automated proxies for assessor
   judgement, and the players are scripts, not people; there is no interactive
   player interface yet.
+- A simulation-mode MCP server (`simulation/mcp_server/server.py`, see
+  [MCP simulation server](mcp-simulation.md)) is the tool layer for the agent
+  groups: the public scenario, the synthetic node list, attested status, the
+  strict planner's assessment, critical path and single points of failure, an
+  evidence-record summary, and `propose_action`, which appends a PROPOSED action
+  attributed to one of the nine agent groups. It never returns sampled partner
+  parameters or the hidden scenario truth, and no tool can move an action
+  beyond PROPOSED. The agent groups themselves are not built yet.
 - A command-line replay selects synthetic fixtures, runs allocation, and advances
   allocated actions through APPROVED and ACCEPTED. Included scenarios cover
   successful allocation, capacity shortage, and incompatible platforms.
