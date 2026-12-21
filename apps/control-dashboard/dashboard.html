@@ -19,7 +19,9 @@ table{width:100%;border-collapse:collapse;background:var(--panel);margin:8px 0}c
 th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
 .state{font-weight:700;font-size:13px}.state-APPROVED{color:var(--green)}.state-DECLINED{color:var(--orange)}
 #status{min-height:1.5em;font-weight:600}.graph-wrap{overflow-x:auto;background:var(--panel);border:1px solid var(--line);margin:8px 0}#graph{display:block;min-width:900px;width:100%;height:auto}#graph text{font-family:"Segoe UI",system-ui,sans-serif;fill:var(--ink)}#graph .node:focus{outline:none}#graph .node:focus rect.box,#graph .node:hover rect.box{stroke-width:3}.legend{display:flex;flex-wrap:wrap;gap:16px;font-size:14px;color:var(--ink);margin:6px 0}.legend span{display:inline-flex;align-items:center;gap:6px}.sw{display:inline-block;width:22px;height:12px;border:2px solid #8a9697;background:var(--panel)}.sw.crit{border-color:#1f6fb0}.sw.blocked{border-style:dashed}.sw.spof{width:auto;height:auto;border:1.5px solid #ae421f;padding:0 4px;font-size:11px;font-weight:700;line-height:1.4}#tip{position:fixed;pointer-events:none;background:var(--panel);border:1px solid var(--ink);padding:6px 8px;font-size:13px;max-width:280px;box-shadow:0 2px 6px rgba(0,0,0,.15);z-index:5}
-@media(max-width:700px){header,main{padding-left:14px;padding-right:14px}h1{font-size:23px}table{table-layout:fixed}th,td{font-size:13px;padding:4px}.controls label{display:flex;flex-direction:column;gap:4px;width:100%}.controls input,.controls select{width:100%}#queue-table thead{display:none}#queue-table tr{display:block;border-bottom:1px solid var(--line);padding:6px 0}#queue-table td{display:block;border:0;padding:3px 4px}#queue-table td div{display:flex;flex-wrap:wrap;gap:6px}#queue-table td input{flex:1 1 100%;min-width:0}}
+#sc{display:block;min-width:930px;width:100%;height:auto}#sc text{font-family:"Segoe UI",system-ui,sans-serif;fill:var(--ink)}#sc text.on-status{fill:#fff}#sc .site:focus,#sc .step:focus{outline:none}#sc .site:focus rect.box,#sc .site:hover rect.box,#sc .step:focus rect.box,#sc .step:hover rect.box{stroke-width:3}
+.st{font-style:normal;white-space:nowrap;display:inline-block;font-size:11px;font-weight:700;color:#fff;padding:0 5px;border-radius:3px;line-height:1.5}.st-AVAILABLE{background:#00806a}.st-UNKNOWN{background:#7b55c4}.st-UNAVAILABLE{background:#ae421f}.sw.shock{width:auto;height:auto;border:1.5px dashed var(--ink);padding:0 4px;font-size:11px;font-weight:700;font-style:normal;line-height:1.4}
+@media(max-width:700px){header,main{padding-left:14px;padding-right:14px}h1{font-size:23px}table{table-layout:fixed}th,td{font-size:13px;padding:4px}.controls label{display:flex;flex-direction:column;gap:4px;width:100%}.controls input,.controls select{width:100%}#queue-table thead{display:none}#queue-table tr{display:block;border-bottom:1px solid var(--line);padding:6px 0}#queue-table td{display:block;border:0;padding:3px 4px}#queue-table td div{display:flex;flex-wrap:wrap;gap:6px}#queue-table td input{flex:1 1 100%;min-width:0}#sc-table thead{display:none}#sc-table tr{display:block;border-bottom:1px solid var(--line);padding:6px 0}#sc-table td{display:block;border:0;padding:2px 4px}#sc-table td[data-label]::before{content:attr(data-label) ": ";color:var(--muted);font-weight:600}}
 </style>
 </head>
 <body>
@@ -58,6 +60,20 @@ th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 <div class="graph-wrap"><svg id="graph" role="group" aria-label="Activity graph: critical path and single points of failure"></svg></div>
 <div id="tip" role="tooltip" hidden></div>
 <table id="graph-table"><caption>Activities (table view of the graph, simulated)</caption><thead><tr><th>Activity</th><th>After</th><th>Days</th><th>Start to finish</th><th>Critical</th><th>Single points of failure</th></tr></thead><tbody id="graph-rows"></tbody></table>
+
+<h2>Supply chain</h2>
+<p class="note" id="sc-note"></p>
+<div class="legend" aria-hidden="true">
+  <span><i class="st st-AVAILABLE">✓ AVAILABLE</i>Attested available, machine-readable evidence</span>
+  <span><i class="st st-UNKNOWN">? UNKNOWN</i>Degraded link, or no machine-readable evidence</span>
+  <span><i class="st st-UNAVAILABLE">✕ UNAVAILABLE</i>Offline on Day 0</span>
+  <span><i class="sw blocked"></i>Offline for the whole response</span>
+  <span><i class="sw shock">⚠ material</i>Material shock and its lead-time multiplier</span>
+</div>
+<p class="note" id="sc-summary"></p>
+<div class="graph-wrap"><svg id="sc" role="group" aria-label="Supply chain: synthetic partner sites from drug substance to release"></svg></div>
+<table id="sc-table"><caption>Sites (table view of the supply chain, simulated, Day 0)</caption><thead><tr><th>Site</th><th>Stages</th><th>Platforms</th><th>Status</th><th>Evidence age</th><th>Offline</th><th>Connectivity and data</th></tr></thead><tbody id="sc-rows"></tbody></table>
+<table id="sc-flow-table"><caption>Release steps and material shocks on the flow (simulated)</caption><thead><tr><th>Where</th><th>What</th><th>Detail</th></tr></thead><tbody id="sc-flow-rows"></tbody></table>
 
 <h2>Evidence record</h2>
 <table><caption>Append-only record (simulated)</caption><tbody id="evidence"></tbody></table>
@@ -163,6 +179,93 @@ async function drawGraph(seed) {
     cell(tr, a.feasible ? String(Math.round(a.duration_days * 10) / 10) : 'blocked'); cell(tr, a.feasible ? day(a.start_day) + ' to ' + day(a.finish_day) : a.blocked_by.join('; '));
     cell(tr, crit.has(a.id) ? 'yes' : ''); cell(tr, a.spof_resources.map(nice).join(', ')); rows.appendChild(tr); }
 }
+const SC = {COLS: [20, 360, 700], CARD_W: 230, STEP_W: 210, CARD_H: 104, ROW: 114, TOP: 100};
+const STATUS = {AVAILABLE: {color: '#00806a', icon: '✓'}, UNKNOWN: {color: '#7b55c4', icon: '?'}, UNAVAILABLE: {color: '#ae421f', icon: '✕'}};
+const PLAT = {MRNA: 'mRNA', RECOMBINANT_PROTEIN: 'protein', VIRAL_VECTOR: 'viral vector'};
+const STAGE_NAME = {drug_substance: 'drug substance', fill_finish: 'fill-finish', release: 'release'};
+const whereName = (w) => w.split('->').map(s => STAGE_NAME[s]).join(' → ');
+function age(s) { return s.evidence_age_days === null ? 'no machine-readable evidence' : 'evidence ' + s.evidence_age_days + ' d old' + (s.evidence_expired ? ' (expired)' : ''); }
+function offline(s) { return s.offline_whole_response ? 'offline for the whole response' : s.returns_on_day !== null ? 'offline from Day 0, returns on day ' + s.returns_on_day : (s.offline_windows.length ? 'offline later: ' + s.offline_windows.map(w => 'day ' + w.from_day + (w.to_day === null ? '+' : '–' + w.to_day)).join(', ') : ''); }
+function flags(s) { return [offline(s), s.degraded_connectivity ? 'degraded connectivity' : '', s.paper_only_or_not_machine_readable ? (s.data_maturity === 'paper_only' ? 'paper-only records' : 'not machine-readable') : ''].filter(Boolean); }
+function siteTip(s, stage) {
+  return [s.id + ' · ' + s.label, 'stage: ' + STAGE_NAME[stage] + (s.stages.length > 1 ? ' (also ' + s.stages.filter(x => x !== stage).map(x => STAGE_NAME[x]).join(', ') + ')' : ''),
+          'platforms: ' + s.platforms.map(p => PLAT[p] || p).join(', '), 'Day 0 status: ' + s.status + (s.status !== s.attested_status ? ' (attests ' + s.attested_status + ')' : ''), age(s),
+          ...flags(s), 'data: ' + nice(s.data_maturity) + ', machine-readable ' + s.machine_readable, nice(s.region)];
+}
+function badge(parent, x, y, lines, w) {
+  const g = el('g', {class: 'shock', transform: `translate(${x},${y})`}, parent);
+  el('rect', {width: w, height: 14 * lines.length + 8, rx: 3, fill: '#fffef9', stroke: '#192c31', 'stroke-width': 1.5, 'stroke-dasharray': '4 3'}, g);
+  lines.forEach((l, i) => { const t = el('text', {x: 6, y: 15 + i * 14, 'font-size': 11, 'font-weight': i ? 500 : 700}, g); t.textContent = l; });
+  return 14 * lines.length + 8;
+}
+function shockLines(k) { return ['⚠ ' + nice(k.category), 'lead time ×' + k.multiplier]; }
+async function drawSupplyChain(seed) {
+  const sc = await getJSON('/api/supply-chain/' + seed);
+  const byId = Object.fromEntries(sc.sites.map(s => [s.id, s]));
+  const ds = sc.stages[0], ff = sc.stages[1], rel = sc.stages[2];
+  $('sc-note').textContent = sc.note + ' Platforms in play: ' + sc.platforms.map(p => PLAT[p] || p).join(', ') + (sc.platform_selection === 'forced' ? ' (forced).' : ' (open choice).');
+  $('sc-summary').textContent = sc.site_slots.statement + (sc.shocks.length ? ' Material shocks: ' + sc.shocks.map(k => nice(k.category) + ' ×' + k.multiplier + ' on ' + whereName(k.where)).join('; ') + '.' : ' No material shock.') +
+    (sc.not_in_flow.length ? ' Not in this flow: ' + sc.not_in_flow.map(n => n.id).join(', ') + '.' : '');
+  const svg = $('sc'); svg.replaceChildren();
+  const rows = Math.max(ds.site_ids.length, ff.site_ids.length, rel.steps.length, 1);
+  const W = SC.COLS[2] + SC.STEP_W + 20, H = SC.TOP + rows * SC.ROW + 10;
+  svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+  const defs = el('defs', {}, svg);
+  const m = el('marker', {id: 'sc-arrow', viewBox: '0 0 10 10', refX: '9', refY: '5', markerWidth: '6', markerHeight: '6', orient: 'auto'}, defs); el('path', {d: 'M0,0 L10,5 L0,10 z', fill: '#526467'}, m);
+  const heads = [[ds, SC.CARD_W, ds.site_ids.length + ' site(s) on the scenario platforms'], [ff, SC.CARD_W, ff.site_ids.length + ' site(s) with fill-finish capacity'], [rel, SC.STEP_W, 'process steps, not sites']];
+  heads.forEach(([stage, w, sub], i) => {
+    const t = el('text', {x: SC.COLS[i], y: 22, 'font-size': 14, 'font-weight': 700}, svg); t.textContent = (i + 1) + '. ' + stage.label;
+    const s2 = el('text', {x: SC.COLS[i], y: 40, 'font-size': 11.5, fill: '#526467'}, svg); s2.textContent = sub;
+    let y = 50; for (const k of sc.shocks.filter(k => k.where === stage.id)) y += badge(svg, SC.COLS[i], y, [shockLines(k).join(' · ')], w) + 4;
+  });
+  // One flow arrow between stages, with the link's shocks stacked above it.
+  const midY = SC.TOP + Math.min(rows, 3) * SC.ROW / 2;
+  [['drug_substance->fill_finish', SC.COLS[0] + SC.CARD_W, SC.COLS[1]], ['fill_finish->release', SC.COLS[1] + SC.CARD_W, SC.COLS[2]]].forEach(([where, x1, x2]) => {
+    el('path', {d: `M${x1 + 4},${midY} L${x2 - 4},${midY}`, stroke: '#526467', 'stroke-width': 3, 'marker-end': 'url(#sc-arrow)'}, svg);
+    let y = midY + 10; for (const k of sc.shocks.filter(k => k.where === where)) y += badge(svg, x1 + 5, y, shockLines(k), x2 - x1 - 10) + 4;
+  });
+  const focusable = (node, lines) => {
+    el('title', {}, node).textContent = lines.join('\n');
+    node.addEventListener('mousemove', (e) => showTip(lines, e.clientX, e.clientY)); node.addEventListener('mouseleave', hideTip);
+    node.addEventListener('focus', () => { const r = node.getBoundingClientRect(); showTip(lines, r.left, r.bottom); }); node.addEventListener('blur', hideTip);
+  };
+  [ds, ff].forEach((stage, col) => stage.site_ids.forEach((id, i) => {
+    const s = byId[id], st = STATUS[s.status], lines = siteTip(s, stage.id);
+    const node = el('g', {class: 'site', tabindex: '0', 'data-stage': stage.id, transform: `translate(${SC.COLS[col]},${SC.TOP + i * SC.ROW})`, 'aria-label': lines.join('. ')}, svg);
+    el('rect', {class: 'box', width: SC.CARD_W, height: SC.CARD_H, rx: 4, fill: '#fffef9', stroke: '#8a9697', 'stroke-width': 1.25, 'stroke-dasharray': s.offline_whole_response ? '5 4' : ''}, node);
+    el('rect', {x: 0, y: 0, width: 5, height: SC.CARD_H, rx: 2, fill: st.color}, node);
+    const t1 = el('text', {x: 12, y: 17, 'font-size': 12.5, 'font-weight': 700}, node); t1.textContent = s.id + ' · ' + nice(s.region).replace('illustrative ', '');
+    const t2 = el('text', {x: 12, y: 32, 'font-size': 11.5}, node); t2.textContent = nice(s.archetype);
+    const t3 = el('text', {x: 12, y: 47, 'font-size': 11.5, fill: '#526467'}, node); t3.textContent = s.platforms.map(p => PLAT[p] || p).join(', ');
+    const label = st.icon + ' ' + s.status, bw = 12 + label.length * 7;
+    el('rect', {x: 12, y: 53, width: bw, height: 16, rx: 3, fill: st.color}, node);
+    const bt = el('text', {class: 'on-status', x: 17, y: 65, 'font-size': 11, 'font-weight': 700}, node); bt.textContent = label;
+    const at = el('text', {x: 18 + bw, y: 65, 'font-size': 11}, node); at.textContent = s.evidence_age_days === null ? 'no evidence' : s.evidence_age_days + ' d old' + (s.evidence_expired ? ', expired' : '');
+    wrap(flags(s).join(' · '), 36).forEach((line, j) => { const f = el('text', {x: 12, y: 83 + j * 14, 'font-size': 11, 'font-weight': 600}, node); f.textContent = line; });
+    focusable(node, lines);
+  }));
+  rel.steps.forEach((step, i) => {
+    const lines = [step.label + ' (process step)', 'expected ' + step.expected_days + ' days in the reference graph', 'needs: ' + step.resources.map(nice).join(', ')];
+    const node = el('g', {class: 'step', tabindex: '0', transform: `translate(${SC.COLS[2]},${SC.TOP + i * SC.ROW})`, 'aria-label': lines.join('. ')}, svg);
+    el('rect', {class: 'box', width: SC.STEP_W, height: 64, rx: 14, fill: '#fffef9', stroke: '#8a9697', 'stroke-width': 1.25}, node);
+    const t = el('text', {x: 14, y: 26, 'font-size': 12.5, 'font-weight': 700}, node); t.textContent = step.label;
+    const t2 = el('text', {x: 14, y: 46, 'font-size': 11.5}, node); t2.textContent = step.expected_days + ' d expected · ' + step.resources.map(nice).join(', ');
+    focusable(node, lines);
+  });
+  const tb = $('sc-rows'); tb.replaceChildren();
+  for (const s of sc.sites) {
+    const tr = document.createElement('tr');
+    const labelled = (label, content) => { cell(tr, content).dataset.label = label; };
+    labelled('Site', s.id + ' · ' + nice(s.archetype)); labelled('Stages', s.stages.map(x => STAGE_NAME[x]).join(', ')); labelled('Platforms', s.platforms.map(p => PLAT[p] || p).join(', '));
+    const st = document.createElement('i'); st.className = 'st st-' + s.status; st.textContent = STATUS[s.status].icon + ' ' + s.status; labelled('Status', st);
+    labelled('Evidence age', s.evidence_age_days === null ? 'none' : s.evidence_age_days + ' d' + (s.evidence_expired ? ' (expired)' : ''));
+    labelled('Offline', offline(s) || 'no'); labelled('Connectivity and data', [s.degraded_connectivity ? 'degraded' : 'normal', nice(s.data_maturity), 'machine-readable ' + s.machine_readable].join('; '));
+    tb.appendChild(tr);
+  }
+  const fb = $('sc-flow-rows'); fb.replaceChildren();
+  for (const step of rel.steps) { const tr = document.createElement('tr'); cell(tr, 'release'); cell(tr, step.label + ' (process step)'); cell(tr, step.expected_days + ' d expected; needs ' + step.resources.map(nice).join(', ')); fb.appendChild(tr); }
+  for (const k of sc.shocks) { const tr = document.createElement('tr'); cell(tr, whereName(k.where)); cell(tr, '⚠ ' + nice(k.category) + ' shock'); cell(tr, 'lead time ×' + k.multiplier + (k.in_reference_graph ? '; applied in the critical-path view' : '; not modelled in the reference graph')); fb.appendChild(tr); }
+}
 async function show(seed) {
   current = seed;
   const s = await getJSON('/api/scenario/' + seed);
@@ -175,6 +278,7 @@ async function show(seed) {
   $('blocking').textContent = 'Blocking at the horizon: ' + (Object.entries(s.blockers).map(([k, v]) => k + ' (' + v + ' runs)').join(', ') || 'nothing');
   renderQueue(s.decision_queue);
   await drawGraph(seed);
+  await drawSupplyChain(seed);
   const ev = await getJSON('/api/evidence');
   const et = $('evidence'); et.replaceChildren();
   for (const [k, v] of [['Rows', ev.rows], ['Chain intact', ev.chain_intact ? 'yes' : 'NO'], ['Readiness metric (verified actions)', ev.readiness_metric + ' (simulated rows never count)'],

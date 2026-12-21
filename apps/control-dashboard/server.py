@@ -8,7 +8,11 @@ groups against each through the simulation MCP server, and serves:
 
 - the answer (days to a first GMP lot, from which sites, what is blocking);
 - the decision queue: every PROPOSED action, with **Approve** and **Decline**;
-- the evidence record: counts, chain integrity, and the readiness metric.
+- the evidence record: counts, chain integrity, and the readiness metric;
+- two read-only views per scenario: the critical path of the reference activity
+  graph (``/api/graph/<seed>``) and the supply chain of synthetic partner sites
+  from drug substance to release (``/api/supply-chain/<seed>``), built from the
+  public scenario and Day-0 attested status only.
 
 A decision is an *exercise* decision under an exercise identity picked from
 ``simulation/fixtures/dashboard/roles.json``. Roles gate what each identity may
@@ -59,6 +63,7 @@ from services.evidence_record.ledger import EvidenceLedger  # noqa: E402
 from simulation.agents.groups import run_all  # noqa: E402
 from simulation.mcp_server.server import SimulationSession, build_server  # noqa: E402
 from simulation.query.build import view  # noqa: E402
+from simulation.twin.attestation import attested_status, attests, node_evidence, node_status  # noqa: E402
 
 PAGE = Path(__file__).with_name("dashboard.html")
 ROLES = ROOT / "simulation/fixtures/dashboard/roles.json"
@@ -116,6 +121,47 @@ class DecisionError(ValueError):
         self.status = status
 
 
+# Where each material-shock category sits on the drug substance -> fill-finish -> release flow.
+SHOCK_PLACEMENT = {
+    "single_source_reagent": "drug_substance",
+    "excipient": "drug_substance->fill_finish",
+    "fill_finish_capacity": "fill_finish",
+    "cold_chain": "fill_finish->release",
+}
+
+
+def gone_for_response(scenario) -> set:
+    """Nodes offline from Day 0 with no return within the run."""
+    return {w.node for w in scenario.network_state.offline_schedule if w.from_day == 0 and w.to_day is None}
+
+
+def graph_platform(scenario) -> str:
+    """The platform the reference activity graph's site slots stand for (mRNA when the platform is open)."""
+    forced = scenario.platform.forced_platform
+    return forced.value if forced is not None else "MRNA"
+
+
+def usable_ds_sites(session: SimulationSession) -> list:
+    """Drug-substance sites on the graph's platform that are not offline for the whole response."""
+    platform, gone = graph_platform(session.scenario), gone_for_response(session.scenario)
+    return sorted(n.id for n in session.nodes if n.capacity.drug_substance_capacity_per_run is not None
+                  and platform in {p.value for p in n.capacity.platforms_installed} and n.id not in gone)
+
+
+def day0_attestation(session: SimulationSession, node) -> tuple:
+    """(status, evidence) a node attests on Day 0, through the attestation adapter.
+
+    Drug-substance nodes go through ``attested_status``; a fill-finish-only node
+    has no bioreactor there, so the same schedule-and-evidence rule is applied
+    directly. Only the status and the evidence timestamp leave this function.
+    """
+    draw = session._draws[node.id]
+    resources, _ = attested_status(node, draw, session.scenario, 0, session.att)
+    if resources:
+        return resources[0].status, resources[0].evidence
+    return node_status(session.scenario, node.id, 0), node_evidence(node, draw, session.scenario, 0, session.att)
+
+
 class Dashboard:
     """State behind the dashboard: one evidence record, one simulated session per scenario."""
 
@@ -161,10 +207,7 @@ class Dashboard:
             raise DecisionError(404, f"unknown scenario seed {seed}")
         session = self.sessions[seed]
         scenario, graph = session.scenario, session.graph
-        gone = {w.node for w in scenario.network_state.offline_schedule if w.from_day == 0 and w.to_day is None}
-        platform = scenario.platform.forced_platform or "MRNA"
-        usable = sum(1 for n in session.nodes if platform in n.capacity.platforms_installed
-                     and n.capacity.drug_substance_capacity_per_run is not None and n.id not in gone)
+        usable = len(usable_ds_sites(session))
         resources = graph.resources()
         slots = sorted(r for r in resources if r.startswith("mrna_site"))
         multipliers = {r: shock.lead_time_multiplier for shock in scenario.material_shocks for r in resources
@@ -206,6 +249,96 @@ class Dashboard:
             "spofs": spofs,
             "baseline_beyond_window": (not lot.feasible) or lot.days + offset > DEFAULT_WINDOW_DAYS,
             "window_days": DEFAULT_WINDOW_DAYS,
+        }
+
+    def supply_chain(self, seed: int) -> dict:
+        """Synthetic partner sites by stage (drug substance -> fill-finish -> release), as the control layer sees them.
+
+        Only public scenario state and Day-0 attested status leave here: never the
+        sampled parameters behind a node, and never the scenario's hidden truth.
+        """
+        if seed not in self.sessions:
+            raise DecisionError(404, f"unknown scenario seed {seed}")
+        session = self.sessions[seed]
+        scenario, cfg = session.scenario, session.att
+        decision = scenario.platform
+        platforms = [decision.forced_platform.value] if decision.selection_mode == "forced" and decision.forced_platform \
+            else [p.value for p in decision.candidate_platforms]
+        gone = gone_for_response(scenario)
+        degraded = set(scenario.network_state.degraded_connectivity)
+        stages = {"drug_substance": [], "fill_finish": []}
+        sites, elsewhere = [], []
+        for node in sorted(session.nodes, key=lambda n: n.id):
+            installed = [p.value for p in node.capacity.platforms_installed]
+            in_stages = []
+            if node.capacity.drug_substance_capacity_per_run is not None and set(installed) & set(platforms):
+                in_stages.append("drug_substance")
+            if node.capacity.fill_finish_capacity_per_day is not None:
+                in_stages.append("fill_finish")
+            if not in_stages:
+                elsewhere.append({"id": node.id, "label": node.label, "archetype": node.archetype,
+                                  "reason": "no drug-substance capacity on the scenario's platforms and no fill-finish capacity"})
+                continue
+            attested, evidence = day0_attestation(session, node)
+            age = None if evidence is None else round((cfg.epoch - evidence.observed_at).total_seconds() / 86400, 1)
+            windows = [{"from_day": w.from_day, "to_day": w.to_day}
+                       for w in scenario.network_state.offline_schedule if w.node == node.id]
+            returns = next((w.to_day for w in scenario.network_state.offline_schedule
+                            if w.node == node.id and w.from_day == 0 and w.to_day is not None), None)
+            maturity = scenario.data_maturity_overlay.get(node.id, node.data_maturity.state)
+            machine_readable = attests(node, scenario)
+            # The planner never reads a claim without evidence as available.
+            status = "UNKNOWN" if attested == "AVAILABLE" and evidence is None else attested
+            for stage in in_stages:
+                stages[stage].append(node.id)
+            sites.append({
+                "id": node.id, "label": node.label, "archetype": node.archetype, "region": node.region,
+                "platforms": installed, "stages": in_stages,
+                "status": status, "attested_status": attested,
+                "evidence_age_days": age,
+                "evidence_expired": age is not None and age > cfg.evidence_validity_days,
+                "offline_whole_response": node.id in gone, "returns_on_day": returns, "offline_windows": windows,
+                "degraded_connectivity": node.id in degraded,
+                "data_maturity": maturity, "machine_readable": node.data_maturity.machine_readable,
+                "paper_only_or_not_machine_readable": not machine_readable,
+            })
+        resources = session.graph.resources()
+        shocks = [{"category": s.material, "multiplier": round(s.lead_time_multiplier, 2),
+                   "where": SHOCK_PLACEMENT[s.material],
+                   "in_reference_graph": any(r.startswith(s.material) for r in resources)}
+                  for s in scenario.material_shocks]
+        by_id = session.graph.by_id()
+        steps = [{"id": aid, "label": label, "expected_days": by_id[aid].duration_days,
+                  "resources": sorted({r for req in by_id[aid].requires for r in req.any_of})}
+                 for aid, label in (("analytical_release", "QC release"),
+                                    ("regulatory_dossier_assembly", "Regulatory dossier"),
+                                    ("eua_dossier_ready", "EUA dossier ready"))]
+        slots = sorted(r for r in resources if r.startswith("mrna_site"))
+        usable = usable_ds_sites(session)
+        platform = graph_platform(scenario)
+        ready = [s["id"] for s in sites if s["id"] in usable and s["status"] == "AVAILABLE"
+                 and not s["evidence_expired"]]
+        statement = (f"{len(usable)} drug-substance site(s) on {platform} are not offline for the whole response, "
+                     f"against the {len(slots)} site slots of the reference activity graph; "
+                     f"{len(ready)} of them attest AVAILABLE with machine-readable evidence on Day 0.")
+        if decision.selection_mode != "forced":
+            statement += " The platform is open, so the graph's site slots are read as mRNA sites."
+        return {
+            "provenance": "simulated", "rests_on_synthetic_nodes": True, "scenario_id": scenario.scenario_id,
+            "day": 0, "platforms": platforms, "platform_selection": decision.selection_mode,
+            "note": "Synthetic partner sites and the flow from drug substance to release, as the control layer sees "
+                    "them on Day 0: attested status and evidence age, the scenario's public network state and "
+                    "material shocks. Uncalibrated and illustrative; not real capacity.",
+            "stages": [
+                {"id": "drug_substance", "label": "Drug substance", "kind": "sites", "site_ids": stages["drug_substance"]},
+                {"id": "fill_finish", "label": "Fill-finish", "kind": "sites", "site_ids": stages["fill_finish"]},
+                {"id": "release", "label": "Release and regulatory", "kind": "process", "steps": steps},
+            ],
+            "sites": sites, "not_in_flow": elsewhere, "shocks": shocks,
+            "evidence_validity_days": cfg.evidence_validity_days,
+            "site_slots": {"platform": platform, "graph_slots": slots, "usable_sites": usable,
+                           "usable_count": len(usable), "slot_count": len(slots),
+                           "attested_available": ready, "statement": statement},
         }
 
     def users(self) -> list:
@@ -304,6 +437,9 @@ def make_handler(board: Dashboard, port: int):
                 match = re.fullmatch(r"/api/graph/(\d{1,6})", self.path)
                 if match:
                     return self._json(200, board.graph(int(match.group(1))))
+                match = re.fullmatch(r"/api/supply-chain/(\d{1,6})", self.path)
+                if match:
+                    return self._json(200, board.supply_chain(int(match.group(1))))
                 if self.path == "/api/users":
                     return self._json(200, board.users())
                 if self.path == "/api/evidence/rows":

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add a first-cut supply-chain view to the local dashboard
+  (`/api/supply-chain/<seed>`): synthetic partner sites by stage (drug
+  substance, fill-finish, then QC release and the dossier as process steps),
+  each with its Day-0 attested status (icon and label, not colour alone),
+  evidence age, and offline, degraded and paper-only flags; the scenario's
+  material shocks on the flow; and the usable drug-substance sites against the
+  activity graph's two site slots. Keyboard tooltips, a table view, and a test
+  that no sampled parameter or hidden truth leaves the server.
 - Add a critical-path graph view to the local dashboard: the activity graph
   solved under each scenario's public state, with the critical chain and
   single-point-of-failure activities marked (badge, not colour alone), hover and

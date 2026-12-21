@@ -267,8 +267,15 @@ results exchanged instead of proprietary source documents.
   no authentication (identities are picked, not proven). A critical-path view
   draws the reference activity graph solved under each scenario's public state,
   marking the critical chain and the activities that depend on a single point of
-  failure (with a text badge, not colour alone), with a table view. There is no
-  supply-chain view of partner sites and material flows yet.
+  failure (with a text badge, not colour alone), with a table view. A first-cut
+  supply-chain view (`/api/supply-chain/<seed>`) places the synthetic partner
+  sites in stages (drug substance, fill-finish, then QC release and the dossier
+  as process steps) with each site's Day-0 attested status and evidence age,
+  offline, degraded and paper-only flags, the scenario's material shocks on the
+  flow, and the usable drug-substance sites against the activity graph's two
+  site slots. It reads only the public scenario and attested status (a test
+  guards against sampled parameters and the hidden truth). It is a static Day-0
+  view: no per-site material routing, quantities, or live network-model state.
 - A command-line replay selects synthetic fixtures, runs allocation, and advances
   allocated actions through APPROVED and ACCEPTED. Included scenarios cover
   successful allocation, capacity shortage, and incompatible platforms.
