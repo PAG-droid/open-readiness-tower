@@ -185,6 +185,22 @@ results exchanged instead of proprietary source documents.
   Transitions can be appended to the evidence record as simulated rows, which
   never move the readiness metric. The authorisers are synthetic ids: these
   transitions are simulations, not human authorisations.
+- A language-model persona policy (`simulation/behaviour/llm_policy.py`) sits
+  behind the rule-based policy's interface, under decision T1: the one place a
+  language model may act, and only as a synthetic partner. The persona holds
+  only archetype and sampled parameters; every answer passes the same harness
+  validator inside the negotiation loop, so a proposed `share_raw` or unfunded
+  climb is overridden and logged; malformed output counts as a decline and is
+  reported. Answers are stored by prompt hash in a response store, and a run
+  whose prompts are all stored replays identically with no network or
+  credentials. Tests and CI use only stored answers, produced by a labelled
+  scripted test double; live recording (`run_mc.py --behaviour-store PATH
+  --record-with-model`) needs the optional `llm` extra and credentials, and no
+  model-recorded store is committed yet. Reports name the policy, model, prompt
+  version and store digest. `simulation/behaviour/requalify.py` re-runs the
+  scenario battery under two policies with common random numbers and diffs the
+  conclusions (design section 7.3 item 6). An import-boundary test keeps
+  `services/` and `packages/` from importing the policy or the model SDK.
 - A command-line replay selects synthetic fixtures, runs allocation, and advances
   allocated actions through APPROVED and ACCEPTED. Included scenarios cover
   successful allocation, capacity shortage, and incompatible platforms.

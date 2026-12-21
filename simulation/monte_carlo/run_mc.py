@@ -258,7 +258,7 @@ def run_replicate(arm: ArmConfig, replicate: int, ctx: dict, stratum: Optional[d
     behaviour: BehaviourConfig = ctx["behaviour"]
     disrupted = set(scenario.network_state.offline_nodes) | set(scenario.network_state.degraded_connectivity)
     negotiation = reachable_capacity(nodes, draws, disrupted, arm.envelope or behaviour.default_envelope,
-                                     rule_policy(behaviour), behaviour.agreement_window_days)
+                                     ctx["policy"], behaviour.agreement_window_days)
     elapsed = time.perf_counter() - started
     milestones = sorted(ctx["graph"].milestones)
     spof_by = {m: sorted({s.resource for s in spofs if s.milestone == m}) for m in milestones}
@@ -343,7 +343,8 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
                    archetypes: Optional[Dict[str, PartnerArchetype]] = None, graph: Optional[ActivityGraph] = None,
                    register: Optional[Register] = None, check_register: bool = True,
                    ledger: Optional[EvidenceLedger] = None, run_id: Optional[str] = None,
-                   behaviour: Optional[BehaviourConfig] = None) -> Tuple[dict, dict]:
+                   behaviour: Optional[BehaviourConfig] = None,
+                   behaviour_policy: Optional[object] = None) -> Tuple[dict, dict]:
     """Return ``(report, timing)``. ``report`` is deterministic in its inputs.
 
     Unless ``check_register`` is false (sensitivity variants only), every
@@ -387,6 +388,7 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
         "base_seed": base_seed, "axes": axes, "twin": twin, "att": att,
         "graph": graph, "archetypes": library, "observe_planner": observe_planner,
         "window_days": DEFAULT_WINDOW_DAYS, "behaviour": behaviour,
+        "policy": behaviour_policy or rule_policy(behaviour),
     }
     strata_list = build_strata(axes) if sampling == "stratified" else []
     strata = {s["key"]: s for s in strata_list}
@@ -430,6 +432,8 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
         "observe_planner": observe_planner, "window_days": ctx["window_days"], "axes_sha256": axes_digest(axes),
         "graph_id": graph.graph_id, "milestones": sorted(graph.milestones), "twin": json.loads(twin.model_dump_json()),
         "behaviour": json.loads(behaviour.model_dump_json()),
+        # Computed after every replicate, so a recording run reports the finished store.
+        "behaviour_policy": policy_identity(ctx["policy"]),
         "register": register_info, "confidence": confidence, "trace": trace, "strata": strata_list,
         "arms": [{"name": a.name, "note": a.note, "tranches": [dict(sorted(t.items())) for t in a.tranches],
                   "node_count": sum(sum(t.values()) for t in a.tranches),
@@ -450,6 +454,14 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
                         "per_replicate_seconds": [round(x, 6) for x in s]} for name, s in seconds.items()},
     }
     return report, timing
+
+
+def policy_identity(policy) -> dict:
+    """Which behaviour policy produced the negotiation results (recorded in the report)."""
+    identity = getattr(policy, "identity", None)
+    if callable(identity):
+        return dict(identity(), malformed_responses=getattr(policy, "malformed", 0))
+    return {"kind": "rule_based"}
 
 
 def assemble_report(raw: dict) -> dict:
@@ -492,6 +504,7 @@ def assemble_report(raw: dict) -> dict:
             "primary_milestone": raw["primary"], "observe_planner": raw["observe_planner"], "window_days": window,
             "axes_sha256": raw["axes_sha256"], "graph_id": raw["graph_id"], "twin": raw["twin"],
             "behaviour": raw["behaviour"],
+            "behaviour_policy": raw.get("behaviour_policy", {"kind": "rule_based"}),
         },
         "convergence_trace": raw["trace"],
         "strata": [dict(st, probability=metrics.rnd(st["probability"], 6),
@@ -624,9 +637,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--register", type=Path, help="simulation register (default simulation/register/register.json)")
     parser.add_argument("--out", type=Path, default=ROOT / "artifacts/monte-carlo")
     parser.add_argument("--ledger", type=Path, help="append the run to this evidence record (SQLite)")
+    parser.add_argument("--behaviour-store", type=Path,
+                        help="use the language-model persona policy, replaying responses recorded in this store")
+    parser.add_argument("--record-with-model", action="store_true",
+                        help="with --behaviour-store: ask the live model for prompts missing from the store and "
+                             "save them (needs `pip install .[llm]` and credentials); otherwise replay only")
     args = parser.parse_args(argv)
     run_id = uuid.uuid4().hex
     ledger = None
+    policy = store = None
+    if args.record_with_model and not args.behaviour_store:
+        parser.error("--record-with-model needs --behaviour-store")
+    if args.behaviour_store:
+        from simulation.behaviour.llm_policy import AnthropicRecorder, LLMBehaviourPolicy, ResponseStore
+        store = ResponseStore.load(args.behaviour_store) if args.behaviour_store.exists() else ResponseStore()
+        policy = LLMBehaviourPolicy(store, AnthropicRecorder(store.model) if args.record_with_model else None)
     try:
         arms = [load_arm(p) for p in args.arm]
         register = load_register(args.register) if args.register else None
@@ -636,12 +661,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         report, timing = run_experiment(arms, args.base_seed, args.n, sampling=args.sampling, batch=args.batch,
                                         tolerance_days=args.tolerance_days, early_stop=not args.no_early_stop,
                                         observe_planner=args.observe_planner, register=register,
-                                        ledger=ledger, run_id=run_id)
-    except ValueError as exc:
+                                        ledger=ledger, run_id=run_id, behaviour_policy=policy)
+    except (ValueError, LookupError) as exc:
         parser.error(str(exc))
     finally:
         if ledger is not None:
             ledger.close()
+        if store is not None and args.record_with_model:
+            store.save(args.behaviour_store)
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "report.json").write_bytes(report_bytes(report))
     (args.out / "timing.json").write_text(json.dumps(timing, indent=2) + "\n", encoding="utf-8")

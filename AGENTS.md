@@ -37,11 +37,17 @@ implementing changes, and keep their duplicated content synchronized.
 - `packages/schemas/`: Pydantic v2 data contracts.
 - `packages/fsm_engine/`: deterministic six-stage action lifecycle and audit log.
 - `services/constraint_solver/`: OR-Tools capacity allocation.
-- `simulation/`: synthetic fixtures and replay runner.
+- `simulation/`: synthetic fixtures, replay runner, and the Part VI simulation
+  layer (scenarios, virtual partners, network model, Monte-Carlo, register,
+  behaviour policies).
 - `docs/`: project context, architecture, and decisions.
 
 Use deterministic algorithms for scheduling, capacity, and allocation. LLMs may
 parse unstructured inputs but must not make scheduling or allocation calculations.
+The single exception is `simulation/behaviour/llm_policy.py`, where a language
+model may role-play a synthetic partner behind the rule validator; keep it
+replay-only in tests and CI, never import it from `services/` or `packages/`,
+and never let its output move a readiness metric (decision T1, 2026-12-21).
 Preserve the lifecycle PROPOSED -> APPROVED -> ACCEPTED -> EXECUTING -> COMPLETED
 -> VERIFIED. Each transition must retain an audit record. Independent evidence
 verification and collision checks are design requirements; the current prototype
