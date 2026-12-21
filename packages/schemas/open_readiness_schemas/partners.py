@@ -24,7 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .models import ProductionPlatform
 from .outbreak import DataMaturity
-from .simulation import Beta, Dist
+from .simulation import Dist, FractionDist
 
 
 ArchetypeName = Literal[
@@ -76,8 +76,8 @@ class RegulatoryMaturity(_Strict):
 
 
 class CapabilityBlock(_Strict):
-    platform_fit: Dict[ProductionPlatform, Beta]
-    process_yield: Dict[ProductionPlatform, Beta]
+    platform_fit: Dict[ProductionPlatform, FractionDist]
+    process_yield: Dict[ProductionPlatform, FractionDist]
     deviation_rate: Dist
     tech_transfer_speed: Dist
     regulatory_maturity: RegulatoryMaturity
@@ -86,16 +86,16 @@ class CapabilityBlock(_Strict):
 class DataMaturityBlock(_Strict):
     state: DataMaturity
     attestation_latency_days: Dist
-    completeness_fraction: Beta
+    completeness_fraction: FractionDist
     machine_readable: MachineReadable
 
 
 class BehaviourBlock(_Strict):
     sharing_ladder_rung: int = Field(ge=1, le=4)
-    willingness_to_federate: Beta
+    willingness_to_federate: FractionDist
     negotiation_style: NegotiationStyle
     running_cost_sensitivity: CostSensitivity
-    trust_in_host: Beta
+    trust_in_host: FractionDist
     responsiveness_under_disruption: DisruptionResponse
 
 

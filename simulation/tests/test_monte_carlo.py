@@ -87,7 +87,7 @@ def test_all_eight_metrics_present_and_unmodelled_ones_are_not_zero(two_arm_repo
             "reachable_capacity_fraction"} <= set(m)
     for key in ("doses_by_day_100", "reachable_capacity_fraction"):
         assert m[key]["status"] == "not_modelled"
-        assert set(m[key]) == {"label", "status", "reason"}
+        assert set(m[key]) == {"label", "status", "reason", "confidence"}
 
 
 def test_every_table_carries_the_label(two_arm_report):

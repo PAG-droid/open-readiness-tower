@@ -110,6 +110,22 @@ results exchanged instead of proprietary source documents.
   reflect the reference graph: a resource with no listed alternative appears in
   every replicate whose baseline is feasible. All outputs are labelled
   synthetic, illustrative and simulated.
+- A simulation register (`simulation/register/register.json`, checked by
+  `simulation/register/check.py`) lists every modelling assumption a run uses:
+  scenario-axis leaves, archetype fields, activity durations and dependencies,
+  and network-model and adapter settings. Each entry records its source, its
+  calibration status (all `uncalibrated` today) and the SHA-256 of its value,
+  so an edited value counts as unregistered until the register is updated on
+  purpose, and a changed value loses any calibration. The Monte-Carlo runner
+  refuses to start when a parameter is missing, changed or pinned, and names
+  it; its report carries the register digest and a confidence flag on every
+  metric (low while any parameter used is uncalibrated).
+  `simulation/monte_carlo/sensitivity.py` pins each registered distribution at
+  its 10th and 90th percentile, one at a time, on the same replicates. A
+  pinned distribution still consumes its draws, so a parameter the model does
+  not read shows a swing of exactly zero. Rows are ranked into a tornado, and an
+  uncalibrated parameter that moves the p50 by at least two days is flagged as
+  driving low confidence.
 - A command-line replay selects synthetic fixtures, runs allocation, and advances
   allocated actions through APPROVED and ACCEPTED. Included scenarios cover
   successful allocation, capacity shortage, and incompatible platforms.

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add a simulation register with value hashes and calibration status; the
+  Monte-Carlo runner refuses unregistered, changed or pinned parameters and
+  flags every metric's confidence. Add one-at-a-time sensitivity (tornado) with
+  common random numbers, a `pinned` distribution that preserves the random
+  stream, and a `FractionDist` type for archetype fractions.
 - Add a Monte-Carlo runner with stratified sampling, common random numbers
   across arms, a convergence check on p50/p90, and the eight design output
   metrics (two reported as `not_modelled`), with a reproducible `report.json`,

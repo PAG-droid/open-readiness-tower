@@ -17,7 +17,7 @@ import math
 from random import Random
 from typing import Annotated, Dict, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 
 Provenance = Literal["synthetic", "simulated"]
@@ -115,11 +115,49 @@ class Geometric(_DistBase):
         return math.floor(math.log(1.0 - rng.random()) / math.log1p(-self.p))
 
 
-Dist = Annotated[
+BaseDist = Annotated[
     Union[Triangular, Uniform, Beta, Poisson, LogNormal, Geometric],
     Field(discriminator="dist"),
 ]
+
+
+class Pinned(_DistBase):
+    """A distribution held at one value, for one-at-a-time sensitivity runs only.
+
+    ``sample`` draws from the original distribution and discards the result, so
+    the stream advances exactly as it would have and every other draw keeps its
+    common random number. The simulation register rejects pinned values in the
+    inputs of a registered run.
+    """
+
+    dist: Literal["pinned"] = "pinned"
+    value: float = Field(**_FINITE)
+    of: BaseDist
+
+    def sample(self, rng: Random) -> float:
+        self.of.sample(rng)
+        return self.value
+
+
+Dist = Annotated[
+    Union[Triangular, Uniform, Beta, Poisson, LogNormal, Geometric, Pinned],
+    Field(discriminator="dist"),
+]
 """A parameter distribution. A bare number is rejected where a ``Dist`` is required."""
+
+
+def _fraction_pin(dist):
+    if isinstance(dist, Pinned) and (not isinstance(dist.of, Beta) or not 0 <= dist.value <= 1):
+        raise ValueError("a pinned fraction must pin a beta distribution at a value in [0, 1]")
+    return dist
+
+
+FractionDist = Annotated[
+    Union[Beta, Pinned],
+    Field(discriminator="dist"),
+    AfterValidator(_fraction_pin),
+]
+"""A distribution on [0, 1]: a ``Beta``, or a ``Beta`` pinned at a value in [0, 1] for sensitivity."""
 
 
 def _poisson_knuth(lam: float, rng: Random) -> int:
@@ -188,8 +226,11 @@ class RandomStreams:
 
 
 __all__ = [
+    "BaseDist",
     "Beta",
     "Dist",
+    "FractionDist",
+    "Pinned",
     "Geometric",
     "LogNormal",
     "Poisson",

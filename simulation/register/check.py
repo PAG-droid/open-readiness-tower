@@ -1,0 +1,292 @@
+"""Simulation register: every assumption a run uses, with its source and calibration status.
+
+    python simulation/register/check.py              # check the default fixtures
+    python simulation/register/check.py --write      # add new entries, refresh changed ones
+
+Each modelling input is split into parameters with stable ids:
+
+- ``axes.<path>``: scenario-axis leaves (a distribution, a weight table, a scalar);
+- ``archetype.<name>.<path>``: partner-archetype fields;
+- ``graph.<graph_id>.<activity>.duration`` and ``.dependencies``, and
+  ``graph.<graph_id>.milestones``;
+- ``twin.<field>`` and ``attestation.<field>``: network-model and adapter settings.
+
+A register entry stores the SHA-256 of the parameter's canonical JSON value, so
+editing a value makes it unregistered until the register is updated on purpose.
+``--write`` adds missing entries as ``uncalibrated`` and resets any changed
+entry to ``uncalibrated``: a calibration never survives a change of value.
+
+A run is refused when a parameter it uses is missing, stale, or pinned (pinned
+values exist only inside sensitivity runs). Every entry today is
+``uncalibrated``: the values are illustrative planning assumptions, not
+measurements.
+"""
+
+from __future__ import annotations
+
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+import sys
+from typing import Dict, Iterable, Iterator, List, Literal, Mapping, Optional, Sequence, Tuple
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT), str(ROOT / "packages/schemas")]
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator  # noqa: E402
+
+from open_readiness_schemas.outbreak import ScenarioAxes  # noqa: E402
+from open_readiness_schemas.partners import PartnerArchetype  # noqa: E402
+from services.constraint_solver.critical_path import ActivityGraph  # noqa: E402
+
+DEFAULT_REGISTER = ROOT / "simulation/register/register.json"
+META_KEYS = {"schema_version", "synthetic_only", "assumptions_note", "note", "archetype", "calibration"}
+
+Kind = Literal["scenario_axis", "partner_archetype", "activity_graph", "twin_config", "attestation_config"]
+Calibration = Literal["uncalibrated", "expert_reviewed", "calibrated_against_pilot"]
+
+DEFAULT_SOURCE = {
+    "scenario_axis": "Illustrative scenario-axis assumption (design Part VI section 2; Appendix H.4). Not measured.",
+    "partner_archetype": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+    "activity_graph": "Illustrative 100-day reference activity graph (design worked example). Planning assumption, not a programme estimate.",
+    "twin_config": "Network-model modelling choice (cadence, horizon, resource binding). Not a property of a real network.",
+    "attestation_config": "Attested-status adapter modelling choice. Not a real process parameter.",
+}
+
+
+class RegisterEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: str = Field(pattern=r"^[A-Za-z0-9_.+-]+$")
+    kind: Kind
+    source: str = Field(min_length=1)
+    calibration: Calibration = "uncalibrated"
+    calibration_reference: Optional[str] = None
+    value_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+    @model_validator(mode="after")
+    def _reference(self) -> "RegisterEntry":
+        if self.calibration != "uncalibrated" and not (self.calibration_reference or "").strip():
+            raise ValueError(f"{self.id}: a calibrated entry needs a calibration_reference")
+        return self
+
+
+class Register(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    schema_version: Literal[1] = 1
+    synthetic_only: Literal[True] = True
+    note: str = Field(min_length=1)
+    entries: List[RegisterEntry]
+
+    @model_validator(mode="after")
+    def _unique(self) -> "Register":
+        ids = [e.id for e in self.entries]
+        if len(ids) != len(set(ids)):
+            raise ValueError("register ids must be unique")
+        return self
+
+    def by_id(self) -> Dict[str, RegisterEntry]:
+        return {e.id: e for e in self.entries}
+
+    def sha256(self) -> str:
+        return sha256(self.model_dump_json().encode("utf-8")).hexdigest()
+
+
+class Parameter(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: str
+    kind: Kind
+    value: object
+
+    @property
+    def value_sha256(self) -> str:
+        return value_digest(self.value)
+
+    @property
+    def distribution(self) -> Optional[dict]:
+        """The parameter's distribution, if it has one."""
+        v = self.value
+        if isinstance(v, dict) and "dist" in v:
+            return v
+        if isinstance(v, dict) and isinstance(v.get("duration"), dict):
+            return v["duration"]
+        return None
+
+
+class RegisterError(ValueError):
+    """A run would use parameters the register does not cover."""
+
+
+def value_digest(value: object) -> str:
+    return sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def load_register(path: Path = DEFAULT_REGISTER) -> Register:
+    return Register.model_validate_json(Path(path).read_text(encoding="utf-8"))
+
+
+# -- parameter collection ------------------------------------------------------------
+def _leaves(obj: object, prefix: Tuple[str, ...]) -> Iterator[Tuple[Tuple[str, ...], object]]:
+    """Distributions, flat tables, lists and scalars are leaves; other mappings recurse."""
+    if isinstance(obj, dict):
+        flat = all(not isinstance(v, (dict, list)) for v in obj.values())
+        if prefix and ("dist" in obj or flat):
+            yield prefix, obj
+            return
+        for key in sorted(obj):
+            if not prefix and key in META_KEYS:
+                continue
+            yield from _leaves(obj[key], prefix + (str(key),))
+    else:
+        yield prefix, obj
+
+
+def _dump(model: BaseModel) -> dict:
+    return model.model_dump(mode="json", by_alias=True)
+
+
+def collect_parameters(
+    axes: ScenarioAxes,
+    archetypes: Mapping[str, PartnerArchetype],
+    graph: ActivityGraph,
+    twin: BaseModel,
+    att: BaseModel,
+) -> Dict[str, Parameter]:
+    params: Dict[str, Parameter] = {}
+
+    def add(pid: str, kind: Kind, value: object) -> None:
+        params[pid] = Parameter(id=pid, kind=kind, value=value)
+
+    for path, value in _leaves(_dump(axes), ()):
+        add("axes." + ".".join(path), "scenario_axis", value)
+    for name in sorted(archetypes):
+        for path, value in _leaves(_dump(archetypes[name]), ()):
+            add(f"archetype.{name}." + ".".join(path), "partner_archetype", value)
+    for activity in graph.activities:
+        a = _dump(activity)
+        base = f"graph.{graph.graph_id}.{activity.activity_id}"
+        add(base + ".duration", "activity_graph", {"duration_days": a["duration_days"], "duration": a.get("duration")})
+        add(base + ".dependencies", "activity_graph", {"depends_on": a["depends_on"], "requires": a["requires"]})
+    add(f"graph.{graph.graph_id}.milestones", "activity_graph", dict(sorted(graph.milestones.items())))
+    for prefix, kind, model in (("twin", "twin_config", twin), ("attestation", "attestation_config", att)):
+        for path, value in _leaves(_dump(model), ()):
+            add(f"{prefix}." + ".".join(path), kind, value)
+    return dict(sorted(params.items()))
+
+
+def _pinned(value: object) -> bool:
+    if isinstance(value, dict):
+        return value.get("dist") == "pinned" or any(_pinned(v) for v in value.values())
+    if isinstance(value, list):
+        return any(_pinned(v) for v in value)
+    return False
+
+
+class CheckResult(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    missing: List[str]
+    stale: List[str]
+    pinned: List[str]
+    unused: List[str]
+
+    @property
+    def ok(self) -> bool:
+        return not (self.missing or self.stale or self.pinned)
+
+    def message(self) -> str:
+        parts = []
+        if self.missing:
+            parts.append("unregistered parameter(s): " + ", ".join(self.missing))
+        if self.stale:
+            parts.append("changed since registered: " + ", ".join(self.stale))
+        if self.pinned:
+            parts.append("pinned value(s) outside a sensitivity run: " + ", ".join(self.pinned))
+        return "; ".join(parts) or "register covers every parameter"
+
+
+def check(register: Register, params: Mapping[str, Parameter]) -> CheckResult:
+    entries = register.by_id()
+    return CheckResult(
+        missing=sorted(p for p in params if p not in entries),
+        stale=sorted(p for p, v in params.items() if p in entries and entries[p].value_sha256 != v.value_sha256),
+        pinned=sorted(p for p, v in params.items() if _pinned(v.value)),
+        unused=sorted(e for e in entries if e not in params),
+    )
+
+
+def require_registered(register: Register, params: Mapping[str, Parameter]) -> CheckResult:
+    result = check(register, params)
+    if not result.ok:
+        raise RegisterError(result.message())
+    return result
+
+
+def calibration_counts(register: Register, params: Iterable[str]) -> Dict[str, int]:
+    entries = register.by_id()
+    counts: Dict[str, int] = {}
+    for pid in params:
+        status = entries[pid].calibration
+        counts[status] = counts.get(status, 0) + 1
+    return dict(sorted(counts.items()))
+
+
+def updated_register(register: Optional[Register], params: Mapping[str, Parameter], note: str) -> Register:
+    """Add missing entries and refresh changed ones (resetting their calibration). Unused entries stay."""
+    old = register.by_id() if register else {}
+    entries = dict(old)
+    for pid, param in params.items():
+        if _pinned(param.value):
+            raise RegisterError(f"refusing to register a pinned value: {pid}")
+        prior = old.get(pid)
+        if prior is None:
+            entries[pid] = RegisterEntry(id=pid, kind=param.kind, source=DEFAULT_SOURCE[param.kind],
+                                         value_sha256=param.value_sha256)
+        elif prior.value_sha256 != param.value_sha256:
+            entries[pid] = prior.model_copy(update={"value_sha256": param.value_sha256,
+                                                    "calibration": "uncalibrated", "calibration_reference": None})
+    return Register(note=register.note if register else note, entries=[entries[k] for k in sorted(entries)])
+
+
+def default_parameters() -> Dict[str, Parameter]:
+    """Parameters of the default fixtures: axes, all archetypes, the twin's graph, twin and adapter configs."""
+    from simulation.scenarios.generator import load_axes
+    from simulation.twin.attestation import load_config
+    from simulation.twin.des import load_graph, load_twin_config
+    from simulation.twin.federation import load_archetypes
+
+    twin = load_twin_config()
+    return collect_parameters(load_axes(), load_archetypes(), load_graph(twin.graph), twin, load_config())
+
+
+NOTE = ("Simulation register (design Part VI section 7.4). One entry per modelling assumption, with its source, "
+        "calibration status and the SHA-256 of its value. Every value is an illustrative, uncalibrated planning "
+        "assumption over synthetic data; none is a measurement.")
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Check or update the simulation register")
+    parser.add_argument("--register", type=Path, default=DEFAULT_REGISTER)
+    parser.add_argument("--write", action="store_true", help="add missing entries and refresh changed ones")
+    args = parser.parse_args(argv)
+    params = default_parameters()
+    existing = load_register(args.register) if args.register.exists() else None
+    if args.write:
+        register = updated_register(existing, params, NOTE)
+        args.register.write_text(json.dumps(json.loads(register.model_dump_json()), indent=2) + "\n", encoding="utf-8")
+        print(f"wrote {len(register.entries)} entries to {args.register}")
+        return 0
+    if existing is None:
+        parser.error(f"no register at {args.register}; run with --write")
+    result = check(existing, params)
+    print(result.message())
+    if result.unused:
+        print("registered but unused by the default fixtures: " + ", ".join(result.unused))
+    return 0 if result.ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
