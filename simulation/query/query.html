@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="OpenReadiness: how many days to a first GMP lot, from which sites, and what is blocking. Synthetic simulation; not a forecast.">
+<title>OpenReadiness: how many days? (synthetic)</title>
+<style>
+:root{--ink:#192c31;--muted:#526467;--paper:#f4f2eb;--panel:#fffef9;--line:#ccd3cd;--orange:#ae421f;--blue:#285b7d}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font-family:"Segoe UI",system-ui,sans-serif;font-size:16px;line-height:1.55}
+a{color:var(--blue)}header{padding:18px 32px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:baseline;gap:16px;flex-wrap:wrap}
+.brand{font-weight:700;letter-spacing:.12em}.banner{color:var(--orange);font-weight:700;letter-spacing:.05em;font-size:14px}
+main{max-width:1100px;margin:0 auto;padding:24px 32px 64px}h1{margin:0 0 8px;font-size:30px}h2{margin-top:36px;border-top:1px solid var(--line);padding-top:14px;font-size:21px}
+.sub{color:var(--muted);margin:0 0 18px}label{font-weight:600}select{font:inherit;padding:6px 8px;margin-left:8px}
+select:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+.answer{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:18px 0}
+.metric{background:var(--panel);border:1px solid var(--line);padding:14px}.metric strong{display:block;font-size:26px;font-variant-numeric:tabular-nums}.metric span{color:var(--muted);font-size:14px}
+table{width:100%;border-collapse:collapse;background:var(--panel);margin:10px 0}caption{text-align:left;font-weight:600;padding:6px 0}
+th,td{border-bottom:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top;font-variant-numeric:tabular-nums}th{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:1px 6px;border:1px solid var(--orange);color:var(--orange)}
+.note{color:var(--muted);font-size:14px}ul{margin:6px 0 0 18px;padding:0}td,code{overflow-wrap:anywhere}
+select{max-width:100%}
+@media(max-width:650px){header,main{padding-left:14px;padding-right:14px}h1{font-size:24px}table{table-layout:fixed}th,td{padding:4px 5px;font-size:13px}th{letter-spacing:0}}
+</style>
+</head>
+<body>
+<header><div class="brand">OPENREADINESS</div><div class="banner">SYNTHETIC / ILLUSTRATIVE / provenance: simulated</div></header>
+<main>
+<h1>How many days to a first GMP lot?</h1>
+<p class="sub">From which sites, and what is blocking: answered over a synthetic network. <span id="notice"></span></p>
+<p><label for="scenario">Scenario</label><select id="scenario"></select></p>
+<p id="scenario-label" class="note"></p>
+<div class="answer" aria-live="polite">
+  <div class="metric"><strong id="p50">-</strong><span>median days to first GMP lot</span></div>
+  <div class="metric"><strong id="range">-</strong><span>10th to 90th percentile (days)</span></div>
+  <div class="metric"><strong id="within">-</strong><span id="within-label">share of runs within the window</span></div>
+  <div class="metric"><strong id="queue-count">-</strong><span>proposals awaiting a human</span></div>
+</div>
+<p class="note" id="runs-note"></p>
+
+<h2>Scenario</h2>
+<table><caption>What the control layer sees <span class="tag">simulated</span></caption><tbody id="scenario-table"></tbody></table>
+
+<h2>From which sites, and what is blocking</h2>
+<table><caption>Site used by the network model, across runs <span class="tag">simulated</span></caption><thead><tr><th>Site</th><th>Runs</th></tr></thead><tbody id="sites"></tbody></table>
+<table><caption>Blockers left at the horizon, across runs <span class="tag">simulated</span></caption><thead><tr><th>Activity</th><th>Runs</th></tr></thead><tbody id="blockers"></tbody></table>
+<table><caption>Days to milestone <span class="tag">simulated</span></caption><thead><tr><th>Milestone</th><th>p10</th><th>p50</th><th>p90</th><th>Share within window</th><th>Not reached by horizon</th></tr></thead><tbody id="milestones"></tbody></table>
+
+<h2>Decision queue</h2>
+<p class="note">Agent groups propose; accountable humans decide. Every item below is PROPOSED. Approval is not part of this public, synthetic build.</p>
+<table><caption>Proposed actions <span class="tag">simulated</span></caption><thead><tr><th>Agent group</th><th>Proposal</th><th>Why</th><th>Evidence</th><th>State</th></tr></thead><tbody id="queue"></tbody></table>
+
+<h2>What each agent group found</h2>
+<table><caption>Findings from the nine groups (deterministic, via the simulation MCP server) <span class="tag">simulated</span></caption><thead><tr><th>Group</th><th>Findings</th><th>Proposals</th></tr></thead><tbody id="groups"></tbody></table>
+
+<p class="note">Every value comes from uncalibrated, illustrative models over synthetic nodes. It is not a forecast, not real capacity, and authorizes nothing. Source: <a href="https://github.com/PAG-droid/open-readiness-tower">open-readiness-tower</a>; regenerate with <code>python simulation/query/build.py --out docs/query.html</code>.</p>
+</main>
+<script type="application/json" id="query-data">__QUERY_JSON__</script>
+<script>
+const data = JSON.parse(document.getElementById('query-data').textContent);
+const $ = (id) => document.getElementById(id);
+const fmt = (v) => (v === null || v === undefined) ? 'beyond horizon' : (typeof v === 'number' ? (Math.round(v * 10) / 10).toString() : String(v));
+const pct = (v) => (v === null || v === undefined) ? '-' : Math.round(v * 100) + '%';
+function row(cells) {
+  const tr = document.createElement('tr');
+  for (const c of cells) {
+    const td = document.createElement('td');
+    if (Array.isArray(c)) { const ul = document.createElement('ul'); for (const item of c) { const li = document.createElement('li'); li.textContent = item; ul.appendChild(li); } td.appendChild(ul); }
+    else td.textContent = c;
+    tr.appendChild(td);
+  }
+  return tr;
+}
+function fill(id, rows, empty) {
+  const body = $(id); body.replaceChildren();
+  if (!rows.length) rows = [[empty, '']];
+  for (const r of rows) body.appendChild(row(r));
+}
+function show(index) {
+  const s = data.scenarios[index];
+  const lot = s.first_gmp_lot;
+  $('scenario-label').textContent = s.label + ' (' + s.scenario_id + ')';
+  $('p50').textContent = fmt(lot.p50);
+  $('range').textContent = fmt(lot.p10) + ' to ' + fmt(lot.p90);
+  $('within').textContent = pct(lot.fraction_within_window);
+  $('within-label').textContent = 'share of runs within ' + data.window_days + ' days';
+  $('queue-count').textContent = s.decision_queue.length;
+  $('runs-note').textContent = s.replicates + ' runs of the network model on this scenario and federation, each with fresh activity-duration draws.';
+  fill('scenario-table', [
+    ['Pathogen', s.pathogen.archetype.replace(/_/g, ' ') + ', novelty ' + s.pathogen.novelty + ', sequence on day ' + s.pathogen.sequence_available_day],
+    ['Platform', s.platform.selection_mode === 'forced' ? 'forced: ' + s.platform.forced_platform : 'open: ' + s.platform.candidate_platforms.join(', ')],
+    ['Offline on Day 0', s.offline_on_day0.map(w => w.node + (w.to_day === null ? ' (no return in run)' : ' (back day ' + w.to_day + ')')).join(', ') || 'none'],
+    ['Degraded connectivity', s.degraded_connectivity.join(', ') || 'none'],
+    ['Material shocks', s.material_shocks.map(m => m.material.replace(/_/g, ' ') + ' x' + m.lead_time_multiplier).join(', ') || 'none'],
+    ['Warning and operating states', s.signal.replace(/_/g, ' ') + ': ' + s.operating_states.map(t => t.to.replace(/_/g, ' ').toLowerCase() + ' (day ' + t.day + ')').join(', ')],
+  ], '');
+  fill('sites', Object.entries(s.sites_used).map(([k, v]) => [k, String(v)]), 'none');
+  fill('blockers', Object.entries(s.blockers).map(([k, v]) => [k, String(v)]), 'nothing blocking at the horizon');
+  fill('milestones', [['First GMP lot', s.first_gmp_lot], ['EUA dossier', s.eua_dossier]].map(([n, d]) =>
+    [n, fmt(d.p10), fmt(d.p50), fmt(d.p90), pct(d.fraction_within_window), pct(d.fraction_not_reached_by_horizon)]), '');
+  fill('queue', s.decision_queue.map(q => [q.group.replace(/_/g, ' '), q.title, q.rationale, q.evidence_refs, q.state]), 'no proposals');
+  fill('groups', s.groups.map(g => [g.group.replace(/_/g, ' '), g.findings.map(f => f.summary), String(g.proposals)]), '');
+}
+$('notice').textContent = data.notice;
+data.scenarios.forEach((s, i) => { const o = document.createElement('option'); o.value = i; o.textContent = 'Seed ' + s.seed + ': ' + s.label; $('scenario').appendChild(o); });
+$('scenario').addEventListener('change', (e) => show(Number(e.target.value)));
+show(0);
+</script>
+</body>
+</html>
