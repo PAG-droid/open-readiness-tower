@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add the five operating states as a second deterministic state machine, with
+  human-authorised, reasoned, time-ordered transitions, an audit log and an
+  illustrative per-state parameter table, and derive each scenario's transition
+  sequence from its timing under a registered illustrative policy.
 - Add an append-only, hash-chained evidence record with provenance, a live
   readiness metric that excludes and rejects non-operational rows, and a
   verification guard and transition hook on the action state machine. The
