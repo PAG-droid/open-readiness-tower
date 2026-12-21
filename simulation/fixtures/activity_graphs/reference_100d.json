@@ -1,0 +1,32 @@
+{
+  "graph_id": "reference_100d",
+  "synthetic_only": true,
+  "note": "Illustrative activity graph for the 100-day reference baseline. Durations are expected-value planning assumptions from a design worked example, not results or estimates for any programme. Two synthetic mRNA sites provide redundancy for site-bound steps.",
+  "activities": [
+    {"activity_id": "seq_available", "duration_days": 3},
+    {"activity_id": "antigen_design", "duration_days": 9, "depends_on": ["seq_available"],
+     "requires": [{"any_of": ["design_capability"]}]},
+    {"activity_id": "platform_selection", "duration_days": 4, "depends_on": ["antigen_design"]},
+    {"activity_id": "process_setup", "duration_days": 14, "depends_on": ["platform_selection"],
+     "requires": [{"any_of": ["mrna_site_a", "mrna_site_b"]}]},
+    {"activity_id": "fit_at_scale_check", "duration_days": 7, "depends_on": ["process_setup"],
+     "requires": [{"any_of": ["mrna_site_a", "mrna_site_b"]}]},
+    {"activity_id": "ctm_manufacture", "duration_days": 21, "depends_on": ["process_setup"],
+     "requires": [{"any_of": ["mrna_site_a", "mrna_site_b"]}, {"any_of": ["excipient_single_source"]}]},
+    {"activity_id": "analytical_release", "duration_days": 10, "depends_on": ["ctm_manufacture"],
+     "requires": [{"any_of": ["qc_assays"]}]},
+    {"activity_id": "tech_transfer_second_site", "duration_days": 18, "depends_on": ["fit_at_scale_check"],
+     "requires": [{"any_of": ["tech_transfer_capacity"]}]},
+    {"activity_id": "gmp_lot_released", "duration_days": 6, "depends_on": ["analytical_release"],
+     "requires": [{"any_of": ["fill_finish_capacity"]}]},
+    {"activity_id": "regulatory_dossier_assembly", "duration_days": 24, "depends_on": ["fit_at_scale_check"],
+     "requires": [{"any_of": ["regulatory_interaction"]}]},
+    {"activity_id": "eua_dossier_ready", "duration_days": 5,
+     "depends_on": ["regulatory_dossier_assembly", "gmp_lot_released"],
+     "requires": [{"any_of": ["nra_review"]}]}
+  ],
+  "milestones": {
+    "days_to_first_gmp_lot": "gmp_lot_released",
+    "days_to_eua_dossier": "eua_dossier_ready"
+  }
+}

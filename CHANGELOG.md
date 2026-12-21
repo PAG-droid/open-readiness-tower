@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add a deterministic critical-path engine with explained infeasibility and a
+  single-point-of-failure sweep (removal and degradation), plus an illustrative
+  100-day reference activity graph.
 - Add an attested-status adapter that turns synthetic nodes into planner inputs
   for a simulated day and runs the existing strict planner unchanged, plus a
   command-line readiness view over a generated scenario and federation.

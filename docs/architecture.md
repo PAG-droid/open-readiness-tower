@@ -66,6 +66,19 @@ results exchanged instead of proprietary source documents.
   One bioreactor per node; fill-finish-only nodes, cold chain, material shocks,
   and changes over simulated time are not modelled yet. Results are labelled
   simulated and rest on synthetic nodes.
+- A deterministic critical-path engine (`services/constraint_solver/critical_path.py`)
+  solves an activity DAG whose requirements are each satisfied by any one listed
+  resource, returning earliest-finish milestone days and the ordered critical
+  chain; unsatisfied requirements make downstream milestones infeasible with an
+  explanation. `spof_sweep` removes or degrades one resource at a time. A
+  resource counts as a single point of failure when the change makes a
+  milestone infeasible or moves it from within the 100-day window to beyond;
+  milestones already late in the base case are not attributed to one resource.
+  The illustrative reference graph in `simulation/fixtures/activity_graphs/`
+  reproduces a design worked example (67 days to a first GMP lot, 72 to an EUA
+  dossier) and is not a result. Durations are point values; sampled durations,
+  binding of synthetic sites and scenario shocks to graph resources, and
+  resource contention between activities are not implemented yet.
 - A command-line replay selects synthetic fixtures, runs allocation, and advances
   allocated actions through APPROVED and ACCEPTED. Included scenarios cover
   successful allocation, capacity shortage, and incompatible platforms.
