@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add a ten-minute newcomer tour (`simulation/tour.py`, run in CI) and
+  walkthrough (`docs/walkthrough.md`) from a fresh clone to the "how many
+  days?" answer, linked from the README quickstart.
 - Add a local control dashboard: the query answer plus a decision queue where a
   person approves or declines agent proposals as simulated exercise decisions
   on the evidence record; loopback-only with forgery-resistant writes; CI

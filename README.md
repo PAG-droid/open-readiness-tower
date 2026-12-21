@@ -174,6 +174,13 @@ python simulation/timeline_emitter/run_replay.py
 python simulation/readiness_benchmark/run_benchmark.py
 ```
 
+Then take the [ten-minute walkthrough](docs/walkthrough.md), which runs every
+simulation layer once and ends at the "how many days?" answer:
+
+```bash
+python simulation/tour.py
+```
+
 The replay uses synthetic data and should allocate two candidates, advance their
 actions through APPROVED and ACCEPTED, and exit successfully. Fixture evidence
 strings are placeholders, not verified cryptographic proofs.
