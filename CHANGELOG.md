@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fix: the local dashboard now reads a request body before rejecting a write,
+  so clients on Windows get the 403/404 instead of an intermittent connection
+  reset (the source of a rare flaky test).
 - Add a critical-path graph view to the local dashboard: the activity graph
   solved under each scenario's public state, with the critical chain and
   single-point-of-failure activities marked (badge, not colour alone), hover and

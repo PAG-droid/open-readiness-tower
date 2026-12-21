@@ -313,6 +313,17 @@ def make_handler(board: Dashboard, port: int):
                 return self._json(exc.status, {"error": str(exc)})
 
         def do_POST(self):
+            # Read the body before any early rejection. Closing a socket with unread data
+            # makes Windows send a TCP reset, so the client would see a connection abort
+            # instead of the 403/404 below.
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = -1
+            if not 0 < length <= 4096:
+                self.close_connection = True
+                return self._json(413, {"error": "body must be 1-4096 bytes"})
+            raw = self.rfile.read(length)
             if not self._local():
                 return self._json(403, {"error": "local requests only"})
             if self.path != "/api/decision":
@@ -320,11 +331,8 @@ def make_handler(board: Dashboard, port: int):
             if self.headers.get("X-OpenReadiness") != "exercise" or \
                     not (self.headers.get("Content-Type") or "").startswith("application/json"):
                 return self._json(403, {"error": "missing X-OpenReadiness header or JSON body"})
-            length = int(self.headers.get("Content-Length") or 0)
-            if not 0 < length <= 4096:
-                return self._json(413, {"error": "body must be 1-4096 bytes"})
             try:
-                decision = Decision.model_validate_json(self.rfile.read(length))
+                decision = Decision.model_validate_json(raw)
                 return self._json(200, board.decide(decision))
             except ValidationError as exc:
                 return self._json(400, {"error": exc.errors(include_url=False, include_context=False)})
