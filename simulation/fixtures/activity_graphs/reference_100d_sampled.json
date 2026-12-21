@@ -1,0 +1,223 @@
+{
+  "graph_id": "reference_100d_sampled",
+  "synthetic_only": true,
+  "note": "Illustrative activity graph for the 100-day reference baseline with sampled durations. Each duration is triangular around the design worked example's expected value (low 0.8x, mode 1.0x, high 1.5x). Planning assumptions, not results or estimates for any programme.",
+  "activities": [
+    {
+      "activity_id": "seq_available",
+      "duration_days": 3,
+      "duration": {
+        "dist": "triangular",
+        "low": 2.4,
+        "mode": 3,
+        "high": 4.5
+      }
+    },
+    {
+      "activity_id": "antigen_design",
+      "duration_days": 9,
+      "depends_on": [
+        "seq_available"
+      ],
+      "requires": [
+        {
+          "any_of": [
+            "design_capability"
+          ]
+        }
+      ],
+      "duration": {
+        "dist": "triangular",
+        "low": 7.2,
+        "mode": 9,
+        "high": 13.5
+      }
+    },
+    {
+      "activity_id": "platform_selection",
+      "duration_days": 4,
+      "depends_on": [
+        "antigen_design"
+      ],
+      "duration": {
+        "dist": "triangular",
+        "low": 3.2,
+        "mode": 4,
+        "high": 6.0
+      }
+    },
+    {
+      "activity_id": "process_setup",
+      "duration_days": 14,
+      "depends_on": [
+        "platform_selection"
+      ],
+      "requires": [
+        {
+          "any_of": [
+            "mrna_site_a",
+            "mrna_site_b"
+          ]
+        }
+      ],
+      "duration": {
+        "dist": "triangular",
+        "low": 11.2,
+        "mode": 14,
+        "high": 21.0
+      }
+    },
+    {
+      "activity_id": "fit_at_scale_check",
+      "duration_days": 7,
+      "depends_on": [
+        "process_setup"
+      ],
+      "requires": [
+        {
+          "any_of": [
+            "mrna_site_a",
+            "mrna_site_b"
+          ]
+        }
+      ],
+      "duration": {
+        "dist": "triangular",
+        "low": 5.6,
+        "mode": 7,
+        "high": 10.5
+      }
+    },
+    {
+      "activity_id": "ctm_manufacture",
+      "duration_days": 21,
+      "depends_on": [
+        "process_setup"
+      ],
+      "requires": [
+        {
+          "any_of": [
+            "mrna_site_a",
+            "mrna_site_b"
+          ]
+        },
+        {
+          "any_of": [
+            "excipient_single_source"
+          ]
+        }
+      ],
+      "duration": {
+        "dist": "triangular",
+        "low": 16.8,
+        "mode": 21,
+        "high": 31.5
+      }
+    },
+    {
+      "activity_id": "analytical_release",
+      "duration_days": 10,
+      "depends_on": [
+        "ctm_manufacture"
+      ],
+      "requires": [
+        {
+          "any_of": [
+            "qc_assays"
+          ]
+        }
+      ],
+      "duration": {
+        "dist": "triangular",
+        "low": 8.0,
+        "mode": 10,
+        "high": 15.0
+      }
+    },
+    {
+      "activity_id": "tech_transfer_second_site",
+      "duration_days": 18,
+      "depends_on": [
+        "fit_at_scale_check"
+      ],
+      "requires": [
+        {
+          "any_of": [
+            "tech_transfer_capacity"
+          ]
+        }
+      ],
+      "duration": {
+        "dist": "triangular",
+        "low": 14.4,
+        "mode": 18,
+        "high": 27.0
+      }
+    },
+    {
+      "activity_id": "gmp_lot_released",
+      "duration_days": 6,
+      "depends_on": [
+        "analytical_release"
+      ],
+      "requires": [
+        {
+          "any_of": [
+            "fill_finish_capacity"
+          ]
+        }
+      ],
+      "duration": {
+        "dist": "triangular",
+        "low": 4.8,
+        "mode": 6,
+        "high": 9.0
+      }
+    },
+    {
+      "activity_id": "regulatory_dossier_assembly",
+      "duration_days": 24,
+      "depends_on": [
+        "fit_at_scale_check"
+      ],
+      "requires": [
+        {
+          "any_of": [
+            "regulatory_interaction"
+          ]
+        }
+      ],
+      "duration": {
+        "dist": "triangular",
+        "low": 19.2,
+        "mode": 24,
+        "high": 36.0
+      }
+    },
+    {
+      "activity_id": "eua_dossier_ready",
+      "duration_days": 5,
+      "depends_on": [
+        "regulatory_dossier_assembly",
+        "gmp_lot_released"
+      ],
+      "requires": [
+        {
+          "any_of": [
+            "nra_review"
+          ]
+        }
+      ],
+      "duration": {
+        "dist": "triangular",
+        "low": 4.0,
+        "mode": 5,
+        "high": 7.5
+      }
+    }
+  ],
+  "milestones": {
+    "days_to_first_gmp_lot": "gmp_lot_released",
+    "days_to_eua_dossier": "eua_dossier_ready"
+  }
+}

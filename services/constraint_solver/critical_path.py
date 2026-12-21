@@ -19,6 +19,8 @@ from typing import Dict, List, Literal, Mapping, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from open_readiness_schemas.simulation import Dist
+
 Identifier = str
 
 DEFAULT_WINDOW_DAYS = 100
@@ -36,7 +38,9 @@ class Requirement(_Strict):
 
 class Activity(_Strict):
     activity_id: Identifier = Field(min_length=1, max_length=80, pattern=r"^[a-z0-9_]+$")
-    duration_days: float = Field(ge=0, le=10_000, allow_inf_nan=False)
+    duration_days: float = Field(ge=0, le=10_000, allow_inf_nan=False,
+                                 description="expected duration, used by the deterministic solve")
+    duration: Optional[Dist] = Field(default=None, description="optional distribution sampled by simulations")
     depends_on: List[Identifier] = Field(default_factory=list)
     requires: List[Requirement] = Field(default_factory=list)
 

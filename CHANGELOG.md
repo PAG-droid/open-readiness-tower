@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add a discrete-event network model separating true from attested node state,
+  with false-readiness gap incidents, outage pauses and resumes, sampled
+  durations, and weekly planner observations over a rolling 100-day window.
+  The attested-status adapter accepts attested states and a rolling window
+  start; activities accept an optional duration distribution.
 - Add a deterministic critical-path engine with explained infeasibility and a
   single-point-of-failure sweep (removal and degradation), plus an illustrative
   100-day reference activity graph.

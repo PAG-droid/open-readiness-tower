@@ -76,9 +76,24 @@ results exchanged instead of proprietary source documents.
   milestones already late in the base case are not attributed to one resource.
   The illustrative reference graph in `simulation/fixtures/activity_graphs/`
   reproduces a design worked example (67 days to a first GMP lot, 72 to an EUA
-  dossier) and is not a result. Durations are point values; sampled durations,
-  binding of synthetic sites and scenario shocks to graph resources, and
-  resource contention between activities are not implemented yet.
+  dossier) and is not a result. Activities may also carry a duration
+  distribution for simulations; the deterministic solve uses expected values.
+  Resource contention between activities is not implemented.
+- A discrete-event network model (`simulation/twin/des.py`) runs a scenario over
+  a synthetic federation to day 180. It separates each node's true state
+  (advanced by scheduled shocks and recoveries) from its attested state (changed
+  only by periodic status updates; paper-only and non-machine-readable nodes
+  never attest) and logs a gap incident whenever a node is attested available
+  while truly offline. Critical-path activities run with sampled durations,
+  scaled by the site's sampled tech-transfer speed and by scenario material
+  shocks; the site is chosen from attested status, in-flight work pauses during
+  an outage and resumes with its remaining duration, and new work starts only
+  after all of a day's events. Weekly observations call the strict planner on
+  attested states over a rolling 100-day window, so every plan keeps the
+  100-day reference window. Configuration lives in
+  `simulation/fixtures/twin_config.json`. Lot outcomes, human decision points,
+  re-binding to another site, and contention between programmes are not
+  modelled.
 - A command-line replay selects synthetic fixtures, runs allocation, and advances
   allocated actions through APPROVED and ACCEPTED. Included scenarios cover
   successful allocation, capacity shortage, and incompatible platforms.

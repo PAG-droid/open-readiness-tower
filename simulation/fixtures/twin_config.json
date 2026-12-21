@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "synthetic_only": true,
+  "assumptions_note": "Illustrative network-model assumptions. Attestation and observation cadences, horizon and resource bindings are modelling choices, not properties of any real network.",
+  "graph": "reference_100d_sampled",
+  "site_resources": [
+    "mrna_site_a",
+    "mrna_site_b"
+  ],
+  "material_resources": {
+    "excipient_single_source": "excipient",
+    "fill_finish_capacity": "fill_finish_capacity"
+  },
+  "until_day": 180,
+  "attestation_interval_days": 7,
+  "observation_interval_days": 7
+}
