@@ -17,6 +17,11 @@ dependencies = [
     "open-readiness-fsm==0.1.0"
 ]
 
+[project.optional-dependencies]
+# Only for recording synthetic-partner role-play with a live model
+# (simulation/behaviour/llm_policy.py). Not needed for tests, CI or replay.
+llm = ["anthropic>=1,<2"]
+
 [project.urls]
 Repository = "https://github.com/PAG-droid/open-readiness-tower"
 Issues = "https://github.com/PAG-droid/open-readiness-tower/issues"

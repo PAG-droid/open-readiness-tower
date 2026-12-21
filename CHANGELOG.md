@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add a language-model persona policy for synthetic partners behind the
+  rule-based interface and validator, with a prompt-hash response store for
+  offline replay, an optional live recorder (`llm` extra), a model-swap
+  re-qualification run, and an import-boundary test. Amend the "not an LLM
+  decision-maker" non-goal with this single simulation-only exception
+  (decision T1).
 - Add a rule-based sharing-ladder behaviour policy, a harness validator that
   enforces the must-honour rules outside any policy and logs every override,
   and a host-partner negotiation loop within a mandated envelope. The
