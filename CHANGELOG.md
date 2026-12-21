@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add a first-cut supply-chain view to the local dashboard
+  (`/api/supply-chain/<seed>`): synthetic partner sites by stage (drug
+  substance, fill-finish, then QC release and the dossier as process steps),
+  each with its Day-0 attested status (icon and label, not colour alone),
+  evidence age, and offline, degraded and paper-only flags; the scenario's
+  material shocks on the flow; and the usable drug-substance sites against the
+  activity graph's two site slots. Keyboard tooltips, a table view, and a test
+  that no sampled parameter or hidden truth leaves the server.
 - Let the negotiation outcome gate which sites the network model may use, as an
   opt-in Monte-Carlo arm setting (`negotiation_gates_sites`, fixture
   `arm_4_plus_20_gated.json`): nodes that did not join within the agreement

@@ -171,6 +171,87 @@ def test_graph_view_says_when_the_baseline_is_already_late():
     assert g["state"]["multipliers"]  # the scenario's material shocks are applied
 
 
+SAMPLED_FIELDS = ("willingness_to_federate", "trust_in_host", "tech_transfer_speed", "process_yield",
+                  "attestation_latency_days", "completeness_fraction", "deviation_rate", "surge_multiplier",
+                  "changeover_days", "review_time_days", "platform_fit", "fit_rationale")
+
+
+def test_supply_chain_view_places_every_node_in_its_stages(base):
+    status, sc = request(f"{base}/api/supply-chain/7")
+    assert status == 200 and sc["provenance"] == "simulated" and sc["rests_on_synthetic_nodes"] is True
+    assert [s["id"] for s in sc["stages"]] == ["drug_substance", "fill_finish", "release"]
+    assert sc["stages"][2]["kind"] == "process" and "site_ids" not in sc["stages"][2]
+    assert [s["label"] for s in sc["stages"][2]["steps"]][:2] == ["QC release", "Regulatory dossier"]
+
+    session = dashboard.SimulationSession(7)  # same seed, same synthetic federation and public scenario
+    scenario = session.scenario
+    platforms = {p.value for p in (scenario.platform.candidate_platforms if scenario.platform.forced_platform is None
+                                   else [scenario.platform.forced_platform])}
+    stages = {s["id"]: s.get("site_ids") for s in sc["stages"]}
+    listed = {s["id"] for s in sc["sites"]} | {n["id"] for n in sc["not_in_flow"]}
+    assert listed == {n.id for n in session.nodes}
+    for node in session.nodes:
+        ds = node.capacity.drug_substance_capacity_per_run is not None and \
+            bool(platforms & {p.value for p in node.capacity.platforms_installed})
+        ff = node.capacity.fill_finish_capacity_per_day is not None
+        assert (node.id in stages["drug_substance"]) is ds, node.id
+        assert (node.id in stages["fill_finish"]) is ff, node.id
+    assert "VP-01" in stages["fill_finish"] and "VP-01" not in stages["drug_substance"]  # the fill-finish CMO
+
+
+def test_supply_chain_flags_match_the_public_scenario(base):
+    sc = request(f"{base}/api/supply-chain/7")[1]
+    scenario = dashboard.SimulationSession(7).scenario
+    sites = {s["id"]: s for s in sc["sites"]}
+    schedule = scenario.network_state.offline_schedule
+    for sid, s in sites.items():
+        windows = [w for w in schedule if w.node == sid]
+        assert s["offline_whole_response"] is any(w.from_day == 0 and w.to_day is None for w in windows)
+        assert s["returns_on_day"] == next((w.to_day for w in windows if w.from_day == 0 and w.to_day), None)
+        assert s["degraded_connectivity"] is (sid in scenario.network_state.degraded_connectivity)
+        maturity = scenario.data_maturity_overlay.get(sid, s["data_maturity"])
+        assert s["data_maturity"] == maturity
+        assert s["paper_only_or_not_machine_readable"] is (maturity == "paper_only" or s["machine_readable"] == "none")
+        if s["paper_only_or_not_machine_readable"]:
+            assert s["evidence_age_days"] is None and s["status"] != "AVAILABLE"
+        if any(w.from_day == 0 for w in windows):
+            assert s["status"] == "UNAVAILABLE"
+        elif sid in scenario.network_state.degraded_connectivity:
+            assert s["status"] == "UNKNOWN"
+    # Seed 7: VP-03 is offline for the whole response and paper-only; VP-01 returns on day 22; VP-02 is degraded.
+    assert sites["VP-03"]["offline_whole_response"] and sites["VP-03"]["paper_only_or_not_machine_readable"]
+    assert sites["VP-01"]["returns_on_day"] == 22 and sites["VP-02"]["degraded_connectivity"]
+    assert [(k["category"], k["where"]) for k in sc["shocks"]] == \
+        [(s.material, dashboard.SHOCK_PLACEMENT[s.material]) for s in scenario.material_shocks]
+    slots = sc["site_slots"]
+    assert slots["slot_count"] == 2 and slots["usable_count"] == len(slots["usable_sites"])
+    assert slots["usable_count"] == request(f"{base}/api/graph/7")[1]["state"]["usable_sites"]
+    assert "2 site slots" in slots["statement"]
+    assert request(f"{base}/api/supply-chain/99")[0] == 404
+
+
+def test_supply_chain_shocks_sit_on_the_flow():
+    board = dashboard.Dashboard(seeds=(23,), replicates=2)
+    shocks = {k["category"]: k for k in board.supply_chain(23)["shocks"]}
+    assert shocks["excipient"]["where"] == "drug_substance->fill_finish" and shocks["excipient"]["multiplier"] > 1
+    assert shocks["fill_finish_capacity"]["where"] == "fill_finish"
+    assert all(k["in_reference_graph"] for k in shocks.values())
+
+
+def test_supply_chain_reveals_no_sampled_parameters_or_truth(base):
+    text = json.dumps(request(f"{base}/api/supply-chain/7")[1])
+    for field in SAMPLED_FIELDS:
+        assert field not in text, field
+    session = dashboard.SimulationSession(7)
+    for draw in session._draws.values():
+        for value in (draw.tech_transfer_speed, draw.trust_in_host, draw.willingness_to_federate, draw.deviation_rate,
+                      draw.completeness_fraction, draw.surge_multiplier, draw.review_time_days, draw.changeover_days):
+            assert value in (0.0, 1.0) or repr(value) not in text
+    truth = json.loads(session._truth.model_dump_json())
+    assert truth["platform_fit"]  # ScenarioTruth carries platform_fit, and the field name never appears above
+    assert "ScenarioTruth" not in text and "_truth" not in text
+
+
 def test_rejected_writes_answer_cleanly_instead_of_resetting_the_connection(base):
     """Regression: the server must read the body before rejecting, or Windows resets the socket."""
     body = {"action_id": "x", "decision": "approve", "decided_by": "synthetic_exercise_director", "reason": "padding " * 40}

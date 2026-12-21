@@ -134,7 +134,22 @@ def main():
             expect(board.locator("#tip")).to_be_visible()
             expect(board.locator("#tip")).to_contain_text("seq available")
             board.locator("#graph g.node").first.screenshot(path=str(output / "dashboard-graph-node.png"))
-            board.locator(".graph-wrap").screenshot(path=str(output / "dashboard-graph.png"))
+            board.locator(".graph-wrap").first.screenshot(path=str(output / "dashboard-graph.png"))
+            # Supply-chain view (seed 7): 5 drug-substance and 6 fill-finish site cards, 3 release steps, 6 sites.
+            expect(board.locator("#sc g.site")).to_have_count(11)
+            expect(board.locator("#sc g.step")).to_have_count(3)
+            expect(board.locator("#sc-rows tr")).to_have_count(6)
+            expect(board.locator("#sc-summary")).to_contain_text("site slots of the reference activity graph")
+            expect(board.locator("#sc g.site").first).to_contain_text(re.compile(r"✓ AVAILABLE|\? UNKNOWN|✕ UNAVAILABLE"))
+            # Scroll first and park the pointer: scrolling under a hovered graph node fires its mouseleave.
+            board.locator("#sc g.site").first.scroll_into_view_if_needed()
+            board.mouse.move(1, 1)
+            board.locator("#sc g.site").first.focus()  # keyboard focus shows the tooltip
+            expect(board.locator("#tip")).to_be_visible()
+            expect(board.locator("#tip")).to_contain_text("Day 0 status")
+            board.locator("#sc g.site").first.screenshot(path=str(output / "dashboard-supply-chain-node.png"))
+            board.locator("#sc g.site").first.blur()
+            board.locator(".graph-wrap").nth(1).screenshot(path=str(output / "dashboard-supply-chain.png"))
             board.screenshot(path=str(output / "dashboard-desktop.png"), full_page=True)
             board.set_viewport_size({"width": 390, "height": 844})
             assert board.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Dashboard overflows on mobile"
@@ -144,7 +159,7 @@ def main():
             server.wait(timeout=10)
         assert not errors, errors
         browser.close()
-    print("PASS: six-case navigation, checkpoint results, unknown state, candidate selection, deep links, JSON download, mobile layout, keyboard activation, query page scenarios and decision queue, dashboard approval round trip, role gating and graph view, and no JavaScript errors")
+    print("PASS: six-case navigation, checkpoint results, unknown state, candidate selection, deep links, JSON download, mobile layout, keyboard activation, query page scenarios and decision queue, dashboard approval round trip, role gating, graph view and supply-chain view, and no JavaScript errors")
 
 
 if __name__ == "__main__":
