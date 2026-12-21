@@ -21,6 +21,7 @@ from simulation.monte_carlo.run_mc import (  # noqa: E402
     report_sha256,
     run_experiment,
 )
+from simulation.behaviour.negotiation import NegotiationEnvelope  # noqa: E402
 from simulation.scenarios.generator import generate_scenario, load_axes  # noqa: E402
 from simulation.twin.federation import load_archetypes, sample_parameters  # noqa: E402
 
@@ -85,9 +86,26 @@ def test_all_eight_metrics_present_and_unmodelled_ones_are_not_zero(two_arm_repo
     assert {"days_to_first_gmp_lot", "days_to_eua_dossier", "doses_by_day_100", "bottleneck_frequency",
             "spof_frequency", "blocking_count", "true_attested_gap_incidents",
             "reachable_capacity_fraction"} <= set(m)
-    for key in ("doses_by_day_100", "reachable_capacity_fraction"):
-        assert m[key]["status"] == "not_modelled"
-        assert set(m[key]) == {"label", "status", "reason", "confidence"}
+    assert m["doses_by_day_100"]["status"] == "not_modelled"
+    assert set(m["doses_by_day_100"]) == {"label", "status", "reason", "confidence"}
+    for arm in report["arms"]:
+        reach = arm["metrics"]["reachable_capacity_fraction"]
+        assert "status" not in reach
+        assert 0.0 <= reach["p10"] <= reach["p50"] <= reach["p90"] <= 1.0 and 0.0 <= reach["mean"] <= 1.0
+        assert reach["replicates"] == 56 and reach["validator_overrides"]["total"] == 0
+        assert all(0.0 <= r["negotiation"]["reachable_capacity_fraction"] <= 1.0 for r in arm["replicates"])
+    assert report["config"]["behaviour"]["agreement_window_days"] > 0
+    assert report["arms"][0]["envelope"] == report["config"]["behaviour"]["default_envelope"]
+
+
+def test_arm_envelope_changes_reachable_capacity_only():
+    stingy = SMALL.model_copy(update={"name": "4 nodes, no concessions", "envelope": NegotiationEnvelope(
+        max_rounds=3, concessions=(), days_per_round=7)})
+    report, _ = run_experiment([SMALL, stingy], base_seed=11, n=28)
+    base, other = (a["metrics"] for a in report["arms"])
+    assert other["reachable_capacity_fraction"]["mean"] < base["reachable_capacity_fraction"]["mean"]
+    assert other["days_to_first_gmp_lot"] == base["days_to_first_gmp_lot"]  # does not yet restrict sites
+    assert report["arms"][1]["envelope"]["concessions"] == []
 
 
 def test_every_table_carries_the_label(two_arm_report):

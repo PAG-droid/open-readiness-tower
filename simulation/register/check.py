@@ -9,7 +9,8 @@ Each modelling input is split into parameters with stable ids:
 - ``archetype.<name>.<path>``: partner-archetype fields;
 - ``graph.<graph_id>.<activity>.duration`` and ``.dependencies``, and
   ``graph.<graph_id>.milestones``;
-- ``twin.<field>`` and ``attestation.<field>``: network-model and adapter settings.
+- ``twin.<field>`` and ``attestation.<field>``: network-model and adapter settings;
+- ``behaviour.<path>``: sharing-ladder policy thresholds, negotiation envelope and agreement window.
 
 A register entry stores the SHA-256 of the parameter's canonical JSON value, so
 editing a value makes it unregistered until the register is updated on purpose.
@@ -43,7 +44,8 @@ from services.constraint_solver.critical_path import ActivityGraph  # noqa: E402
 DEFAULT_REGISTER = ROOT / "simulation/register/register.json"
 META_KEYS = {"schema_version", "synthetic_only", "assumptions_note", "note", "archetype", "calibration"}
 
-Kind = Literal["scenario_axis", "partner_archetype", "activity_graph", "twin_config", "attestation_config"]
+Kind = Literal["scenario_axis", "partner_archetype", "activity_graph", "twin_config", "attestation_config",
+               "behaviour_policy"]
 Calibration = Literal["uncalibrated", "expert_reviewed", "calibrated_against_pilot"]
 
 DEFAULT_SOURCE = {
@@ -52,6 +54,7 @@ DEFAULT_SOURCE = {
     "activity_graph": "Illustrative 100-day reference activity graph (design worked example). Planning assumption, not a programme estimate.",
     "twin_config": "Network-model modelling choice (cadence, horizon, resource binding). Not a property of a real network.",
     "attestation_config": "Attested-status adapter modelling choice. Not a real process parameter.",
+    "behaviour_policy": "Illustrative sharing-ladder policy threshold or negotiation-envelope setting (design Part VI section 5). Not measured from any real partner or negotiation.",
 }
 
 
@@ -154,6 +157,7 @@ def collect_parameters(
     graph: ActivityGraph,
     twin: BaseModel,
     att: BaseModel,
+    behaviour: Optional[BaseModel] = None,
 ) -> Dict[str, Parameter]:
     params: Dict[str, Parameter] = {}
 
@@ -174,6 +178,9 @@ def collect_parameters(
     for prefix, kind, model in (("twin", "twin_config", twin), ("attestation", "attestation_config", att)):
         for path, value in _leaves(_dump(model), ()):
             add(f"{prefix}." + ".".join(path), kind, value)
+    if behaviour is not None:
+        for path, value in _leaves(_dump(behaviour), ()):
+            add("behaviour." + ".".join(path), "behaviour_policy", value)
     return dict(sorted(params.items()))
 
 
@@ -252,14 +259,16 @@ def updated_register(register: Optional[Register], params: Mapping[str, Paramete
 
 
 def default_parameters() -> Dict[str, Parameter]:
-    """Parameters of the default fixtures: axes, all archetypes, the twin's graph, twin and adapter configs."""
+    """Parameters of the default fixtures: axes, all archetypes, the twin's graph, twin, adapter and behaviour configs."""
+    from simulation.behaviour.negotiation import load_behaviour_config
     from simulation.scenarios.generator import load_axes
     from simulation.twin.attestation import load_config
     from simulation.twin.des import load_graph, load_twin_config
     from simulation.twin.federation import load_archetypes
 
     twin = load_twin_config()
-    return collect_parameters(load_axes(), load_archetypes(), load_graph(twin.graph), twin, load_config())
+    return collect_parameters(load_axes(), load_archetypes(), load_graph(twin.graph), twin, load_config(),
+                              load_behaviour_config())
 
 
 NOTE = ("Simulation register (design Part VI section 7.4). One entry per modelling assumption, with its source, "

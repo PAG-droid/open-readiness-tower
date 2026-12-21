@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add a rule-based sharing-ladder behaviour policy, a harness validator that
+  enforces the must-honour rules outside any policy and logs every override,
+  and a host-partner negotiation loop within a mandated envelope. The
+  Monte-Carlo runner now reports the reachable-capacity fraction instead of
+  `not_modelled`; arms may set their own envelope.
 - Add an append-only, hash-chained evidence record with provenance, a live
   readiness metric that excludes and rejects non-operational rows, and a
   verification guard and transition hook on the action state machine. The

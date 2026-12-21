@@ -103,8 +103,9 @@ results exchanged instead of proprietary source documents.
   pathogen archetype × Day-0 offline count with equal allocation and
   probability weights, and runs stop when the weighted p50 and p90 of days to a
   first GMP lot are stable between batches. The report covers the eight
-  output metrics of the design; doses by day 100 and the reachable-capacity
-  fraction are reported as `not_modelled`, never as zero. `report.json` is
+  output metrics of the design; doses by day 100 is reported as `not_modelled`,
+  never as zero, and the reachable-capacity fraction comes from the behaviour
+  policy below. `report.json` is
   byte-identical for the same seed and inputs; wall-clock per replicate goes to
   a separate `timing.json`. Bottleneck and single-point-of-failure frequencies
   reflect the reference graph: a resource with no listed alternative appears in
@@ -140,6 +141,26 @@ results exchanged instead of proprietary source documents.
   Monte-Carlo runner can append a run (`--ledger`), and
   `simulation/monte_carlo/replay.py` rebuilds the identical report from the
   evidence record alone.
+- A rule-based behaviour policy (`simulation/behaviour/`) models how a
+  synthetic partner climbs the four-rung sharing ladder (local tool only,
+  low-sensitivity artifacts, attested status and summaries, federated queries
+  with raw records kept on site). Its thresholds on sampled willingness to
+  federate and trust in host, by negotiation style, cost sensitivity and
+  disruption response, live in `simulation/fixtures/behaviour_policy.json` and
+  are registered. Policies share one interface, and every response passes a
+  separate harness validator that enforces the must-honour rules: raw records
+  never leave the node, a rung is climbed only with a concrete return and a
+  funded running cost and by one rung at most, an ask needing a bilateral IP
+  agreement is declined, responsiveness under disruption follows the archetype,
+  and nothing is shared above the rung's ceiling. Each override is returned as
+  a logged violation. A negotiation loop lets the host add the concessions a
+  partner asks for, within a mandated envelope and a round limit. The
+  Monte-Carlo runner negotiates with every node that has drug-substance
+  capacity (nodes offline on Day 0 or with degraded connectivity negotiate
+  under disruption) and reports the reachable-capacity fraction within an
+  agreement window, with validator override counts. The negotiation outcome
+  does not yet restrict which sites the network model may use. No language
+  model is involved; outcomes are synthetic and are not real partner decisions.
 - A command-line replay selects synthetic fixtures, runs allocation, and advances
   allocated actions through APPROVED and ACCEPTED. Included scenarios cover
   successful allocation, capacity shortage, and incompatible platforms.

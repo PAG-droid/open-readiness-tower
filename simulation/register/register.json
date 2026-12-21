@@ -1628,6 +1628,102 @@
       "value_sha256": "384be96c02fff50c40224f19a519bbdfc825c6a06bddb91e13b632adf43774c3"
     },
     {
+      "id": "behaviour.agreement_window_days",
+      "kind": "behaviour_policy",
+      "source": "Illustrative sharing-ladder policy threshold or negotiation-envelope setting (design Part VI section 5). Not measured from any real partner or negotiation.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "65cebb6f370f68502d4af051143fcd0def5afa569cf0176964bdf95bdf1ce5f1"
+    },
+    {
+      "id": "behaviour.default_envelope.concessions",
+      "kind": "behaviour_policy",
+      "source": "Illustrative sharing-ladder policy threshold or negotiation-envelope setting (design Part VI section 5). Not measured from any real partner or negotiation.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "b3701a138649aefeb3368e8e3b75fe9270782f24d09ae3940d4b113ff97cf41f"
+    },
+    {
+      "id": "behaviour.default_envelope.days_per_round",
+      "kind": "behaviour_policy",
+      "source": "Illustrative sharing-ladder policy threshold or negotiation-envelope setting (design Part VI section 5). Not measured from any real partner or negotiation.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "0de7cf39e1e6366122309794e86d197d025a81235881e67ec4f011c9db2df252"
+    },
+    {
+      "id": "behaviour.default_envelope.max_rounds",
+      "kind": "behaviour_policy",
+      "source": "Illustrative sharing-ladder policy threshold or negotiation-envelope setting (design Part VI section 5). Not measured from any real partner or negotiation.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce"
+    },
+    {
+      "id": "behaviour.default_envelope.opening",
+      "kind": "behaviour_policy",
+      "source": "Illustrative sharing-ladder policy threshold or negotiation-envelope setting (design Part VI section 5). Not measured from any real partner or negotiation.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "1961069f781426a8cc2a0f041c82c1632541a6f1b1390207d57fe3e0720bb579"
+    },
+    {
+      "id": "behaviour.default_envelope.request",
+      "kind": "behaviour_policy",
+      "source": "Illustrative sharing-ladder policy threshold or negotiation-envelope setting (design Part VI section 5). Not measured from any real partner or negotiation.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "d30afc3250f5df5d196518b1dc20f2110905fbdf6125ad864d27ebe815ead364"
+    },
+    {
+      "id": "behaviour.default_envelope.requires_bilateral_ip",
+      "kind": "behaviour_policy",
+      "source": "Illustrative sharing-ladder policy threshold or negotiation-envelope setting (design Part VI section 5). Not measured from any real partner or negotiation.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa"
+    },
+    {
+      "id": "behaviour.thresholds.climb_openness",
+      "kind": "behaviour_policy",
+      "source": "Illustrative sharing-ladder policy threshold or negotiation-envelope setting (design Part VI section 5). Not measured from any real partner or negotiation.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "6b4360824d544c6b7b6ec582f478fbf57c879fbb15217c692a65ee998d80223c"
+    },
+    {
+      "id": "behaviour.thresholds.degraded_penalty",
+      "kind": "behaviour_policy",
+      "source": "Illustrative sharing-ladder policy threshold or negotiation-envelope setting (design Part VI section 5). Not measured from any real partner or negotiation.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "7932a07a8cbc0885919d30c43799f0247ef96badbc79ba5427e6306232508c78"
+    },
+    {
+      "id": "behaviour.thresholds.federation_terms_bonus",
+      "kind": "behaviour_policy",
+      "source": "Illustrative sharing-ladder policy threshold or negotiation-envelope setting (design Part VI section 5). Not measured from any real partner or negotiation.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "14be4b45f18e0d8c67b4f719b5144eee88497e413709d11d85b096d8e2346310"
+    },
+    {
+      "id": "behaviour.thresholds.share_openness",
+      "kind": "behaviour_policy",
+      "source": "Illustrative sharing-ladder policy threshold or negotiation-envelope setting (design Part VI section 5). Not measured from any real partner or negotiation.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "820ecb7f649263c55a5a2314b9292b83cf85ac28f38169520751501f38de2544"
+    },
+    {
+      "id": "behaviour.thresholds.unfunded_cost_penalty",
+      "kind": "behaviour_policy",
+      "source": "Illustrative sharing-ladder policy threshold or negotiation-envelope setting (design Part VI section 5). Not measured from any real partner or negotiation.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "e21fcc3d8ea22f058e87551060fbe3e36d1cb3494a34628f29dabfb2d677d660"
+    },
+    {
       "id": "graph.reference_100d_sampled.analytical_release.dependencies",
       "kind": "activity_graph",
       "source": "Illustrative 100-day reference activity graph (design worked example). Planning assumption, not a programme estimate.",
