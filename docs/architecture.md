@@ -264,8 +264,11 @@ results exchanged instead of proprietary source documents.
   synthetic exercise identities whose roles the server enforces: each agent
   group's lead decides that group's proposals, the exercise director any, an
   auditor may read the full evidence record, an observer only reads. There is
-  no authentication (identities are picked, not proven), and no supply-chain
-  graph view yet.
+  no authentication (identities are picked, not proven). A critical-path view
+  draws the reference activity graph solved under each scenario's public state,
+  marking the critical chain and the activities that depend on a single point of
+  failure (with a text badge, not colour alone), with a table view. There is no
+  supply-chain view of partner sites and material flows yet.
 - A command-line replay selects synthetic fixtures, runs allocation, and advances
   allocated actions through APPROVED and ACCEPTED. Included scenarios cover
   successful allocation, capacity shortage, and incompatible platforms.

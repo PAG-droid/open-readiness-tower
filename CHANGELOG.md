@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add a critical-path graph view to the local dashboard: the activity graph
+  solved under each scenario's public state, with the critical chain and
+  single-point-of-failure activities marked (badge, not colour alone), hover and
+  keyboard tooltips, and a table view.
 - Add role-based authorization to the local dashboard: synthetic exercise
   identities, group-scoped approvers, an exercise director, an auditor-only
   full evidence view and a read-only observer, enforced by the server and

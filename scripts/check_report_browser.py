@@ -127,6 +127,14 @@ def main():
             board.locator("#who").select_option("synthetic_auditor")
             board.get_by_role("button", name="Show the full evidence record (auditor role)").click()
             expect(board.locator("#audit-table")).to_be_visible()
+            expect(board.locator("#graph g.node")).to_have_count(11)
+            expect(board.locator("#graph-rows tr")).to_have_count(11)
+            expect(board.locator("#graph-summary")).to_contain_text("First GMP lot")
+            board.locator("#graph g.node").first.hover()
+            expect(board.locator("#tip")).to_be_visible()
+            expect(board.locator("#tip")).to_contain_text("seq available")
+            board.locator("#graph g.node").first.screenshot(path=str(output / "dashboard-graph-node.png"))
+            board.locator(".graph-wrap").screenshot(path=str(output / "dashboard-graph.png"))
             board.screenshot(path=str(output / "dashboard-desktop.png"), full_page=True)
             board.set_viewport_size({"width": 390, "height": 844})
             assert board.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Dashboard overflows on mobile"
@@ -136,7 +144,7 @@ def main():
             server.wait(timeout=10)
         assert not errors, errors
         browser.close()
-    print("PASS: six-case navigation, checkpoint results, unknown state, candidate selection, deep links, JSON download, mobile layout, keyboard activation, query page scenarios and decision queue, dashboard approval round trip and role gating, and no JavaScript errors")
+    print("PASS: six-case navigation, checkpoint results, unknown state, candidate selection, deep links, JSON download, mobile layout, keyboard activation, query page scenarios and decision queue, dashboard approval round trip, role gating and graph view, and no JavaScript errors")
 
 
 if __name__ == "__main__":
