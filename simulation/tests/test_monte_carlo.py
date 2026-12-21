@@ -173,3 +173,38 @@ def test_cli_writes_report_timing_and_html(tmp_path, capsys):
     assert metrics.LABEL in capsys.readouterr().out
     report = json.loads((out / "report.json").read_text(encoding="utf-8"))
     assert report["config"]["replicates_run"] == 28
+
+
+def test_full_run_replays_from_the_evidence_record_alone(tmp_path):
+    from services.evidence_record.ledger import EvidenceLedger
+    from simulation.monte_carlo.replay import main as replay_main
+    from simulation.monte_carlo.run_mc import replay_report
+
+    path = tmp_path / "evidence.sqlite"
+    with EvidenceLedger(path) as ledger:
+        report, _ = run_experiment([SMALL, LARGE], base_seed=11, n=56, early_stop=False, ledger=ledger, run_id="run-a")
+        rows = ledger.rows()
+        assert {r.provenance for r in rows} == {"simulated"}
+        assert all(r.scenario_id for r in rows)
+        assert len(ledger.rows("replicate", subject="run-a")) == 2 * 56
+        assert ledger.readiness_metric().verified_actions == 0
+    with EvidenceLedger(path) as ledger:  # a fresh connection: nothing in memory
+        replayed = replay_report(ledger, "run-a")
+    assert report_bytes(replayed) == report_bytes(report)
+    out = tmp_path / "replayed.json"
+    assert replay_main(["--ledger", str(path), "--out", str(out)]) == 0
+    assert out.read_bytes() == report_bytes(report)
+
+
+def test_replay_refuses_an_incomplete_run(tmp_path):
+    from services.evidence_record.ledger import EvidenceLedger
+    from simulation.monte_carlo.run_mc import replay_report
+
+    with EvidenceLedger() as ledger:
+        with pytest.raises(ValueError, match="no run"):
+            replay_report(ledger, "missing")
+        ledger.append("run", "simulated", {"run_id": "x", "report_sha256": "0" * 64,
+                                            "replicate_counts": {SMALL.name: 28}, "arms": [{"name": SMALL.name}]},
+                      scenario_id="battery:x", subject="x", record_id="x")
+        with pytest.raises(ValueError, match="replicates missing"):
+            replay_report(ledger, "x")

@@ -126,6 +126,20 @@ results exchanged instead of proprietary source documents.
   not read shows a swing of exactly zero. Rows are ranked into a tornado, and an
   uncalibrated parameter that moves the p50 by at least two days is flagged as
   driving low confidence.
+- An append-only evidence record (`services/evidence_record/ledger.py`,
+  SQLite) holds runs, replicates, evidence, proposals, transitions and refused
+  verification attempts, each with a provenance (`operational`, `synthetic` or
+  `simulated`; simulated rows require a scenario id). Triggers reject every
+  update and delete, and each row is chained to the previous one by SHA-256.
+  The hard rule is enforced in code: the live readiness metric reads only
+  operational rows and raises if handed any other, and a verification guard on
+  the action state machine lets an action reach VERIFIED only when both its
+  proposal and its evidence are operational; refused attempts are recorded.
+  Operational rows are disabled unless explicitly enabled, which this
+  repository does only in tests, so here no action is ever verified. The
+  Monte-Carlo runner can append a run (`--ledger`), and
+  `simulation/monte_carlo/replay.py` rebuilds the identical report from the
+  evidence record alone.
 - A command-line replay selects synthetic fixtures, runs allocation, and advances
   allocated actions through APPROVED and ACCEPTED. Included scenarios cover
   successful allocation, capacity shortage, and incompatible platforms.
