@@ -58,6 +58,8 @@ jobs:
         run: python simulation/readiness_benchmark/run_benchmark.py --check-site docs/index.html
       - name: Verify published query page
         run: python simulation/query/build.py --check docs/query.html
+      - name: Run the newcomer tour
+        run: python simulation/tour.py
       - name: Install isolated browser test dependencies
         if: matrix.python-version == '3.12'
         run: |
