@@ -245,6 +245,15 @@ results exchanged instead of proprietary source documents.
   group, or a future model-backed group, must match it or be re-recorded
   deliberately. The runner works in process or over stdio against a spawned
   server.
+- A "how many days?" query surface (`simulation/query/build.py`, published as
+  `docs/query.html` and checked against the generator in CI) answers, for each
+  synthetic scenario, how many days to a first GMP lot and an EUA dossier (a
+  distribution from re-running the network model on that scenario with fresh
+  duration draws), from which sites, and what is blocking. It shows the
+  scenario as the control layer sees it, the operating-state plan, the nine
+  agent groups' findings, and their PROPOSED actions as a decision queue. It
+  has no approve control: human approval is not part of the public, synthetic
+  build. `--print` gives the same answer in the terminal.
 - A command-line replay selects synthetic fixtures, runs allocation, and advances
   allocated actions through APPROVED and ACCEPTED. Included scenarios cover
   successful allocation, capacity shortage, and incompatible platforms.

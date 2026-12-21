@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add the "how many days?" query surface: a deterministic standalone page
+  (`docs/query.html`) and terminal answer per synthetic scenario, with the
+  agent groups' findings and a PROPOSED-only decision queue; CI checks the
+  published page and exercises it in headless Chromium.
 - Add the nine agent groups as deterministic MCP clients of the simulation
   server, each behind an enforced manifest with a fixed report schema, filing
   only PROPOSED actions, with a recorded test set for re-qualification and a

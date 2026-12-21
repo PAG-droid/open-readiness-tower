@@ -74,9 +74,27 @@ def main():
         page.get_by_role("button", name="Export scenario proposal", exact=True).click()
         expect(page.locator("#author-result")).to_contain_text("capacity must be positive")
         page.screenshot(path=str(output / "author-mobile.png"), full_page=True)
+
+        # The "how many days?" query page.
+        query = browser.new_page(viewport={"width": 1440, "height": 1000})
+        query.on("pageerror", lambda error: errors.append(str(error)))
+        query.goto((ROOT / "docs/query.html").as_uri())
+        expect(query.locator("#scenario option")).to_have_count(3)
+        expect(query.locator("#p50")).not_to_have_text("-")
+        first_label = query.locator("#scenario-label").inner_text()
+        assert query.locator("#queue tr").count() > 0
+        states = query.locator("#queue tr td:last-child").all_inner_texts()
+        assert states and set(states) == {"PROPOSED"}, states
+        expect(query.locator("#groups tr")).to_have_count(9)
+        query.screenshot(path=str(output / "query-desktop.png"), full_page=True)
+        query.locator("#scenario").select_option("2")
+        expect(query.locator("#scenario-label")).not_to_have_text(first_label)
+        query.set_viewport_size({"width": 390, "height": 844})
+        assert query.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Query page overflows on mobile"
+        query.screenshot(path=str(output / "query-mobile.png"), full_page=True)
         assert not errors, errors
         browser.close()
-    print("PASS: six-case navigation, checkpoint results, unknown state, candidate selection, deep links, JSON download, mobile layout, keyboard activation, and no JavaScript errors")
+    print("PASS: six-case navigation, checkpoint results, unknown state, candidate selection, deep links, JSON download, mobile layout, keyboard activation, query page scenarios and decision queue, and no JavaScript errors")
 
 
 if __name__ == "__main__":

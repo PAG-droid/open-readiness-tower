@@ -79,7 +79,9 @@ append-only evidence record that keeps simulated results out of the readiness
 metric, the five operating states, rule-based and replay-only language-model
 partner behaviour, a scripted mock Day-0 exercise with rubric scoring and an
 after-action review, and nine deterministic agent groups that read and propose
-through a simulation-mode MCP server. Every output is synthetic, uncalibrated and labelled
+through a simulation-mode MCP server. A standalone ["how many days?" page](docs/query.html)
+answers, per synthetic scenario, how many days to a first GMP lot, from which
+sites and what is blocking, with the agents' proposals as a decision queue. Every output is synthetic, uncalibrated and labelled
 simulated; none is a forecast or real capacity. See
 [architecture and implementation status](docs/architecture.md).
 
