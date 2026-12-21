@@ -18,7 +18,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 table{width:100%;border-collapse:collapse;background:var(--panel);margin:8px 0}caption{text-align:left;font-weight:600;padding:6px 0}
 th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
 .state{font-weight:700;font-size:13px}.state-APPROVED{color:var(--green)}.state-DECLINED{color:var(--orange)}
-#status{min-height:1.5em;font-weight:600}
+#status{min-height:1.5em;font-weight:600}.graph-wrap{overflow-x:auto;background:var(--panel);border:1px solid var(--line);margin:8px 0}#graph{display:block;min-width:900px;width:100%;height:auto}#graph text{font-family:"Segoe UI",system-ui,sans-serif;fill:var(--ink)}#graph .node:focus{outline:none}#graph .node:focus rect.box,#graph .node:hover rect.box{stroke-width:3}.legend{display:flex;flex-wrap:wrap;gap:16px;font-size:14px;color:var(--ink);margin:6px 0}.legend span{display:inline-flex;align-items:center;gap:6px}.sw{display:inline-block;width:22px;height:12px;border:2px solid #8a9697;background:var(--panel)}.sw.crit{border-color:#1f6fb0}.sw.blocked{border-style:dashed}.sw.spof{width:auto;height:auto;border:1.5px solid #ae421f;padding:0 4px;font-size:11px;font-weight:700;line-height:1.4}#tip{position:fixed;pointer-events:none;background:var(--panel);border:1px solid var(--ink);padding:6px 8px;font-size:13px;max-width:280px;box-shadow:0 2px 6px rgba(0,0,0,.15);z-index:5}
 @media(max-width:700px){header,main{padding-left:14px;padding-right:14px}h1{font-size:23px}table{table-layout:fixed}th,td{font-size:13px;padding:4px}.controls label{display:flex;flex-direction:column;gap:4px;width:100%}.controls input,.controls select{width:100%}#queue-table thead{display:none}#queue-table tr{display:block;border-bottom:1px solid var(--line);padding:6px 0}#queue-table td{display:block;border:0;padding:3px 4px}#queue-table td div{display:flex;flex-wrap:wrap;gap:6px}#queue-table td input{flex:1 1 100%;min-width:0}}
 </style>
 </head>
@@ -45,6 +45,19 @@ th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 <h2>Decision queue</h2>
 <p id="status" role="status" aria-live="polite"></p>
 <table id="queue-table"><caption>Proposed actions (simulated)</caption><thead><tr><th>Group</th><th>Proposal</th><th>Why</th><th>State</th><th>Your reason and decision</th></tr></thead><tbody id="queue"></tbody></table>
+
+<h2>Critical path</h2>
+<p class="note" id="graph-note"></p>
+<div class="legend" aria-hidden="true">
+  <span><i class="sw crit"></i>On the critical chain to a first GMP lot</span>
+  <span><i class="sw spof">SPOF</i>Needs a resource whose loss breaks the 100-day window</span>
+  <span><i class="sw"></i>Other activity</span>
+  <span><i class="sw blocked"></i>Blocked</span>
+</div>
+<p class="note" id="graph-summary"></p>
+<div class="graph-wrap"><svg id="graph" role="group" aria-label="Activity graph: critical path and single points of failure"></svg></div>
+<div id="tip" role="tooltip" hidden></div>
+<table id="graph-table"><caption>Activities (table view of the graph, simulated)</caption><thead><tr><th>Activity</th><th>After</th><th>Days</th><th>Start to finish</th><th>Critical</th><th>Single points of failure</th></tr></thead><tbody id="graph-rows"></tbody></table>
 
 <h2>Evidence record</h2>
 <table><caption>Append-only record (simulated)</caption><tbody id="evidence"></tbody></table>
@@ -90,6 +103,66 @@ function renderQueue(queue) {
     cell(tr, box); tbody.appendChild(tr);
   }
 }
+
+const SVGNS = 'http://www.w3.org/2000/svg';
+const NODE_W = 132, NODE_H = 56, COL = 168, ROW = 82, PAD = 20;
+const nice = (id) => id.replace(/_/g, ' ');
+const day = (v) => v === null || v === undefined ? '-' : String(Math.round(v));
+function el(name, attrs, parent) { const e = document.createElementNS(SVGNS, name); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (parent) parent.appendChild(e); return e; }
+function wrap(text, width) { const words = text.split(' '); const lines = []; let line = ''; for (const w of words) { if ((line + ' ' + w).trim().length > width && line) { lines.push(line); line = w; } else line = (line + ' ' + w).trim(); } lines.push(line); return lines.slice(0, 2); }
+function tipText(a, critical) {
+  return [nice(a.id), a.feasible ? (Math.round(a.duration_days * 10) / 10 + ' days, day ' + day(a.start_day) + ' to ' + day(a.finish_day)) : 'blocked: ' + a.blocked_by.join('; '),
+          'needs: ' + (a.resources.map(nice).join(', ') || 'no listed resource'), critical ? 'on the critical chain' : 'not on the critical chain',
+          a.spof_resources.length ? 'single point of failure: ' + a.spof_resources.map(nice).join(', ') : ''].filter(Boolean);
+}
+function showTip(lines, x, y) { const t = $('tip'); t.replaceChildren(); lines.forEach((l, i) => { const d = document.createElement('div'); d.textContent = l; if (!i) d.style.fontWeight = '700'; t.appendChild(d); }); t.hidden = false; t.style.left = Math.min(x + 14, innerWidth - 300) + 'px'; t.style.top = (y + 14) + 'px'; }
+function hideTip() { $('tip').hidden = true; }
+async function drawGraph(seed) {
+  const g = await getJSON('/api/graph/' + seed);
+  const crit = new Set(g.critical_chain);
+  const lot = g.milestones.days_to_first_gmp_lot, eua = g.milestones.days_to_eua_dossier;
+  $('graph-note').textContent = g.note;
+  $('graph-summary').textContent = 'First GMP lot: ' + (lot === null ? 'infeasible' : 'day ' + lot) + '; EUA dossier: ' + (eua === null ? 'infeasible' : 'day ' + eua) +
+    ' (expected durations; the runs above show the spread). ' + (g.baseline_beyond_window ? 'The baseline is already beyond the ' + g.window_days + '-day window, so no single resource is blamed for missing it.' :
+    (g.spofs.length ? 'Single points of failure: ' + g.spofs.map(nice).join(', ') + '.' : 'No single point of failure.'));
+  const svg = $('graph'); svg.replaceChildren();
+  const byLayer = {}; for (const a of g.activities) (byLayer[a.layer] = byLayer[a.layer] || []).push(a);
+  const pos = {}; let maxRows = 1, maxLayer = 0;
+  for (const [layer, list] of Object.entries(byLayer)) { list.forEach((a, i) => { pos[a.id] = {x: PAD + Number(layer) * COL, y: PAD + i * ROW}; }); maxRows = Math.max(maxRows, list.length); maxLayer = Math.max(maxLayer, Number(layer)); }
+  const W = PAD * 2 + maxLayer * COL + NODE_W, H = PAD * 2 + (maxRows - 1) * ROW + NODE_H + 18;
+  svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+  const defs = el('defs', {}, svg);
+  for (const [id, color] of [['arrow', '#8a9697'], ['arrow-crit', '#1f6fb0']]) { const m = el('marker', {id, viewBox: '0 0 10 10', refX: '9', refY: '5', markerWidth: '7', markerHeight: '7', orient: 'auto-start-reverse'}, defs); el('path', {d: 'M0,0 L10,5 L0,10 z', fill: color}, m); }
+  const chain = g.critical_chain;
+  const critEdge = (a, b) => { const i = chain.indexOf(a); return i >= 0 && chain[i + 1] === b; };
+  for (const a of g.activities) for (const d of a.depends_on) {
+    const s = pos[d], t = pos[a.id], on = critEdge(d, a.id);
+    const x1 = s.x + NODE_W, y1 = s.y + NODE_H / 2, x2 = t.x - 2, y2 = t.y + NODE_H / 2, mx = (x1 + x2) / 2;
+    el('path', {d: `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`, fill: 'none', stroke: on ? '#1f6fb0' : '#8a9697', 'stroke-width': on ? 2.5 : 1.25, 'marker-end': on ? 'url(#arrow-crit)' : 'url(#arrow)'}, svg);
+  }
+  for (const a of g.activities) {
+    const p = pos[a.id], on = crit.has(a.id);
+    const node = el('g', {class: 'node', tabindex: '0', transform: `translate(${p.x},${p.y})`, 'aria-label': tipText(a, on).join('. ')}, svg);
+    el('rect', {class: 'box', width: NODE_W, height: NODE_H, rx: 4, fill: '#fffef9', stroke: on ? '#1f6fb0' : '#8a9697', 'stroke-width': on ? 2.5 : 1.25, 'stroke-dasharray': a.feasible ? '' : '5 4'}, node);
+    wrap(nice(a.id), 18).forEach((line, i) => { const t = el('text', {x: 8, y: 17 + i * 15, 'font-size': 12.5, 'font-weight': on ? 700 : 500}, node); t.textContent = line; });
+    const sub = el('text', {x: 8, y: NODE_H - 7, 'font-size': 11.5}, node);
+    sub.textContent = a.feasible ? Math.round(a.duration_days) + ' d · day ' + day(a.start_day) + '–' + day(a.finish_day) : 'blocked';
+    if (a.spof_resources.length) {
+      const badge = el('g', {transform: `translate(${NODE_W - 40},${NODE_H + 3})`}, node);
+      el('rect', {width: 40, height: 15, rx: 3, fill: '#fffef9', stroke: '#ae421f', 'stroke-width': 1.5}, badge);
+      const bt = el('text', {x: 20, y: 11, 'font-size': 10, 'font-weight': 700, 'text-anchor': 'middle'}, badge); bt.textContent = 'SPOF';
+    }
+    const title = el('title', {}, node); title.textContent = tipText(a, on).join('\n');
+    node.addEventListener('mousemove', (e) => showTip(tipText(a, on), e.clientX, e.clientY));
+    node.addEventListener('mouseleave', hideTip);
+    node.addEventListener('focus', () => { const r = node.getBoundingClientRect(); showTip(tipText(a, on), r.left, r.bottom); });
+    node.addEventListener('blur', hideTip);
+  }
+  const rows = $('graph-rows'); rows.replaceChildren();
+  for (const a of g.activities) { const tr = document.createElement('tr'); cell(tr, nice(a.id)); cell(tr, a.depends_on.map(nice).join(', ') || '-');
+    cell(tr, a.feasible ? String(Math.round(a.duration_days * 10) / 10) : 'blocked'); cell(tr, a.feasible ? day(a.start_day) + ' to ' + day(a.finish_day) : a.blocked_by.join('; '));
+    cell(tr, crit.has(a.id) ? 'yes' : ''); cell(tr, a.spof_resources.map(nice).join(', ')); rows.appendChild(tr); }
+}
 async function show(seed) {
   current = seed;
   const s = await getJSON('/api/scenario/' + seed);
@@ -101,6 +174,7 @@ async function show(seed) {
   $('pending').textContent = s.decision_queue.filter(q => q.state === 'PROPOSED').length;
   $('blocking').textContent = 'Blocking at the horizon: ' + (Object.entries(s.blockers).map(([k, v]) => k + ' (' + v + ' runs)').join(', ') || 'nothing');
   renderQueue(s.decision_queue);
+  await drawGraph(seed);
   const ev = await getJSON('/api/evidence');
   const et = $('evidence'); et.replaceChildren();
   for (const [k, v] of [['Rows', ev.rows], ['Chain intact', ev.chain_intact ? 'yes' : 'NO'], ['Readiness metric (verified actions)', ev.readiness_metric + ' (simulated rows never count)'],

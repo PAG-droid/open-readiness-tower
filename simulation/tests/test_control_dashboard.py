@@ -148,3 +148,24 @@ def test_every_agent_group_has_its_own_approver():
         dedicated = [u.id for u in book.users if f"approver:{group}" in u.roles]
         assert dedicated, group
     assert not any(u.may_decide("cmc_quality") for u in book.users if u.id in ("synthetic_observer", "synthetic_auditor"))
+
+
+def test_graph_view_marks_the_critical_chain_and_single_points_of_failure(base):
+    status, g = request(f"{base}/api/graph/7")
+    assert status == 200 and g["provenance"] == "simulated" and len(g["activities"]) == 11
+    by_id = {a["id"]: a for a in g["activities"]}
+    assert g["critical_chain"][0] == "seq_available" and g["critical_chain"][-1] == "gmp_lot_released"
+    assert by_id["seq_available"]["layer"] == 0
+    assert all(by_id[d]["layer"] < a["layer"] for a in g["activities"] for d in a["depends_on"])
+    assert "qc_assays" in g["spofs"] and by_id["analytical_release"]["spof_resources"] == ["qc_assays"]
+    assert g["milestones"]["days_to_first_gmp_lot"] == by_id["gmp_lot_released"]["finish_day"]
+    assert g["baseline_beyond_window"] is False
+    assert request(f"{base}/api/graph/99")[0] == 404
+
+
+def test_graph_view_says_when_the_baseline_is_already_late():
+    board = dashboard.Dashboard(seeds=(23,), replicates=2)
+    g = board.graph(23)
+    assert g["baseline_beyond_window"] is True and g["spofs"] == []
+    assert g["milestones"]["days_to_first_gmp_lot"] > 100
+    assert g["state"]["multipliers"]  # the scenario's material shocks are applied

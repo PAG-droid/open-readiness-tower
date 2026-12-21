@@ -54,6 +54,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError  # noqa: E402
 
 from open_readiness_fsm.engine import ActionStateMachine  # noqa: E402
 from open_readiness_schemas.models import ActionRecord, ActionState  # noqa: E402
+from services.constraint_solver.critical_path import DEFAULT_WINDOW_DAYS, ResourceState, solve, spof_sweep  # noqa: E402
 from services.evidence_record.ledger import EvidenceLedger  # noqa: E402
 from simulation.agents.groups import run_all  # noqa: E402
 from simulation.mcp_server.server import SimulationSession, build_server  # noqa: E402
@@ -154,6 +155,59 @@ class Dashboard:
                                        required_role=f"approver:{q['group']}") for q in data["decision_queue"]]
         return data
 
+    def graph(self, seed: int) -> dict:
+        """The reference activity graph solved under this scenario's public state, with a layered layout."""
+        if seed not in self.sessions:
+            raise DecisionError(404, f"unknown scenario seed {seed}")
+        session = self.sessions[seed]
+        scenario, graph = session.scenario, session.graph
+        gone = {w.node for w in scenario.network_state.offline_schedule if w.from_day == 0 and w.to_day is None}
+        platform = scenario.platform.forced_platform or "MRNA"
+        usable = sum(1 for n in session.nodes if platform in n.capacity.platforms_installed
+                     and n.capacity.drug_substance_capacity_per_run is not None and n.id not in gone)
+        resources = graph.resources()
+        slots = sorted(r for r in resources if r.startswith("mrna_site"))
+        multipliers = {r: shock.lead_time_multiplier for shock in scenario.material_shocks for r in resources
+                       if r.startswith(shock.material)}
+        state = ResourceState(unavailable=slots[usable:], multipliers=multipliers)
+        result = solve(graph, state)
+        milestone = "days_to_first_gmp_lot"
+        offset = scenario.pathogen.sequence_available_day
+        # The graph starts when the sequence arrives; judge the window on the declaration clock.
+        spofs = sorted({x.resource for x in spof_sweep(graph, state, milestone=milestone,
+                                                       window_days=DEFAULT_WINDOW_DAYS - offset)})
+        depth: Dict[str, int] = {}
+        by_id = graph.by_id()
+        for aid in graph.topological_order():
+            depth[aid] = 1 + max((depth[d] for d in by_id[aid].depends_on), default=-1)
+        activities = []
+        for aid in graph.topological_order():
+            act, res = by_id[aid], result.activities[aid]
+            needs = sorted({r for req in act.requires for r in req.any_of})
+            activities.append({
+                "id": aid, "layer": depth[aid], "depends_on": sorted(set(act.depends_on)), "resources": needs,
+                "feasible": res.feasible, "blocked_by": res.blocked_by,
+                "duration_days": res.effective_duration_days,
+                "start_day": None if res.start_day is None else res.start_day + offset,
+                "finish_day": None if res.finish_day is None else res.finish_day + offset,
+                "spof_resources": [r for r in needs if r in spofs],
+            })
+        lot = result.milestones[milestone]
+        return {
+            "provenance": "simulated", "scenario_id": scenario.scenario_id, "graph_id": graph.graph_id,
+            "note": "Reference activity graph with expected durations, solved under the scenario's public state "
+                    "(usable sites, sites offline for the whole response, material shocks). Day 0 is the declaration; "
+                    "the sequence arrives on day %d." % offset,
+            "state": {"usable_sites": usable, "unavailable": state.unavailable, "multipliers": multipliers},
+            "activities": activities,
+            "critical_chain": list(lot.critical_chain) if lot.feasible else [],
+            "milestones": {k: (None if not v.feasible else round(v.days + offset, 1)) for k, v in result.milestones.items()},
+            "milestone_activities": dict(graph.milestones),
+            "spofs": spofs,
+            "baseline_beyond_window": (not lot.feasible) or lot.days + offset > DEFAULT_WINDOW_DAYS,
+            "window_days": DEFAULT_WINDOW_DAYS,
+        }
+
     def users(self) -> list:
         return [u.model_dump() for u in self.roles.users]
 
@@ -247,6 +301,9 @@ def make_handler(board: Dashboard, port: int):
                     return self._json(200, board.scenario(int(match.group(1))))
                 if self.path == "/api/evidence":
                     return self._json(200, board.evidence())
+                match = re.fullmatch(r"/api/graph/(\d{1,6})", self.path)
+                if match:
+                    return self._json(200, board.graph(int(match.group(1))))
                 if self.path == "/api/users":
                     return self._json(200, board.users())
                 if self.path == "/api/evidence/rows":
