@@ -5,6 +5,8 @@ from open_readiness_schemas.timestamps import as_utc, naive_utc_now
 
 
 Clock = Callable[[], datetime]
+VerificationGuard = Callable[[ActionRecord, str], None]
+TransitionHook = Callable[[ActionRecord, Dict[str, str]], None]
 
 
 class InvalidStateTransitionError(Exception):
@@ -26,15 +28,28 @@ class ActionStateMachine:
         ActionState.VERIFIED: [],  # Terminal state
     }
 
-    def __init__(self, record: ActionRecord, clock: Optional[Clock] = None):
+    def __init__(
+        self,
+        record: ActionRecord,
+        clock: Optional[Clock] = None,
+        verification_guard: Optional[VerificationGuard] = None,
+        on_transition: Optional[TransitionHook] = None,
+    ):
         """``clock`` supplies transition timestamps; a simulation passes its own.
 
         Omitted, the wall clock is used. Timestamps within one machine may not go
         backwards; naive values are compared as UTC.
+
+        ``verification_guard(record, evidence_hash)`` runs before a transition to
+        VERIFIED and may raise to refuse it; a refused transition has no side
+        effects. ``on_transition(record, audit_entry)`` runs after each accepted
+        transition, e.g. to append it to the evidence record.
         """
         self.record = record
         self.audit_log: List[Dict[str, str]] = []
         self._clock: Clock = clock or naive_utc_now
+        self._guard = verification_guard
+        self._on_transition = on_transition
         self._last_transition_at: Optional[datetime] = None
 
     @property
@@ -67,6 +82,9 @@ class ActionStateMachine:
                 f"transition at {self._last_transition_at.isoformat()}."
             )
 
+        if new_state == ActionState.VERIFIED and self._guard is not None:
+            self._guard(self.record, evidence_hash)
+
         if new_state == ActionState.VERIFIED:
             self.record.evidence_hashes.append(evidence_hash)
 
@@ -75,13 +93,16 @@ class ActionStateMachine:
         self.record.updated_at = now
         self._last_transition_at = now
 
-        self.audit_log.append({
+        entry = {
             "timestamp": self.record.updated_at.isoformat(),
             "from_state": previous_state.value,
             "to_state": new_state.value,
             "actor": actor_id,
             "reason": reason,
             "evidence_hash": evidence_hash or ""
-        })
+        }
+        self.audit_log.append(entry)
+        if self._on_transition is not None:
+            self._on_transition(self.record, dict(entry))
 
         return self.record

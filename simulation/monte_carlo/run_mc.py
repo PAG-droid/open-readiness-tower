@@ -47,6 +47,7 @@ import math
 from pathlib import Path
 import sys
 import time
+import uuid
 from typing import Dict, List, Literal, Optional, Sequence, Tuple
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -70,6 +71,7 @@ from services.constraint_solver.critical_path import (  # noqa: E402
     solve,
     spof_sweep,
 )
+from services.evidence_record.ledger import EvidenceLedger  # noqa: E402
 from simulation.monte_carlo import metrics  # noqa: E402
 from simulation.register.check import (  # noqa: E402
     Register,
@@ -273,9 +275,8 @@ def replicate_weights(rows: Sequence[dict], strata: Dict[str, dict]) -> List[flo
     return [strata[r["stratum"]]["probability"] / counts[r["stratum"]] for r in rows]
 
 
-def summarise_arm(rows: Sequence[dict], weights: Sequence[float], ctx: dict) -> dict:
-    horizon, window = ctx["twin"].until_day, ctx["window_days"]
-    milestones = sorted(ctx["graph"].milestones)
+def summarise_arm(rows: Sequence[dict], weights: Sequence[float], horizon: int, window: int,
+                  milestones: Sequence[str]) -> dict:
     out = {m: metrics.duration_summary([r["milestones"][m] for r in rows], weights, horizon, window) for m in milestones}
     out["doses_by_day_100"] = metrics.not_modelled(
         "Lot size, yield and fill-finish throughput are not modelled yet; no dose count is reported.")
@@ -311,12 +312,15 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
                    observe_planner: bool = False, axes: Optional[ScenarioAxes] = None,
                    twin: Optional[TwinConfig] = None, att: Optional[AttestationConfig] = None,
                    archetypes: Optional[Dict[str, PartnerArchetype]] = None, graph: Optional[ActivityGraph] = None,
-                   register: Optional[Register] = None, check_register: bool = True) -> Tuple[dict, dict]:
+                   register: Optional[Register] = None, check_register: bool = True,
+                   ledger: Optional[EvidenceLedger] = None, run_id: Optional[str] = None) -> Tuple[dict, dict]:
     """Return ``(report, timing)``. ``report`` is deterministic in its inputs.
 
     Unless ``check_register`` is false (sensitivity variants only), every
     parameter the run uses must be in the simulation register with an unchanged
-    value; otherwise ``RegisterError`` names the parameters.
+    value; otherwise ``RegisterError`` names the parameters. With ``ledger``, the
+    run and every replicate are appended to the evidence record as
+    ``simulated`` rows, enough to rebuild the report with ``replay_report``.
     """
     if not arms:
         raise ValueError("at least one arm is required")
@@ -389,51 +393,20 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
             converged = False
         previous = current
 
-    replicates_run = len(next(iter(rows.values())))
-    arm_reports = []
-    for arm in arms:
-        w = replicate_weights(rows[arm.name], strata)
-        arm_reports.append({
-            "name": arm.name, "note": arm.note, "label": metrics.LABEL,
-            "tranches": [dict(sorted(t.items())) for t in arm.tranches],
-            "node_count": sum(sum(t.values()) for t in arm.tranches),
-            "spof_degradations": dict(sorted(arm.spof_degradations.items())),
-            "metrics": {k: dict(v, confidence=confidence) for k, v in summarise_arm(rows[arm.name], w, ctx).items()},
-            "replicates": [dict(r, weight=metrics.rnd(wi, 8)) for r, wi in zip(rows[arm.name], w)],
-        })
-    comparisons = []
-    base_arm = arms[0]
-    for arm in arms[1:]:
-        w = replicate_weights(rows[base_arm.name], strata)
-        comparisons.append({
-            "base": base_arm.name, "other": arm.name, "label": metrics.LABEL,
-            "common_random_numbers": True, "confidence": confidence,
-            "milestones": {m: metrics.paired_difference([r["milestones"][m] for r in rows[base_arm.name]],
-                                                        [r["milestones"][m] for r in rows[arm.name]], w)
-                           for m in sorted(ctx["graph"].milestones)},
-        })
-    report = {
-        "label": metrics.LABEL,
-        "provenance": "simulated",
-        "rests_on_synthetic_nodes": True,
-        "notice": "Synthetic, illustrative and uncalibrated. Not a forecast, not real capacity, authorizes nothing.",
-        "register": register_info,
-        "confidence": confidence,
-        "config": {
-            "base_seed": base_seed, "sampling": sampling, "replicates_requested": n, "replicates_max": max_n,
-            "replicates_run": replicates_run, "batch_size": batch, "tolerance_days": tolerance_days,
-            "early_stop": early_stop, "converged": converged, "primary_milestone": primary,
-            "observe_planner": observe_planner, "window_days": ctx["window_days"],
-            "axes_sha256": axes_digest(axes), "graph_id": ctx["graph"].graph_id,
-            "twin": json.loads(twin.model_dump_json()),
-        },
-        "convergence_trace": trace,
-        "strata": [dict(s, probability=metrics.rnd(s["probability"], 6),
-                        replicates=sum(1 for r in rows[arms[0].name] if r["stratum"] == s["key"]))
-                   for s in strata_list],
-        "arms": arm_reports,
-        "comparisons": comparisons,
+    raw = {
+        "base_seed": base_seed, "sampling": sampling, "n": n, "max_n": max_n, "batch": batch,
+        "tolerance_days": tolerance_days, "early_stop": early_stop, "converged": converged, "primary": primary,
+        "observe_planner": observe_planner, "window_days": ctx["window_days"], "axes_sha256": axes_digest(axes),
+        "graph_id": graph.graph_id, "milestones": sorted(graph.milestones), "twin": json.loads(twin.model_dump_json()),
+        "register": register_info, "confidence": confidence, "trace": trace, "strata": strata_list,
+        "arms": [{"name": a.name, "note": a.note, "tranches": [dict(sorted(t.items())) for t in a.tranches],
+                  "node_count": sum(sum(t.values()) for t in a.tranches),
+                  "spof_degradations": dict(sorted(a.spof_degradations.items()))} for a in arms],
+        "rows": rows,
     }
+    report = assemble_report(raw)
+    if ledger is not None:
+        write_run(ledger, raw, report, run_id or uuid.uuid4().hex)
     timing = {
         "label": metrics.LABEL,
         "note": "Wall-clock seconds per replicate (network model, critical path and SPOF sweep). Machine-dependent; kept out of report.json so the report stays reproducible.",
@@ -444,6 +417,97 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
                         "per_replicate_seconds": [round(x, 6) for x in s]} for name, s in seconds.items()},
     }
     return report, timing
+
+
+def assemble_report(raw: dict) -> dict:
+    """Build the report from the raw run record alone (used by both the run and its replay)."""
+    strata = {st["key"]: st for st in raw["strata"]}
+    rows = raw["rows"]
+    horizon, window, milestones = raw["twin"]["until_day"], raw["window_days"], raw["milestones"]
+    confidence = raw["confidence"]
+    first = raw["arms"][0]["name"]
+    arm_reports = []
+    for arm in raw["arms"]:
+        w = replicate_weights(rows[arm["name"]], strata)
+        arm_reports.append(dict(
+            arm, label=metrics.LABEL,
+            metrics={k: dict(v, confidence=confidence)
+                     for k, v in summarise_arm(rows[arm["name"]], w, horizon, window, milestones).items()},
+            replicates=[dict(r, weight=metrics.rnd(wi, 8)) for r, wi in zip(rows[arm["name"]], w)],
+        ))
+    comparisons = []
+    for arm in raw["arms"][1:]:
+        w = replicate_weights(rows[first], strata)
+        comparisons.append({
+            "base": first, "other": arm["name"], "label": metrics.LABEL,
+            "common_random_numbers": True, "confidence": confidence,
+            "milestones": {m: metrics.paired_difference([r["milestones"][m] for r in rows[first]],
+                                                        [r["milestones"][m] for r in rows[arm["name"]]], w)
+                           for m in milestones},
+        })
+    return {
+        "label": metrics.LABEL,
+        "provenance": "simulated",
+        "rests_on_synthetic_nodes": True,
+        "notice": "Synthetic, illustrative and uncalibrated. Not a forecast, not real capacity, authorizes nothing.",
+        "register": raw["register"],
+        "confidence": confidence,
+        "config": {
+            "base_seed": raw["base_seed"], "sampling": raw["sampling"], "replicates_requested": raw["n"],
+            "replicates_max": raw["max_n"], "replicates_run": len(rows[first]), "batch_size": raw["batch"],
+            "tolerance_days": raw["tolerance_days"], "early_stop": raw["early_stop"], "converged": raw["converged"],
+            "primary_milestone": raw["primary"], "observe_planner": raw["observe_planner"], "window_days": window,
+            "axes_sha256": raw["axes_sha256"], "graph_id": raw["graph_id"], "twin": raw["twin"],
+        },
+        "convergence_trace": raw["trace"],
+        "strata": [dict(st, probability=metrics.rnd(st["probability"], 6),
+                        replicates=sum(1 for r in rows[first] if r["stratum"] == st["key"]))
+                   for st in raw["strata"]],
+        "arms": arm_reports,
+        "comparisons": comparisons,
+    }
+
+
+# -- evidence record ---------------------------------------------------------------
+def write_run(ledger: EvidenceLedger, raw: dict, report: dict, run_id: str) -> str:
+    """Append the run and its replicates as simulated rows, atomically."""
+    header = {k: v for k, v in raw.items() if k != "rows"}
+    header["run_id"] = run_id
+    header["report_sha256"] = report_sha256(report)
+    header["replicate_counts"] = {name: len(r) for name, r in raw["rows"].items()}
+    with ledger.transaction():
+        ledger.append("run", "simulated", header, scenario_id=f"battery:{run_id}", subject=run_id, record_id=run_id)
+        for arm in raw["arms"]:
+            for index, row in enumerate(raw["rows"][arm["name"]]):
+                ledger.append("replicate", "simulated",
+                              {"run_id": run_id, "arm": arm["name"], "index": index, "row": row},
+                              scenario_id=row["scenario_id"], subject=run_id)
+    return run_id
+
+
+def replay_report(ledger: EvidenceLedger, run_id: str) -> dict:
+    """Rebuild a run's report from the evidence record alone; raises if it does not match the recorded hash."""
+    runs = ledger.rows("run", record_id=run_id)
+    if not runs:
+        raise ValueError(f"no run {run_id!r} in the evidence record")
+    header = dict(runs[0].body)
+    expected, counts = header.pop("report_sha256"), header.pop("replicate_counts")
+    header.pop("run_id")
+    collected: Dict[str, List[Tuple[int, dict]]] = {arm["name"]: [] for arm in header["arms"]}
+    for rec in ledger.rows("replicate", subject=run_id):
+        if rec.provenance != "simulated":
+            raise ValueError(f"replicate row {rec.seq} is not simulated")
+        collected[rec.body["arm"]].append((rec.body["index"], rec.body["row"]))
+    rows: Dict[str, List[dict]] = {}
+    for name, items in collected.items():
+        ordered = sorted(items, key=lambda x: x[0])
+        if [i for i, _ in ordered] != list(range(counts[name])):
+            raise ValueError(f"replicates missing for arm {name!r}")
+        rows[name] = [r for _, r in ordered]
+    report = assemble_report(dict(header, rows=rows))
+    if report_sha256(report) != expected:
+        raise ValueError("replayed report does not match the recorded report hash")
+    return report
 
 
 def report_bytes(report: dict) -> bytes:
@@ -524,15 +588,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--observe-planner", action="store_true", help="also run the weekly planner observations (slow; T6)")
     parser.add_argument("--register", type=Path, help="simulation register (default simulation/register/register.json)")
     parser.add_argument("--out", type=Path, default=ROOT / "artifacts/monte-carlo")
+    parser.add_argument("--ledger", type=Path, help="append the run to this evidence record (SQLite)")
     args = parser.parse_args(argv)
+    run_id = uuid.uuid4().hex
+    ledger = None
     try:
         arms = [load_arm(p) for p in args.arm]
+        register = load_register(args.register) if args.register else None
+        if args.ledger:
+            args.ledger.parent.mkdir(parents=True, exist_ok=True)
+            ledger = EvidenceLedger(args.ledger)
         report, timing = run_experiment(arms, args.base_seed, args.n, sampling=args.sampling, batch=args.batch,
                                         tolerance_days=args.tolerance_days, early_stop=not args.no_early_stop,
-                                        observe_planner=args.observe_planner,
-                                        register=load_register(args.register) if args.register else None)
+                                        observe_planner=args.observe_planner, register=register,
+                                        ledger=ledger, run_id=run_id)
     except ValueError as exc:
         parser.error(str(exc))
+    finally:
+        if ledger is not None:
+            ledger.close()
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "report.json").write_bytes(report_bytes(report))
     (args.out / "timing.json").write_text(json.dumps(timing, indent=2) + "\n", encoding="utf-8")
@@ -549,6 +623,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         d = comp["milestones"][cfg["primary_milestone"]]
         print(f"  {comp['other']} - {comp['base']}: mean {d['mean_difference_days']} d over paired replicates")
     print(f"  wrote {args.out}")
+    if args.ledger:
+        print(f"  appended run {run_id} to the evidence record {args.ledger} (provenance: simulated)")
     print("Illustrative only: not a forecast, not real capacity, no authorization.")
     return 0
 

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add an append-only, hash-chained evidence record with provenance, a live
+  readiness metric that excludes and rejects non-operational rows, and a
+  verification guard and transition hook on the action state machine. The
+  Monte-Carlo runner can append runs to the record, and a replay rebuilds the
+  identical report from it.
 - Add a simulation register with value hashes and calibration status; the
   Monte-Carlo runner refuses unregistered, changed or pinned parameters and
   flags every metric's confidence. Add one-at-a-time sensitivity (tornado) with
