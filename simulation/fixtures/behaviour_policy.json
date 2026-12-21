@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "synthetic_only": true,
+  "assumptions_note": "Illustrative thresholds for the rule-based sharing-ladder policy and the host's default negotiation envelope. Openness is the mean of a synthetic partner's sampled willingness to federate and trust in host. None of these values is measured from a real partner or a real negotiation.",
+  "thresholds": {
+    "climb_openness": {"eager": 0.35, "pragmatic": 0.45, "cautious": 0.5, "reluctant": 0.6},
+    "share_openness": {"eager": 0.2, "pragmatic": 0.3, "cautious": 0.35, "reluctant": 0.45},
+    "federation_terms_bonus": 0.1,
+    "unfunded_cost_penalty": {"low": 0.0, "medium": 0.1, "high": 0.25},
+    "degraded_penalty": 0.15
+  },
+  "default_envelope": {
+    "max_rounds": 3,
+    "concessions": ["concrete_return", "running_cost_funding", "federation_terms"],
+    "opening": ["concrete_return"],
+    "days_per_round": 7,
+    "request": "attested_status",
+    "requires_bilateral_ip": false
+  },
+  "agreement_window_days": 14
+}

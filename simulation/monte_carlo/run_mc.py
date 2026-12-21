@@ -30,11 +30,18 @@ Design choices:
   offline for the whole horizon as unavailable. Outages that end are captured
   by the network model's milestone days, not by the static path.
 
-Doses-by-day-100 and the reachable-capacity fraction are reported as
-``not_modelled``, never as zero. ``report.json`` is a pure function of the
-inputs (same seed, same bytes); wall-clock per replicate goes to
-``timing.json`` (decision T6). Everything is synthetic, illustrative and
-simulated. It is not a forecast and authorizes nothing.
+- Reachable capacity. Each replicate negotiates, with the rule-based
+  sharing-ladder policy and the arm's envelope (default from
+  ``simulation/fixtures/behaviour_policy.json``), with every node that has
+  drug-substance capacity; a node offline on Day 0 or with degraded
+  connectivity negotiates under disruption. The fraction counts only
+  agreements reached within the agreement window. The outcome does not yet
+  restrict which sites the network model may use.
+
+Doses-by-day-100 is reported as ``not_modelled``, never as zero.
+``report.json`` is a pure function of the inputs (same seed, same bytes);
+wall-clock per replicate goes to ``timing.json`` (decision T6). Everything is
+synthetic, illustrative and simulated. It is not a forecast and authorizes nothing.
 """
 
 from __future__ import annotations
@@ -72,6 +79,13 @@ from services.constraint_solver.critical_path import (  # noqa: E402
     spof_sweep,
 )
 from services.evidence_record.ledger import EvidenceLedger  # noqa: E402
+from simulation.behaviour.negotiation import (  # noqa: E402
+    BehaviourConfig,
+    NegotiationEnvelope,
+    load_behaviour_config,
+    reachable_capacity,
+    rule_policy,
+)
 from simulation.monte_carlo import metrics  # noqa: E402
 from simulation.register.check import (  # noqa: E402
     Register,
@@ -111,6 +125,7 @@ class ArmConfig(BaseModel):
     regions: int = Field(default=3, ge=1, le=26)
     tranches: List[Dict[ArchetypeName, int]] = Field(min_length=1)
     spof_degradations: Dict[str, float] = Field(default_factory=dict)
+    envelope: Optional[NegotiationEnvelope] = None  # None: the behaviour fixture's default envelope
 
 
 def load_arm(path: Path) -> ArmConfig:
@@ -240,6 +255,10 @@ def run_replicate(arm: ArmConfig, replicate: int, ctx: dict, stratum: Optional[d
     graph_r, state, slots = static_view(scenario, nodes, draws, ctx["graph"], ctx["twin"], RandomStreams(base_seed, replicate))
     path = solve(graph_r, state)
     spofs = spof_sweep(graph_r, state, window_days=ctx["window_days"], degradations=arm.spof_degradations or None)
+    behaviour: BehaviourConfig = ctx["behaviour"]
+    disrupted = set(scenario.network_state.offline_nodes) | set(scenario.network_state.degraded_connectivity)
+    negotiation = reachable_capacity(nodes, draws, disrupted, arm.envelope or behaviour.default_envelope,
+                                     rule_policy(behaviour), behaviour.agreement_window_days)
     elapsed = time.perf_counter() - started
     milestones = sorted(ctx["graph"].milestones)
     spof_by = {m: sorted({s.resource for s in spofs if s.milestone == m}) for m in milestones}
@@ -261,6 +280,7 @@ def run_replicate(arm: ArmConfig, replicate: int, ctx: dict, stratum: Optional[d
         "spof": spof_by,
         "baseline_not_attributable": [m for m in milestones if not path.milestones[m].feasible
                                       or path.milestones[m].days > ctx["window_days"]],
+        "negotiation": negotiation,
     }
     return row, elapsed
 
@@ -302,8 +322,17 @@ def summarise_arm(rows: Sequence[dict], weights: Sequence[float], horizon: int, 
                                            / math.fsum(weights), 4),
         "count": metrics.count_summary([r["gap_incidents"] for r in rows], weights),
     }
-    out["reachable_capacity_fraction"] = metrics.not_modelled(
-        "Negotiation outcomes arrive with the behaviour policy (build increment 10); no fraction is reported.")
+    negotiation = [r["negotiation"] for r in rows]
+    out["reachable_capacity_fraction"] = dict(
+        metrics.fraction_summary([n["reachable_capacity_fraction"] for n in negotiation], weights),
+        definition=("per replicate, illustrative drug-substance capacity of nodes that joined (rule-based "
+                    "sharing-ladder policy, harness-validated) within the agreement window, over the capacity of "
+                    "all nodes with drug-substance capacity; does not yet restrict the sites the network model uses"),
+        nodes_joined=metrics.count_summary([n["nodes_joined_in_window"] for n in negotiation], weights),
+        validator_overrides=dict(metrics.count_summary([n["validator_overrides"] for n in negotiation], weights),
+                                 total=sum(n["validator_overrides"] for n in negotiation)),
+        conditions_unmet_frequency=metrics.frequency([n["conditions_unmet"] for n in negotiation], weights),
+    )
     return out
 
 
@@ -313,7 +342,8 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
                    twin: Optional[TwinConfig] = None, att: Optional[AttestationConfig] = None,
                    archetypes: Optional[Dict[str, PartnerArchetype]] = None, graph: Optional[ActivityGraph] = None,
                    register: Optional[Register] = None, check_register: bool = True,
-                   ledger: Optional[EvidenceLedger] = None, run_id: Optional[str] = None) -> Tuple[dict, dict]:
+                   ledger: Optional[EvidenceLedger] = None, run_id: Optional[str] = None,
+                   behaviour: Optional[BehaviourConfig] = None) -> Tuple[dict, dict]:
     """Return ``(report, timing)``. ``report`` is deterministic in its inputs.
 
     Unless ``check_register`` is false (sensitivity variants only), every
@@ -333,11 +363,12 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
     att = att or load_config()
     graph = graph or load_graph(twin.graph)
     library = archetypes or load_archetypes()
+    behaviour = behaviour or load_behaviour_config()
     used_archetypes = sorted({name for arm in arms for t in arm.tranches for name, c in t.items() if c > 0})
     missing = [a for a in used_archetypes if a not in library]
     if missing:
         raise ValueError(f"unknown archetypes: {missing}")
-    params = collect_parameters(axes, {a: library[a] for a in used_archetypes}, graph, twin, att)
+    params = collect_parameters(axes, {a: library[a] for a in used_archetypes}, graph, twin, att, behaviour)
     if check_register:
         register = register or load_register()
         require_registered(register, params)
@@ -355,7 +386,7 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
     ctx = {
         "base_seed": base_seed, "axes": axes, "twin": twin, "att": att,
         "graph": graph, "archetypes": library, "observe_planner": observe_planner,
-        "window_days": DEFAULT_WINDOW_DAYS,
+        "window_days": DEFAULT_WINDOW_DAYS, "behaviour": behaviour,
     }
     strata_list = build_strata(axes) if sampling == "stratified" else []
     strata = {s["key"]: s for s in strata_list}
@@ -398,10 +429,12 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
         "tolerance_days": tolerance_days, "early_stop": early_stop, "converged": converged, "primary": primary,
         "observe_planner": observe_planner, "window_days": ctx["window_days"], "axes_sha256": axes_digest(axes),
         "graph_id": graph.graph_id, "milestones": sorted(graph.milestones), "twin": json.loads(twin.model_dump_json()),
+        "behaviour": json.loads(behaviour.model_dump_json()),
         "register": register_info, "confidence": confidence, "trace": trace, "strata": strata_list,
         "arms": [{"name": a.name, "note": a.note, "tranches": [dict(sorted(t.items())) for t in a.tranches],
                   "node_count": sum(sum(t.values()) for t in a.tranches),
-                  "spof_degradations": dict(sorted(a.spof_degradations.items()))} for a in arms],
+                  "spof_degradations": dict(sorted(a.spof_degradations.items())),
+                  "envelope": json.loads((a.envelope or behaviour.default_envelope).model_dump_json())} for a in arms],
         "rows": rows,
     }
     report = assemble_report(raw)
@@ -458,6 +491,7 @@ def assemble_report(raw: dict) -> dict:
             "tolerance_days": raw["tolerance_days"], "early_stop": raw["early_stop"], "converged": raw["converged"],
             "primary_milestone": raw["primary"], "observe_planner": raw["observe_planner"], "window_days": window,
             "axes_sha256": raw["axes_sha256"], "graph_id": raw["graph_id"], "twin": raw["twin"],
+            "behaviour": raw["behaviour"],
         },
         "convergence_trace": raw["trace"],
         "strata": [dict(st, probability=metrics.rnd(st["probability"], 6),
@@ -563,7 +597,8 @@ def render_html(report: dict) -> str:
             ["Max blockers", m["blocking_count"]["max"]],
             ["Share with a true/attested gap incident", m["true_attested_gap_incidents"]["share_with_incident"]],
             ["Doses by day 100", m["doses_by_day_100"]["status"]],
-            ["Reachable-capacity fraction", m["reachable_capacity_fraction"]["status"]],
+            ["Mean reachable-capacity fraction (within the agreement window)", m["reachable_capacity_fraction"]["mean"]],
+            ["Validator overrides (total)", m["reachable_capacity_fraction"]["validator_overrides"]["total"]],
         ]))
     for comp in report["comparisons"]:
         rows = [[name, d["mean_difference_days"], d["std_error_days"], d["replicates_differing"],

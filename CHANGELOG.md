@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add a rule-based sharing-ladder behaviour policy, a harness validator that
+  enforces the must-honour rules outside any policy and logs every override,
+  and a host-partner negotiation loop within a mandated envelope. The
+  Monte-Carlo runner now reports the reachable-capacity fraction instead of
+  `not_modelled`; arms may set their own envelope.
 - Fix: the network model now waits for the scenario's sequence-available day.
   Root activities named in the new twin-config field
   `sequence_gated_activities` (`seq_available` in the reference graphs) are

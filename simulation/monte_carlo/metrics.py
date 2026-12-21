@@ -120,6 +120,30 @@ def paired_difference(base: Sequence[Optional[float]], other: Sequence[Optional[
     return out
 
 
+def fraction_summary(values: Sequence[Optional[float]], weights: Sequence[float], bins: int = 10) -> dict:
+    """Weighted mean, quantiles and histogram of a per-replicate fraction in [0, 1].
+
+    ``None`` (the fraction is undefined in that replicate) is left out and counted.
+    """
+    pairs = [(float(v), w) for v, w in zip(values, weights) if v is not None]
+    out: dict = {"label": LABEL, "replicates": len(values),
+                 "replicates_undefined": sum(1 for v in values if v is None)}
+    if not pairs:
+        out.update({"mean": None, "p10": None, "p50": None, "p90": None, "histogram": None})
+        return out
+    total = math.fsum(w for _, w in pairs)
+    out["mean"] = rnd(math.fsum(v * w for v, w in pairs) / total, 4)
+    for name, q in QUANTILES:
+        out[name] = rnd(weighted_quantile(pairs, q), 4)
+    shares: Dict[str, float] = {}
+    for i in range(bins):
+        low, high = i / bins, (i + 1) / bins
+        share = math.fsum(w for v, w in pairs if low <= v < high or (i == bins - 1 and v == 1.0))
+        shares[f"{low:.1f}-{high:.1f}"] = rnd(share / total, 4)
+    out["histogram"] = {"bin_width": 1 / bins, "weighted_share": shares}
+    return out
+
+
 def not_modelled(reason: str) -> dict:
     return {"label": LABEL, "status": "not_modelled", "reason": reason}
 
@@ -144,6 +168,7 @@ __all__ = [
     "LABEL",
     "count_summary",
     "duration_summary",
+    "fraction_summary",
     "frequency",
     "not_modelled",
     "paired_difference",
