@@ -81,7 +81,9 @@ partner behaviour, a scripted mock Day-0 exercise with rubric scoring and an
 after-action review, and nine deterministic agent groups that read and propose
 through a simulation-mode MCP server. A standalone ["how many days?" page](docs/query.html)
 answers, per synthetic scenario, how many days to a first GMP lot, from which
-sites and what is blocking, with the agents' proposals as a decision queue. Every output is synthetic, uncalibrated and labelled
+sites and what is blocking, with the agents' proposals as a decision queue. A
+local [control dashboard](docs/dashboard.md) lets a person approve or decline those
+proposals as recorded, simulated exercise decisions. Every output is synthetic, uncalibrated and labelled
 simulated; none is a forecast or real capacity. See
 [architecture and implementation status](docs/architecture.md).
 
@@ -94,7 +96,7 @@ simulated; none is a forecast or real capacity. See
 
 - [ ] Implement Vault Connector edge adapters calculating and verifying SHA-256 evidence hashes.
 - [ ] Automated cryptographic decay engine (marking unconfirmed reservations as `EXPIRED`).
-- [ ] Web-based operational readiness dashboard (`apps/control-dashboard`) for human decision queues and supply chain graph visualization.
+- [ ] Web-based operational readiness dashboard (`apps/control-dashboard`) for human decision queues and supply chain graph visualization. (Partial: a local, synthetic exercise dashboard with a decision queue exists; accounts, roles and the graph view do not.)
 
 In Phase 3, "decay" means expiration of evidence validity or commitments, not
 expiration of a SHA-256 digest. Current evidence-expiry filtering does not

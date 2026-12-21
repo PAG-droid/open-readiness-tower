@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add a local control dashboard: the query answer plus a decision queue where a
+  person approves or declines agent proposals as simulated exercise decisions
+  on the evidence record; loopback-only with forgery-resistant writes; CI
+  exercises an approval in headless Chromium.
 - Add the "how many days?" query surface: a deterministic standalone page
   (`docs/query.html`) and terminal answer per synthetic scenario, with the
   agent groups' findings and a PROPOSED-only decision queue; CI checks the

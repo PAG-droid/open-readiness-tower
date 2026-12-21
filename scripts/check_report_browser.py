@@ -92,9 +92,44 @@ def main():
         query.set_viewport_size({"width": 390, "height": 844})
         assert query.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Query page overflows on mobile"
         query.screenshot(path=str(output / "query-mobile.png"), full_page=True)
+
+        # The local control dashboard: approve one proposal through the real server.
+        import re
+        server =subprocess.Popen([sys.executable, "-u", "apps/control-dashboard/server.py", "--port", "0", "--seeds", "7"],
+                                  cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        try:
+            url = None
+            for line in server.stdout:
+                found = re.search(r"http://127\.0\.0\.1:\d+/", line)
+                if found:
+                    url = found.group(0)
+                    break
+            assert url, "dashboard did not start"
+            board = browser.new_page(viewport={"width": 1440, "height": 1000})
+            board.on("pageerror", lambda error: errors.append(str(error)))
+            board.goto(url)
+            expect(board.locator("#queue tr").first).to_be_visible()
+            pending = int(board.locator("#pending").inner_text())
+            first = board.locator("#queue tr").first
+            first.locator("button.approve").click()
+            expect(board.locator("#status")).to_contain_text("Enter your name")
+            board.locator("#who").fill("ci.reviewer")
+            first.locator("input").fill("exercise check")
+            first.locator("button.approve").click()
+            expect(board.locator("#status")).to_contain_text("APPROVED")
+            expect(board.locator("#queue tr").first.locator(".state")).to_have_text("APPROVED")
+            expect(board.locator("#pending")).to_have_text(str(pending - 1))
+            expect(board.locator("#decisions")).to_contain_text("exercise:ci.reviewer")
+            board.screenshot(path=str(output / "dashboard-desktop.png"), full_page=True)
+            board.set_viewport_size({"width": 390, "height": 844})
+            assert board.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Dashboard overflows on mobile"
+            board.screenshot(path=str(output / "dashboard-mobile.png"), full_page=True)
+        finally:
+            server.terminate()
+            server.wait(timeout=10)
         assert not errors, errors
         browser.close()
-    print("PASS: six-case navigation, checkpoint results, unknown state, candidate selection, deep links, JSON download, mobile layout, keyboard activation, query page scenarios and decision queue, and no JavaScript errors")
+    print("PASS: six-case navigation, checkpoint results, unknown state, candidate selection, deep links, JSON download, mobile layout, keyboard activation, query page scenarios and decision queue, dashboard approval round trip, and no JavaScript errors")
 
 
 if __name__ == "__main__":
