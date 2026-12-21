@@ -26,10 +26,11 @@ th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 <header><div class="brand">OPENREADINESS · CONTROL DASHBOARD</div><div class="banner">SYNTHETIC EXERCISE / provenance: simulated</div></header>
 <main>
 <h1>How many days, and what will you decide?</h1>
-<p class="note">Agent groups propose; you decide at the commit gate. Your decisions are exercise decisions on simulated proposals: they are recorded in the evidence record as simulated rows, never move the readiness metric, and are not real authorizations.</p>
+<p class="note">Agent groups propose; you decide at the commit gate. Pick an exercise identity: its roles decide which proposals it may approve or decline (an agent group's lead decides that group's proposals; the exercise director decides any). This is authorization for an exercise, not authentication. Decisions are recorded in the evidence record as simulated rows, never move the readiness metric, and are not real authorizations.</p>
+<p id="roles-line" class="note"></p>
 <div class="controls">
   <label for="scenario">Scenario <select id="scenario"></select></label>
-  <label for="who">Your name (exercise) <input id="who" autocomplete="off" placeholder="e.g. jane.doe" maxlength="40"></label>
+  <label for="who">Acting as (exercise identity) <select id="who"></select></label>
 </div>
 <p id="scenario-label" class="note"></p>
 <div class="answer" aria-live="polite">
@@ -47,6 +48,8 @@ th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 
 <h2>Evidence record</h2>
 <table><caption>Append-only record (simulated)</caption><tbody id="evidence"></tbody></table>
+<p><button id="audit" type="button">Show the full evidence record (auditor role)</button></p>
+<table id="audit-table" hidden><caption>Full evidence record (auditor view)</caption><thead><tr><th>#</th><th>Kind</th><th>Provenance</th><th>Subject</th><th>Row hash</th></tr></thead><tbody id="audit-rows"></tbody></table>
 <table><caption>Recent decisions at the commit gate</caption><thead><tr><th>Action</th><th>Decision</th><th>By</th><th>Reason</th></tr></thead><tbody id="decisions"></tbody></table>
 <p class="note">Every value comes from uncalibrated, illustrative models over synthetic nodes. Not a forecast, not real capacity, authorizes nothing.</p>
 </main>
@@ -54,11 +57,13 @@ th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 const $ = (id) => document.getElementById(id);
 const fmt = (v) => v === null || v === undefined ? 'beyond horizon' : String(Math.round(v * 10) / 10);
 let current = null;
+let users = [];
+const me = () => users.find(u => u.id === $('who').value);
+const mayDecide = (u, group) => !!u && (u.roles.includes('approver:*') || u.roles.includes('approver:' + group));
 function cell(tr, content) { const td = document.createElement('td'); if (content instanceof Node) td.appendChild(content); else td.textContent = content; tr.appendChild(td); return td; }
 async function getJSON(url) { const r = await fetch(url, {cache: 'no-store'}); if (!r.ok) throw new Error((await r.json()).error || r.statusText); return r.json(); }
 async function decide(actionId, decision, reasonInput) {
-  const who = $('who').value.trim();
-  if (!/^[A-Za-z0-9_.-]{2,40}$/.test(who)) { $('status').textContent = 'Enter your name (2-40 letters, digits, . _ -) before deciding.'; $('who').focus(); return; }
+  const who = $('who').value;
   const reason = reasonInput.value.trim();
   if (reason.length < 3) { $('status').textContent = 'Give a reason (at least 3 characters).'; reasonInput.focus(); return; }
   const r = await fetch('/api/decision', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-OpenReadiness': 'exercise'},
@@ -74,7 +79,9 @@ function renderQueue(queue) {
     cell(tr, q.group.replace(/_/g, ' ')); cell(tr, q.title); cell(tr, q.rationale);
     const st = document.createElement('span'); st.className = 'state state-' + q.state; st.textContent = q.state; cell(tr, st);
     const box = document.createElement('div');
-    if (q.state === 'PROPOSED') {
+    if (q.state === 'PROPOSED' && !mayDecide(me(), q.group)) {
+      box.textContent = 'needs ' + q.required_role;
+    } else if (q.state === 'PROPOSED') {
       const reason = document.createElement('input'); reason.placeholder = 'reason'; reason.maxLength = 500; reason.setAttribute('aria-label', 'Reason for ' + q.title);
       const yes = document.createElement('button'); yes.className = 'approve'; yes.textContent = 'Approve'; yes.onclick = () => decide(q.action_id, 'approve', reason);
       const no = document.createElement('button'); no.className = 'decline'; no.textContent = 'Decline'; no.onclick = () => decide(q.action_id, 'decline', reason);
@@ -101,7 +108,21 @@ async function show(seed) {
   const dt = $('decisions'); dt.replaceChildren();
   for (const d of ev.decisions.slice().reverse()) { const tr = document.createElement('tr'); cell(tr, d.proposal_id); cell(tr, d.decision); cell(tr, d.actor); cell(tr, d.reason || ''); dt.appendChild(tr); }
 }
+async function audit() {
+  const r = await fetch('/api/evidence/rows', {cache: 'no-store', headers: {'X-OpenReadiness-User': $('who').value}});
+  const body = await r.json();
+  if (!r.ok) { $('status').textContent = 'Not allowed: ' + body.error; $('audit-table').hidden = true; return; }
+  const t = $('audit-rows'); t.replaceChildren();
+  for (const row of body) { const tr = document.createElement('tr'); cell(tr, String(row.seq)); cell(tr, row.kind); cell(tr, row.provenance); cell(tr, row.subject || ''); cell(tr, row.row_sha256.slice(0, 16)); t.appendChild(tr); }
+  $('audit-table').hidden = false;
+  $('status').textContent = body.length + ' rows shown to ' + $('who').value + ' (auditor).';
+}
 (async () => {
+  users = await getJSON('/api/users');
+  for (const u of users) { const o = document.createElement('option'); o.value = u.id; o.textContent = u.display + ' (' + u.roles.join(', ') + ')'; $('who').appendChild(o); }
+  $('who').addEventListener('change', () => { $('roles-line').textContent = 'Roles: ' + me().roles.join(', '); $('audit-table').hidden = true; show(current); });
+  $('roles-line').textContent = 'Roles: ' + me().roles.join(', ');
+  $('audit').addEventListener('click', audit);
   for (const s of await getJSON('/api/scenarios')) { const o = document.createElement('option'); o.value = s.seed; o.textContent = 'Seed ' + s.seed + ': ' + s.label; $('scenario').appendChild(o); }
   $('scenario').addEventListener('change', (e) => show(Number(e.target.value)));
   await show(Number($('scenario').value));

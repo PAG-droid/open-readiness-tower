@@ -260,8 +260,12 @@ results exchanged instead of proprietary source documents.
   state machine) or declines each agent proposal with a reason; both are appended
   to the evidence record as simulated exercise decisions that never move the
   readiness metric. It binds to loopback, refuses non-local Host headers, and
-  requires a custom header and JSON body on writes. Accounts, roles and a
-  supply-chain graph view are not implemented.
+  requires a custom header and JSON body on writes. Decisions are made under
+  synthetic exercise identities whose roles the server enforces: each agent
+  group's lead decides that group's proposals, the exercise director any, an
+  auditor may read the full evidence record, an observer only reads. There is
+  no authentication (identities are picked, not proven), and no supply-chain
+  graph view yet.
 - A command-line replay selects synthetic fixtures, runs allocation, and advances
   allocated actions through APPROVED and ACCEPTED. Included scenarios cover
   successful allocation, capacity shortage, and incompatible platforms.

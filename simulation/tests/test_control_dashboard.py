@@ -69,11 +69,11 @@ def test_page_and_read_api(base):
 def test_approve_and_decline_are_recorded_as_simulated_exercise_decisions(base):
     first, second = queue(base)[:2]
     status, out = request(f"{base}/api/decision", "POST",
-                          {"action_id": first["action_id"], "decision": "approve", "decided_by": "jane.doe",
+                          {"action_id": first["action_id"], "decision": "approve", "decided_by": "synthetic_exercise_director",
                            "reason": "worth doing"}, WRITE)
     assert status == 200 and out["state"] == "APPROVED" and "not a real authorization" in out["note"]
     status, out = request(f"{base}/api/decision", "POST",
-                          {"action_id": second["action_id"], "decision": "decline", "decided_by": "jane.doe",
+                          {"action_id": second["action_id"], "decision": "decline", "decided_by": "synthetic_exercise_director",
                            "reason": "not now"}, WRITE)
     assert status == 200 and out["state"] == "DECLINED"
     states = {q["action_id"]: q["state"] for q in queue(base)}
@@ -81,18 +81,18 @@ def test_approve_and_decline_are_recorded_as_simulated_exercise_decisions(base):
     evidence = request(f"{base}/api/evidence")[1]
     assert evidence["chain_intact"] is True and evidence["readiness_metric"] == 0
     assert all(k.endswith(":simulated") for k in evidence["counts"])
-    assert {d["actor"] for d in evidence["decisions"]} == {"exercise:jane.doe"}
+    assert {d["actor"] for d in evidence["decisions"]} == {"exercise:synthetic_exercise_director"}
 
     # A decided action cannot be decided again.
     status, out = request(f"{base}/api/decision", "POST",
-                          {"action_id": first["action_id"], "decision": "decline", "decided_by": "jane.doe",
+                          {"action_id": first["action_id"], "decision": "decline", "decided_by": "synthetic_exercise_director",
                            "reason": "changed my mind"}, WRITE)
     assert status == 409
 
 
 def test_writes_need_the_custom_header_valid_input_and_a_known_action(base):
     target = next(q for q in queue(base) if q["state"] == "PROPOSED")["action_id"]
-    body = {"action_id": target, "decision": "approve", "decided_by": "jane.doe", "reason": "ok ok"}
+    body = {"action_id": target, "decision": "approve", "decided_by": "synthetic_exercise_director", "reason": "ok ok"}
     assert request(f"{base}/api/decision", "POST", body, {"Content-Type": "application/json"})[0] == 403
     assert request(f"{base}/api/decision", "POST", body, {"X-OpenReadiness": "exercise",
                                                           "Content-Type": "text/plain"})[0] == 403
@@ -104,9 +104,47 @@ def test_writes_need_the_custom_header_valid_input_and_a_known_action(base):
 
 def test_non_local_host_headers_are_refused(base):
     assert request(f"{base}/api/scenarios", headers={"Host": "evil.example"})[0] == 403
-    body = {"action_id": "x", "decision": "approve", "decided_by": "jane.doe", "reason": "ok ok"}
+    body = {"action_id": "x", "decision": "approve", "decided_by": "synthetic_exercise_director", "reason": "ok ok"}
     assert request(f"{base}/api/decision", "POST", body, dict(WRITE, Host="evil.example:80"))[0] == 403
 
 
 def test_server_binds_to_loopback_only():
     assert dashboard.HOST == "127.0.0.1"
+
+
+def test_roles_gate_who_may_decide_which_group(base):
+    items = [q for q in queue(base) if q["state"] == "PROPOSED"]
+    financing = next(q for q in items if q["group"] == "financing_access")
+    other = next(q for q in items if q["group"] != "financing_access")
+    assert financing["required_role"] == "approver:financing_access"
+
+    def decide(item, who):
+        return request(f"{base}/api/decision", "POST", {"action_id": item["action_id"], "decision": "decline",
+                                                         "decided_by": who, "reason": "role check"}, WRITE)
+
+    status, out = decide(other, "synthetic_financing_lead")
+    assert status == 403 and "needs approver:" in out["error"]
+    assert decide(financing, "synthetic_observer")[0] == 403
+    assert decide(financing, "synthetic_nobody")[0] == 403
+    status, out = decide(financing, "synthetic_financing_lead")
+    assert status == 200 and out["state"] == "DECLINED"
+    decision = next(d for d in request(f"{base}/api/evidence")[1]["decisions"] if d["proposal_id"] == financing["action_id"])
+    assert decision["actor_roles"] == ["approver:financing_access"]
+
+
+def test_only_auditors_read_the_full_evidence_record(base):
+    status, rows = request(f"{base}/api/evidence/rows", headers={"X-OpenReadiness-User": "synthetic_auditor"})
+    assert status == 200 and rows and {r["provenance"] for r in rows} == {"simulated"}
+    assert request(f"{base}/api/evidence/rows", headers={"X-OpenReadiness-User": "synthetic_observer"})[0] == 403
+    assert request(f"{base}/api/evidence/rows")[0] == 403
+    users = request(f"{base}/api/users")[1]
+    assert {u["id"] for u in users} >= {"synthetic_exercise_director", "synthetic_auditor", "synthetic_observer"}
+
+
+def test_every_agent_group_has_its_own_approver():
+    from simulation.agents.groups import ORDER
+    book = dashboard.load_roles()
+    for group in ORDER:
+        dedicated = [u.id for u in book.users if f"approver:{group}" in u.roles]
+        assert dedicated, group
+    assert not any(u.may_decide("cmc_quality") for u in book.users if u.id in ("synthetic_observer", "synthetic_auditor"))

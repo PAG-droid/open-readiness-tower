@@ -14,19 +14,32 @@ python apps/control-dashboard/server.py --port 8800 --ledger artifacts/dashboard
 
 - **Approve** records the decision at the commit gate and moves the action from PROPOSED to APPROVED through the action state machine.
 - **Decline** records the decision at the commit gate; the action stays as it was.
-- **Both are exercise decisions on simulated proposals.** They are appended to the evidence record as `simulated` rows, with the actor `exercise:<name>` and a required reason. They never move the readiness metric, and they are not real authorizations.
+- **Both are exercise decisions on simulated proposals.** They are appended to the evidence record as `simulated` rows, with the actor `exercise:<identity>`, its roles and a required reason. They never move the readiness metric, and they are not real authorizations.
 - **No further steps.** Nothing goes beyond APPROVED. Accepting, executing and verifying belong to a real deployment.
+
+## Exercise identities and roles
+
+You act as one of the synthetic identities in `simulation/fixtures/dashboard/roles.json`. The server checks its roles on every request:
+
+| Role | May |
+|---|---|
+| `approver:<group>` | approve or decline proposals filed by that agent group (each group's lead) |
+| `approver:*` | decide any proposal (the exercise director) |
+| `auditor` | read the full evidence record (`/api/evidence/rows`) |
+| `observer` | read the answer and the queue only |
+
+A decision outside your roles is refused with 403 and is not recorded. This is role-based authorization for an exercise, **not authentication**: whoever is at the keyboard picks the identity. Real accounts would replace the picker; the role checks are the part meant to carry over.
 
 ## Safety for a local tool
 
 - **Loopback only.** The server binds to `127.0.0.1` and refuses requests whose Host header is not local, which blocks DNS rebinding.
 - **Forgery-resistant writes.** Every write needs a JSON body and the header `X-OpenReadiness: exercise`. A page on another site cannot send that without a CORS preflight, and the server never answers one.
 - **Locked-down page.** Responses carry `no-store`, `nosniff` and a restrictive Content-Security-Policy. The page renders all data with `textContent`.
-- **No authentication.** There is no user database. The name you type labels exercise decisions, and that is all it does.
+- **No authentication.** There is no user database or login; identities are picked, not proven.
 
 ## Not yet
 
-- Accounts, roles and access control (the design's RBAC).
+- Real accounts and authentication (roles exist, identities are not proven).
 - A supply-chain graph view.
 - Live updates from a running network model.
 - Anything with real partner data.
