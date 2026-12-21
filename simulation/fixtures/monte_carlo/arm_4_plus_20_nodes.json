@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "synthetic_only": true,
+  "name": "4 + 20 nodes",
+  "note": "Illustrative arm: the same four synthetic nodes plus twenty virtual partners of mixed data maturity. Not real sites.",
+  "regions": 3,
+  "tranches": [
+    {"regional_mrna_dcvm": 2, "established_dcvm_highvolume": 1, "cmo_fillfinish": 1},
+    {"regional_mrna_dcvm": 10, "thin_data_site": 4, "paper_records_site": 3, "reluctant_sharer": 3}
+  ],
+  "spof_degradations": {}
+}

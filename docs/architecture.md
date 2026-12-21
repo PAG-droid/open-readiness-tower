@@ -41,8 +41,8 @@ results exchanged instead of proprietary source documents.
   not change the others for the same seed. It returns the public
   `OutbreakScenario` and a separate `ScenarioTruth` (platform fit) intended for
   post-run scoring only. Pathogen detail is deliberately limited to archetype
-  labels. Scenarios are not yet consumed by the planner, a network model, or a
-  Monte-Carlo runner, and the axes are uncalibrated assumptions.
+  labels. The network model and the Monte-Carlo runner below consume
+  scenarios, and the axes are uncalibrated assumptions.
 - Virtual partners (`open_readiness_schemas.partners`) are synthetic
   manufacturer nodes with capacity, capability, data-maturity and behaviour
   blocks. Every numeric field is a distribution or a quantity in the unit
@@ -94,6 +94,22 @@ results exchanged instead of proprietary source documents.
   `simulation/fixtures/twin_config.json`. Lot outcomes, human decision points,
   re-binding to another site, and contention between programmes are not
   modelled.
+- A Monte-Carlo runner (`simulation/monte_carlo/run_mc.py`) repeats the network
+  model, critical path and single-point-of-failure sweep over many replicates
+  and compares experimental arms (federations, in
+  `simulation/fixtures/monte_carlo/`). Every draw comes from a named stream, so
+  all arms share common random numbers; a larger arm is composed in tranches
+  that keep the smaller arm's node ids and draws. Sampling is stratified over
+  pathogen archetype × Day-0 offline count with equal allocation and
+  probability weights, and runs stop when the weighted p50 and p90 of days to a
+  first GMP lot are stable between batches. The report covers the eight
+  output metrics of the design; doses by day 100 and the reachable-capacity
+  fraction are reported as `not_modelled`, never as zero. `report.json` is
+  byte-identical for the same seed and inputs; wall-clock per replicate goes to
+  a separate `timing.json`. Bottleneck and single-point-of-failure frequencies
+  reflect the reference graph: a resource with no listed alternative appears in
+  every replicate whose baseline is feasible. All outputs are labelled
+  synthetic, illustrative and simulated.
 - A command-line replay selects synthetic fixtures, runs allocation, and advances
   allocated actions through APPROVED and ACCEPTED. Included scenarios cover
   successful allocation, capacity shortage, and incompatible platforms.
