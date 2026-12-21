@@ -105,7 +105,7 @@ function renderQueue(queue) {
 }
 
 const SVGNS = 'http://www.w3.org/2000/svg';
-const NODE_W = 132, NODE_H = 56, COL = 168, ROW = 82, PAD = 20;
+const NODE_W = 150, NODE_H = 56, COL = 184, ROW = 82, PAD = 20;
 const nice = (id) => id.replace(/_/g, ' ');
 const day = (v) => v === null || v === undefined ? '-' : String(Math.round(v));
 function el(name, attrs, parent) { const e = document.createElementNS(SVGNS, name); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (parent) parent.appendChild(e); return e; }
