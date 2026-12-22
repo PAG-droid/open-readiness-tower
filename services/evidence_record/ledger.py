@@ -11,8 +11,14 @@ the live evidence record.* This module enforces that three ways:
    handed any other row.
 3. **Verification gate.** ``verification_guard`` plugs into the action state
    machine: an action reaches ``VERIFIED`` only when both its proposal and its
-   evidence are recorded as ``operational``. A refused attempt is itself
-   appended to the record.
+   evidence are recorded as ``operational``, and that operational evidence
+   carries a signed attestation of the same digest that verifies against the
+   ledger's key registry (signature, key known, owned by the signer, active
+   when the evidence was observed, not revoked, evidence valid now). A refused
+   attempt is itself appended to the record.
+
+A valid signature shows that a registered, unrevoked key signed the evidence
+statement. It does not show that the attested fact is true.
 
 Provenance is ``operational`` (real, independently verified), ``synthetic``
 (hand-authored fixtures) or ``simulated`` (simulator output; a scenario id is
@@ -32,13 +38,15 @@ import sys
 from typing import Callable, Dict, Iterable, List, Literal, Optional, Union
 
 ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT / "packages/schemas") not in sys.path:
-    sys.path.insert(0, str(ROOT / "packages/schemas"))
+for _path in (str(ROOT), str(ROOT / "packages/schemas")):
+    if _path not in sys.path:
+        sys.path.insert(0, _path)
 
 from pydantic import BaseModel, ConfigDict  # noqa: E402
 
 from open_readiness_schemas.models import ActionRecord  # noqa: E402
 from open_readiness_schemas.timestamps import naive_utc_now  # noqa: E402
+from services.connector_contract.signatures import KeyRegistry, verify_evidence  # noqa: E402
 
 EvidenceProvenance = Literal["operational", "synthetic", "simulated"]
 Kind = Literal["run", "replicate", "evidence", "proposal", "transition", "refused_verification"]
@@ -71,7 +79,7 @@ class SimulatedEvidenceError(ValueError):
 
 
 class VerificationRefused(ValueError):
-    """An action tried to reach VERIFIED without operational provenance and evidence."""
+    """An action tried to reach VERIFIED without operational provenance and verified, signed evidence."""
 
 
 class LedgerRow(BaseModel):
@@ -124,10 +132,11 @@ def readiness_metric(rows: Iterable[LedgerRow]) -> ReadinessMetric:
 
 class EvidenceLedger:
     def __init__(self, path: Union[str, Path] = ":memory:", *, allow_operational: bool = False,
-                 clock: Optional[Callable[[], object]] = None):
+                 clock: Optional[Callable[[], object]] = None, key_registry: Optional[KeyRegistry] = None):
         self.db = sqlite3.connect(str(path), timeout=5, isolation_level=None)
         self.db.executescript(SCHEMA)
         self.allow_operational = allow_operational
+        self.key_registry = key_registry
         self._clock = clock or naive_utc_now
 
     def close(self) -> None:
@@ -173,9 +182,13 @@ class EvidenceLedger:
                          prev_sha256=prev, row_sha256=digest)
 
     def record_evidence(self, evidence_hash: str, provenance: EvidenceProvenance, description: str,
-                        scenario_id: Optional[str] = None) -> LedgerRow:
-        return self.append("evidence", provenance, {"evidence_hash": evidence_hash, "description": description},
-                           scenario_id=scenario_id, subject=evidence_hash)
+                        scenario_id: Optional[str] = None, attestation: Optional[dict] = None) -> LedgerRow:
+        """Append evidence. ``attestation`` is a signed statement, ``{"statement": ..., "signature": ...}``
+        (see ``simulation.twin.attestation.evidence_attestation``); rows without one keep their old body."""
+        body = {"evidence_hash": evidence_hash, "description": description}
+        if attestation is not None:
+            body["attestation"] = attestation
+        return self.append("evidence", provenance, body, scenario_id=scenario_id, subject=evidence_hash)
 
     def record_proposal(self, action: ActionRecord, provenance: EvidenceProvenance,
                         scenario_id: Optional[str] = None) -> LedgerRow:
@@ -216,7 +229,8 @@ class EvidenceLedger:
 
     # -- state-machine hooks -------------------------------------------------------
     def verification_guard(self, action: ActionRecord, evidence_hash: str) -> None:
-        """Raise ``VerificationRefused`` (and record the attempt) unless proposal and evidence are operational."""
+        """Raise ``VerificationRefused`` (and record the attempt) unless the proposal and the evidence are
+        operational and the operational evidence carries a signed attestation that verifies now."""
         proposals = self.rows("proposal", subject=action.action_id)
         evidence = self.rows("evidence", subject=evidence_hash)
         reasons = []
@@ -228,6 +242,8 @@ class EvidenceLedger:
             reasons.append("evidence hash is not in the evidence record")
         elif not any(e.provenance == "operational" for e in evidence):
             reasons.append(f"evidence provenance is {evidence[-1].provenance}")
+        else:
+            reasons += self._signature_reasons([e for e in evidence if e.provenance == "operational"], evidence_hash)
         if not reasons:
             return
         source = proposals[-1] if proposals else None
@@ -236,6 +252,26 @@ class EvidenceLedger:
                     {"action_id": action.action_id, "evidence_hash": evidence_hash, "reasons": reasons},
                     scenario_id=source.scenario_id if source else None, subject=action.action_id)
         raise VerificationRefused(f"{action.action_id} cannot reach VERIFIED: " + "; ".join(reasons))
+
+    def _signature_reasons(self, rows: List[LedgerRow], evidence_hash: str) -> List[str]:
+        """Empty when any of the operational evidence rows carries a verifying attestation of this digest."""
+        if self.key_registry is None:
+            return ["no key registry is configured, so the evidence signature cannot be verified"]
+        failures: List[str] = []
+        for row in rows:
+            attestation = row.body.get("attestation")
+            if not isinstance(attestation, dict) or "statement" not in attestation:
+                failures.append("evidence has no signed attestation")
+                continue
+            statement = attestation["statement"]
+            if not isinstance(statement, dict) or statement.get("digest") != evidence_hash:
+                failures.append("attestation does not cover this evidence hash")
+                continue
+            found = verify_evidence(statement, attestation.get("signature"), self.key_registry, self._clock())
+            if not found:
+                return []
+            failures += [f"attestation: {r}" for r in found]
+        return sorted(set(failures), key=failures.index)
 
     def transition_recorder(self, provenance: EvidenceProvenance, scenario_id: Optional[str] = None):
         """An ``on_transition`` hook that appends each state change."""

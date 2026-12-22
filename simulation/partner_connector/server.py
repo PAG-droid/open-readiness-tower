@@ -2,7 +2,9 @@
 
     python simulation/partner_connector/server.py --seed 7                 # stdio; first attesting site
     python simulation/partner_connector/server.py --seed 7 --site VP-05
-    python services/connector_contract/conformance.py -- python simulation/partner_connector/server.py --seed 7
+    python simulation/partner_connector/server.py --seed 7 --export-key-registry artifacts/keys.json
+    python services/connector_contract/conformance.py --key-registry artifacts/keys.json -- \
+        python simulation/partner_connector/server.py --seed 7
 
 This is what one partner would run on its own side, answered here by one
 synthetic virtual partner. It composes the same synthetic federation and
@@ -17,6 +19,12 @@ Every response is labelled ``provenance: simulated`` and
 ``rests_on_synthetic_nodes: true``. The site never returns its sampled
 parameters, raw records, process parameters or personal data, and
 ``request_records`` always refuses.
+
+Attested status is signed with the site's SYNTHETIC key (``simulation/twin/signing_keys.py``,
+derived from the seed; never a real key): each evidence reference carries the
+adapter's signed attestation, and the whole response carries a signature made
+with the key active at ``as_of``. ``--export-key-registry`` writes the control
+layer's registry of every synthetic site's public keys and exits.
 """
 
 from __future__ import annotations
@@ -40,6 +48,7 @@ from services.connector_contract.models import (  # noqa: E402
     AttestedResource,
     AttestedSlot,
     AttestedStatus,
+    AttestedStatusBody,
     CapacityLine,
     CapacityPresence,
     CapacityQuantity,
@@ -50,7 +59,14 @@ from services.connector_contract.models import (  # noqa: E402
     parse_utc,
 )
 from simulation.mcp_server.server import SimulationSession  # noqa: E402
-from simulation.twin.attestation import HORIZON_DAYS, attested_status, attests, node_status  # noqa: E402
+from simulation.twin.attestation import (  # noqa: E402
+    HORIZON_DAYS,
+    attested_status,
+    attests,
+    evidence_attestation,
+    node_status,
+)
+from simulation.twin.signing_keys import SyntheticKeyring, synthetic_registry  # noqa: E402
 
 LABEL = {"contract_version": CONTRACT_VERSION, "provenance": "simulated", "rests_on_synthetic_nodes": True}
 
@@ -59,16 +75,13 @@ def _dump(model) -> Dict[str, Any]:
     return json.loads(model.model_dump_json())
 
 
-def _evidence(e) -> Optional[EvidenceRef]:
-    if e is None:
-        return None
-    return EvidenceRef(digest=e.digest, observed_at=e.observed_at, valid_until=e.valid_until)
 
 
 class PartnerSite:
     """One synthetic site, taken from the simulated world for ``seed`` and ``replicate``."""
 
-    def __init__(self, seed: int, site_id: Optional[str] = None, replicate: int = 0):
+    def __init__(self, seed: int, site_id: Optional[str] = None, replicate: int = 0,
+                 keyring: Optional[SyntheticKeyring] = None):
         self.world = SimulationSession(seed, replicate=replicate)
         if site_id is None:
             attesting = [n for n in self.world.nodes
@@ -80,6 +93,14 @@ class PartnerSite:
         self._draw = self.world._draws[self.node.id]  # hidden: never returned
         cfg = self.world.att
         self.window = TimeWindow(start=cfg.epoch, end=cfg.epoch + timedelta(days=HORIZON_DAYS))
+        self.keyring = keyring or SyntheticKeyring(seed, self.node.id)  # synthetic, derived from the seed
+
+    def evidence(self, e) -> Optional[EvidenceRef]:
+        signed = evidence_attestation(self.site_id, e, self.keyring)
+        if signed is None:
+            return None
+        return EvidenceRef(digest=e.digest, observed_at=e.observed_at, valid_until=e.valid_until,
+                           signature=signed["signature"])
 
     @property
     def site_id(self) -> str:
@@ -105,14 +126,17 @@ class PartnerSite:
         day = int((when - self.window.start) // timedelta(days=1))
         world = self.world
         resources, offers = attested_status(self.node, self._draw, world.scenario, day, world.att)
-        return _dump(AttestedStatus(
+        body = _dump(AttestedStatusBody(
             kind="attested_status", site_id=self.site_id, as_of=when,
             site_status=node_status(world.scenario, self.site_id, day),
             resources=[AttestedResource(resource_id=r.resource_id, kind=r.kind, status=r.status,
-                                        evidence=_evidence(r.evidence)) for r in resources],
+                                        evidence=self.evidence(r.evidence)) for r in resources],
             slots=[AttestedSlot(slot_id=o.slot_id, resource_id=o.resource_id, platforms=o.platforms, start=o.start,
-                                end=o.end, status=o.status, evidence=_evidence(o.evidence)) for o in offers],
+                                end=o.end, status=o.status, evidence=self.evidence(o.evidence)) for o in offers],
             **LABEL))
+        signed = dict(body, signature=_dump(self.keyring.sign(body, when)))
+        AttestedStatus.model_validate(signed)  # the reference connector never emits a non-conforming payload
+        return signed
 
     def capacity_presence(self) -> Dict[str, Any]:
         cap = self.node.capacity
@@ -170,7 +194,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--replicate", type=int, default=0)
     parser.add_argument("--site", help="synthetic node id (VP-NN); default: first attesting drug-substance site")
+    parser.add_argument("--export-key-registry", type=Path, metavar="PATH",
+                        help="write the synthetic sites' public-key registry (control layer) and exit")
     args = parser.parse_args(argv)
+    if args.export_key_registry:
+        world = SimulationSession(args.seed, replicate=args.replicate)
+        args.export_key_registry.parent.mkdir(parents=True, exist_ok=True)
+        args.export_key_registry.write_text(synthetic_registry(args.seed, [n.id for n in world.nodes]).to_json(),
+                                            encoding="utf-8", newline="\n")
+        print(f"wrote {args.export_key_registry} (synthetic public keys only)")
+        return 0
     build_server(PartnerSite(args.seed, args.site, args.replicate)).run()
     return 0
 

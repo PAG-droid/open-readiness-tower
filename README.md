@@ -62,8 +62,13 @@ To preserve architectural clarity, OpenReadiness explicitly avoids the following
 
 **Implementation status:** These are required architectural boundaries, not claims
 that every safeguard is implemented. The current FSM checks for a nonempty
-evidence string and records transitions in memory; it does not independently
-verify cryptographic proof or authenticate actors. Vault Connectors, a graph
+evidence string and records transitions in memory; it does not authenticate
+actors. With the evidence record's verification guard attached, `VERIFIED` also
+requires operational provenance and an Ed25519-signed attestation of the
+evidence that verifies against a key registry. Only synthetic, publicly
+derivable keys exist in this repository, and operational rows are disabled
+outside tests. A valid signature shows that a registered key signed the
+payload, not that the attested fact is true. Vault Connectors, a graph
 database, and a general agent runtime are not yet implemented. A bounded
 fixed-template synthetic ingestion worker is available. A SHA-256
 hash alone does not establish authenticity or operational readiness. See
@@ -134,7 +139,7 @@ simulated; none is a forecast or real capacity. See
 
 ### Phase 3: Zero-Trust Federated Proofs & Control Dashboard
 
-- [ ] Implement Vault Connector edge adapters calculating and verifying SHA-256 evidence hashes.
+- [ ] Implement Vault Connector edge adapters calculating and verifying SHA-256 evidence hashes. (Partial: a public [partner connector contract](docs/connector-contract.md) with a conformance suite, a synthetic reference connector, and Ed25519-signed synthetic attestations verified against a key registry with rotation and revocation exist; real connectors, partner-held keys, key distribution and authentication do not.)
 - [ ] Automated cryptographic decay engine (marking unconfirmed reservations as `EXPIRED`).
 - [ ] Web-based operational readiness dashboard (`apps/control-dashboard`) for human decision queues and supply chain graph visualization. (Partial: a local, synthetic exercise dashboard with a role-gated decision queue, a critical-path graph and a first-cut Day-0 supply-chain view of sites, stages and material shocks exists; authentication, per-site material routing and live network-model state do not.)
 

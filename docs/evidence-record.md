@@ -33,10 +33,10 @@ Defined by `SCHEMA` in `services/evidence_record/ledger.py` (with an index
 | --- | --- | --- |
 | `run` | `simulation/monte_carlo/run_mc.py`, `simulation/day0/run_exercise.py`, `simulation/day0/aar.py` | Header/summary metadata for a Monte-Carlo battery, Day-0 exercise, or after-action review. |
 | `replicate` | `simulation/monte_carlo/run_mc.py` | Individual Monte-Carlo replicate outcome records (used by `simulation/monte_carlo/replay.py`). |
-| `evidence` | `EvidenceLedger.record_evidence` (exercised in `services/evidence_record/test_ledger.py` and `simulation/tour.py`) | Evidence hash and description keyed by `subject = evidence_hash`. |
+| `evidence` | `EvidenceLedger.record_evidence` (exercised in `services/evidence_record/test_ledger.py` and `simulation/tour.py`) | Evidence hash and description keyed by `subject = evidence_hash`, plus, when given, a signed `attestation` (`{"statement", "signature"}`). Rows without one keep the old body. |
 | `proposal` | `EvidenceLedger.record_proposal`, `simulation/mcp_server/server.py`, `simulation/day0/run_exercise.py`, `simulation/day0/aar.py` | Serialized `ActionRecord` or exercise proposal (`subject = action_id`). |
 | `transition` | `EvidenceLedger.transition_recorder`, `simulation/twin/operating_states.py` (`ledger_recorder`), `simulation/day0/run_exercise.py`, `apps/control-dashboard/server.py` | State-machine transitions for actions (`ActionStateMachine`), operating states (`subject = operating_state`), or exercise commit-gate decisions. |
-| `refused_verification` | `EvidenceLedger.verification_guard` | Audit record appended whenever a `VERIFIED` transition is refused for lacking operational proposal or operational evidence provenance. |
+| `refused_verification` | `EvidenceLedger.verification_guard` | Audit record appended whenever a `VERIFIED` transition is refused: no operational proposal, no operational evidence, or no operational evidence whose signed attestation verifies. The reasons are in the body. |
 
 ## Provenance values (`EvidenceProvenance`)
 
@@ -83,7 +83,22 @@ break.
    (`test_metric_raises_when_handed_any_non_operational_row`).
 3. **Verification gate.** `EvidenceLedger.verification_guard(action, evidence_hash)`
    plugs into `ActionStateMachine`: an action reaches `VERIFIED` only when its
-   latest `proposal` row and a matching `evidence` row are both `operational`.
+   latest `proposal` row and a matching `evidence` row are both `operational`,
+   **and** one such operational evidence row carries a signed attestation that
+   verifies at the ledger clock's current time against the ledger's
+   `key_registry` (`EvidenceLedger(..., key_registry=...)`): the statement's
+   digest equals the evidence hash, the key is registered, belongs to the
+   signing site, was active when the evidence was observed and is not revoked,
+   the Ed25519 signature matches the canonical statement, and the evidence is
+   within `[observed_at, valid_until)`. Without a registry, or without a
+   verifying attestation, the attempt is refused. Provenance is checked first
+   and is unchanged: simulated evidence may be signed too, and still never
+   counts (`test_a_signed_simulated_action_is_still_refused`).
+   `test_operational_evidence_needs_a_verifying_signature` covers a missing
+   attestation, a missing registry, a tampered statement, a wrong key, an
+   unknown key, an expired attestation and an attestation of another digest;
+   `test_a_revoked_key_fails_and_a_retired_key_still_verifies_what_it_signed_while_active`
+   covers revocation and rotation.
    Any refused attempt appends a `refused_verification` row, raises
    `VerificationRefused`, and leaves the action state and audit log unchanged
    (`test_thousand_simulated_verification_attempts_leave_the_metric_unchanged`,
@@ -92,10 +107,19 @@ break.
 
 ## What is not implemented
 
-- **No independent cryptographic proof verification or actor authentication.**
-  `verification_guard` checks provenance tags recorded in the local SQLite
-  ledger; it does not verify external signatures, partner certificates, or
-  Vault Connector proofs.
+- **Signatures prove who signed, not what is true.** `verification_guard`
+  verifies Ed25519 signatures against a key registry (see
+  [connector contract](connector-contract.md#signed-attestations)). A valid
+  signature shows that a registered, unrevoked key signed exactly that
+  statement. It does not show that the attested fact is true or that the
+  record behind the digest exists. The only keys in this repository are
+  synthetic and derived from public seeds, so here a signature shows nothing
+  about who signed; it demonstrates the mechanism.
+- **No actor authentication, partner-held keys or key distribution.** The
+  guard does not authenticate who requests a transition, and there are no
+  partner certificates, no real connectors and no out-of-band registry
+  distribution. Provenance tags are still those recorded in the local SQLite
+  ledger.
 - **Operational rows disabled outside tests.** Because `allow_operational`
   defaults to `False` and is never turned on outside tests in this public
   repository, no action reaches `VERIFIED` here and `readiness_metric()` stays

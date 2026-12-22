@@ -77,6 +77,7 @@ repository root; a test checks that each one exists.
 | Simulation MCP server | `simulation/mcp_server/server.py` | [MCP simulation server](docs/mcp-simulation.md) |
 | Partner connector contract and conformance suite | `services/connector_contract/models.py`, `services/connector_contract/conformance.py` | [connector contract](docs/connector-contract.md) |
 | Reference partner-side connector (one synthetic site) | `simulation/partner_connector/server.py` | [connector contract](docs/connector-contract.md#two-kinds-of-server) |
+| Signed attestations: synthetic keys, key registry, verification | `simulation/twin/signing_keys.py`, `services/connector_contract/signatures.py` | [connector contract](docs/connector-contract.md#signed-attestations), [evidence record](docs/evidence-record.md) |
 | Nine agent groups | `simulation/agents/`, `simulation/fixtures/agents/` | [walkthrough step 8](docs/walkthrough.md#8-nine-agent-groups-over-mcp) |
 | "How many days?" query page | `simulation/query/build.py`, `docs/query.html` | [walkthrough step 9](docs/walkthrough.md#9-how-many-days) |
 | Local dashboard, roles, critical-path and supply-chain views | `apps/control-dashboard/server.py`, `simulation/fixtures/dashboard/roles.json` | [dashboard](docs/dashboard.md) |

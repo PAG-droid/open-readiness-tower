@@ -73,6 +73,6 @@ allocates slots whose status is `AVAILABLE`.
 | Positive `target_dose_count`, positive finite volumes/capacities | Enforced by Pydantic v2 field validators (`gt=0`, `allow_inf_nan=False`). |
 | `window_end > window_start` in UTC | Enforced by `ManufacturingCapacitySlot.validate_window`. |
 | Platform compatibility, sufficient capacity, `status == AVAILABLE`, expired `evidence_expires_at` exclusion | Enforced by `BioreactorAllocationSolver.solve`. |
-| Independent cryptographic verification of `evidence_hash` or partner signatures | **Not implemented** (planned for Phase 3 Vault Connectors). |
+| Independent cryptographic verification of `evidence_hash` or partner signatures | **Not implemented** in the allocator or for these fixture strings. The evidence record's verification gate checks Ed25519 signatures on operational evidence against a key registry, with synthetic keys only ([connector contract](connector-contract.md#signed-attestations)); real partner keys are Phase 3 work. |
 | Cold-storage compatibility (`storage_temp_celsius`) in Phase 1 solver | **Not enforced** in `BioreactorAllocationSolver.solve` (handled separately in the fixed-window readiness benchmark planner in `services/constraint_solver/readiness.py`). |
 | Automated reservation decay marking slots `EXPIRED` | **Not implemented** (planned for Phase 3). |

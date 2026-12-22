@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- Sign attestations with synthetic per-site keys and verify them (partner
+  connector contract 0.2.0). Each synthetic site has a deterministic Ed25519
+  key derived from the seed (`simulation/twin/signing_keys.py`; never a real
+  key, and reproducible by anyone). The attested-status adapter's evidence
+  (`evidence_attestation`) and every connector `get_attested_status` response
+  carry a signature over a canonical, domain-separated JSON payload. A
+  control-layer key registry with rotation and revocation
+  (`services/connector_contract/signatures.py`) verifies signature, key
+  ownership, key status and the validity window. The evidence record's
+  verification gate now also requires operational evidence to carry a
+  verifying signed attestation (`EvidenceLedger(..., key_registry=...)`); the
+  hard rule is unchanged, and simulated evidence never counts, signed or not.
+  The conformance suite gains a `signatures` check (`--key-registry`,
+  `--verify-at`) that fails a tampered payload, a wrong, unknown or revoked key
+  and an expired attestation. A signature shows that a registered key signed
+  the payload, not that the attested fact is true. `cryptography` is now a
+  declared dependency (it was already installed through `mcp`). Published
+  artefacts are unchanged.
 - Specify the partner connector contract (version 0.1.0,
   `docs/connector-contract.md`): the four tools one partner site exposes
   (`describe_connector`, `get_attested_status`, `get_capacity_presence`,
