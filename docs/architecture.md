@@ -362,6 +362,20 @@ results exchanged instead of proprietary source documents.
   attributed to one of the nine agent groups. It never returns sampled partner
   parameters or the hidden scenario truth, and no tool can move an action
   beyond PROPOSED.
+- A partner connector contract (version 0.1.0, see
+  [connector contract](connector-contract.md)) fixes what one partner site's
+  adapter exposes: four read-only MCP tools (`describe_connector`,
+  `get_attested_status`, `get_capacity_presence` and `request_records`, which
+  always refuses), closed Pydantic payloads with provenance labels and UTC
+  evidence timestamps (`services/connector_contract/models.py`), structured
+  refusal codes, and fields that must never be returned (raw batch records,
+  process parameters, personal data). A conformance suite
+  (`services/connector_contract/conformance.py`) checks any MCP server command
+  against it; a reference connector backed by one synthetic virtual partner
+  (`simulation/partner_connector/server.py`) passes, and its attested status
+  equals the simulation server's view of the same node. No real connector,
+  authentication or transport security is implemented, and responses are not
+  signed; a conforming connector is well-formed, not proven truthful.
 - Nine agent groups (`simulation/agents/`) call that server as MCP clients:
   threat intelligence, vaccine and platform readiness, CMC and quality,
   manufacturing and supply, clinical readiness, regulatory and ethics, financing

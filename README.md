@@ -234,6 +234,7 @@ packages/fsm_engine/            Six-state action engine and operating-state mach
 services/constraint_solver/     OR-Tools capacity allocator and critical-path analysis
 services/agent_runtime/         Bounded synthetic ingestion and event processing
 services/evidence_record/       Append-only SQLite evidence ledger and hard rule
+services/connector_contract/    Partner connector contract models and conformance suite
 apps/control-dashboard/         Local exercise dashboard, decision queue and views
 simulation/agents/              Nine deterministic agent groups over simulation MCP
 simulation/behaviour/           Rule-based and replay-only LLM partner behaviour policies
@@ -243,6 +244,7 @@ simulation/examples/            Standalone synthetic example scripts
 simulation/fixtures/            Synthetic input data and archetype fixtures
 simulation/mcp_server/          Simulation-mode MCP server (read and propose only)
 simulation/monte_carlo/         Stratified Monte-Carlo runner, replay and sensitivity
+simulation/partner_connector/   Reference partner-side connector for one synthetic site
 simulation/query/               Standalone "how many days?" query page builder
 simulation/readiness_benchmark/ Strict planning benchmark and report generator
 simulation/register/            Simulation parameter register and drift checker

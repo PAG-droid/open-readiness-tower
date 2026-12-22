@@ -75,6 +75,8 @@ repository root; a test checks that each one exists.
 | Language-model persona (replay-only) | `simulation/behaviour/llm_policy.py`, `simulation/behaviour/requalify.py` | [architecture](docs/architecture.md#current-prototype) |
 | Mock Day-0 exercise | `simulation/day0/`, `simulation/fixtures/day0/` | [walkthrough step 7](docs/walkthrough.md#7-a-mock-day-0-exercise) |
 | Simulation MCP server | `simulation/mcp_server/server.py` | [MCP simulation server](docs/mcp-simulation.md) |
+| Partner connector contract and conformance suite | `services/connector_contract/models.py`, `services/connector_contract/conformance.py` | [connector contract](docs/connector-contract.md) |
+| Reference partner-side connector (one synthetic site) | `simulation/partner_connector/server.py` | [connector contract](docs/connector-contract.md#two-kinds-of-server) |
 | Nine agent groups | `simulation/agents/`, `simulation/fixtures/agents/` | [walkthrough step 8](docs/walkthrough.md#8-nine-agent-groups-over-mcp) |
 | "How many days?" query page | `simulation/query/build.py`, `docs/query.html` | [walkthrough step 9](docs/walkthrough.md#9-how-many-days) |
 | Local dashboard, roles, critical-path and supply-chain views | `apps/control-dashboard/server.py`, `simulation/fixtures/dashboard/roles.json` | [dashboard](docs/dashboard.md) |

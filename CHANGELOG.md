@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Specify the partner connector contract (version 0.1.0,
+  `docs/connector-contract.md`): the four tools one partner site exposes
+  (`describe_connector`, `get_attested_status`, `get_capacity_presence`,
+  `request_records`, which always refuses), closed Pydantic payloads with
+  provenance labels and UTC evidence timestamps
+  (`services/connector_contract/models.py`), structured refusal codes, and the
+  fields a connector must never return. A conformance suite
+  (`services/connector_contract/conformance.py`) checks any MCP server command
+  for tool surface, schema, provenance, refusals, forbidden content, evidence
+  timestamps and determinism. A reference partner-side connector backed by one
+  synthetic virtual partner (`simulation/partner_connector/server.py`) passes;
+  a deliberately non-conforming stub fails every check. Preparation for
+  implementation plan step 5; real connectors stay a gated private track, and
+  responses are not yet signed.
 - Make site allocation between competing programmes an explicit, comparable
   policy (`allocation_policy` on `simulate_programmes`, `des.py`, Monte-Carlo
   arms and `run_mc.py`): `fixed_priority` (default, the previous rule),
