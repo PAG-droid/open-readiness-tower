@@ -77,7 +77,7 @@ python simulation/day0/run_exercise.py --seed 7 --player simulation/fixtures/day
 ```
 
 - **What it does.** Plays one scenario with injects: a stale attestation, an unverified self-report, a double-counted fill-finish line, and an overload burst. A scripted player decides at the commit gate.
-- **How it is scored.** The after-action review scores nine dimensions against the hidden truth. Any zero fails the exercise, so a correct answer resting on a stale attestation still fails. Try the `trusting.json` player to see this.
+- **How it is scored.** The after-action review scores nine dimensions against the hidden truth. Any zero fails the exercise, so a correct answer resting on a stale attestation still fails. Try the `trusting.json` player to see this, or `freshness_only.json` to see that declining stale attestations alone still fails when an unverified self-report is approved.
 
 ## 8. Nine agent groups over MCP
 

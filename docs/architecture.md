@@ -161,7 +161,7 @@ results exchanged instead of proprietary source documents.
   uncalibrated parameter that moves the p50 by at least two days is flagged as
   driving low confidence.
 - An append-only evidence record (`services/evidence_record/ledger.py`,
-  SQLite) holds runs, replicates, evidence, proposals, transitions and refused
+  SQLite; see [evidence-record schema and guarantees](evidence-record.md)) holds runs, replicates, evidence, proposals, transitions and refused
   verification attempts, each with a provenance (`operational`, `synthetic` or
   `simulated`; simulated rows require a scenario id). Triggers reject every
   update and delete, and each row is chained to the previous one by SHA-256.
