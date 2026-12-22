@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import re
 import sys
 
 import anyio
@@ -107,3 +108,41 @@ def test_critical_path_and_spofs_respond_to_the_resource_state(session):
 
 def test_nine_agent_groups_are_closed():
     assert len(AGENT_GROUPS) == 9 and "evidence_assurance" in AGENT_GROUPS
+
+
+def _documented_mcp_tools(doc_path: Path) -> set[str]:
+    text = doc_path.read_text(encoding="utf-8")
+    start = text.index("\n## Tools\n")
+    end = text.find("\n## ", start + 1)
+    section = text[start:end if end != -1 else None]
+    names: set[str] = set()
+    in_table = False
+    for line in section.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("|"):
+            if in_table:
+                break
+            continue
+        in_table = True
+        cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+        if not cells:
+            continue
+        first = cells[0]
+        if first == "Tool" or set(first) <= {"-", ":"}:
+            continue
+        match = re.fullmatch(r"`([^`]+)`", first)
+        if match:
+            names.add(match.group(1))
+    return names
+
+
+def test_mcp_documentation_lists_exactly_the_servers_tools(everything):
+    tools, _ = everything
+    server_tools = {t.name for t in tools}
+    doc_tools = _documented_mcp_tools(ROOT / "docs/mcp-simulation.md")
+    missing_from_doc = sorted(server_tools - doc_tools)
+    absent_from_server = sorted(doc_tools - server_tools)
+    assert not missing_from_doc and not absent_from_server, (
+        f"docs/mcp-simulation.md Tools table out of sync with server: "
+        f"missing from docs={missing_from_doc}, documented but absent from server={absent_from_server}"
+    )
