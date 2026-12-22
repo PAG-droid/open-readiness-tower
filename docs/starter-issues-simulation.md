@@ -2,7 +2,7 @@
 
 > **Open tasks.** Each task below is an open GitHub issue, linked in its
 > heading. Comment on the issue before you start. Tasks #56-#60 and #62 were
-> completed by the project's first outside contributor and are removed here;
+> completed by an outside contributor (@abubokkor-cse) and are removed here;
 > when an issue closes, the maintainer removes its task from this file.
 
 Each task is small, uses synthetic data only, and can be checked by a command.
