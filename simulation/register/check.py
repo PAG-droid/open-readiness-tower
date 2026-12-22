@@ -12,6 +12,7 @@ Each modelling input is split into parameters with stable ids:
 - ``twin.<field>`` and ``attestation.<field>``: network-model and adapter settings;
 - ``behaviour.<path>``: sharing-ladder policy thresholds, negotiation envelope and agreement window.
 - ``operating_policy.<field>``: the illustrative operating-state policy.
+- ``allocation.<field>``: inputs of the site-allocation policies between programmes (mission weights).
 
 A register entry stores the SHA-256 of the parameter's canonical JSON value, so
 editing a value makes it unregistered until the register is updated on purpose.
@@ -46,7 +47,7 @@ DEFAULT_REGISTER = ROOT / "simulation/register/register.json"
 META_KEYS = {"schema_version", "synthetic_only", "assumptions_note", "note", "archetype", "calibration"}
 
 Kind = Literal["scenario_axis", "partner_archetype", "activity_graph", "twin_config", "attestation_config",
-               "behaviour_policy", "operating_policy"]
+               "behaviour_policy", "operating_policy", "allocation_policy"]
 Calibration = Literal["uncalibrated", "expert_reviewed", "calibrated_against_pilot"]
 
 DEFAULT_SOURCE = {
@@ -57,6 +58,7 @@ DEFAULT_SOURCE = {
     "attestation_config": "Attested-status adapter modelling choice. Not a real process parameter.",
     "behaviour_policy": "Illustrative sharing-ladder policy threshold or negotiation-envelope setting (design Part VI section 5). Not measured from any real partner or negotiation.",
     "operating_policy": "Illustrative operating-state policy (design Part II.5; Part VI sections 1.4, 6.5). Not a real escalation procedure.",
+    "allocation_policy": "Illustrative input of a site-allocation policy between competing programmes (a governance choice; docs/allocation-policies.md). Not a recommendation or a property of any real programme.",
 }
 
 
@@ -161,6 +163,7 @@ def collect_parameters(
     att: BaseModel,
     behaviour: Optional[BaseModel] = None,
     operating_policy: Optional[BaseModel] = None,
+    allocation: Optional[BaseModel] = None,
 ) -> Dict[str, Parameter]:
     params: Dict[str, Parameter] = {}
 
@@ -187,6 +190,9 @@ def collect_parameters(
     if operating_policy is not None:
         for path, value in _leaves(_dump(operating_policy), ()):
             add("operating_policy." + ".".join(path), "operating_policy", value)
+    if allocation is not None:
+        for path, value in _leaves(_dump(allocation), ()):
+            add("allocation." + ".".join(path), "allocation_policy", value)
     return dict(sorted(params.items()))
 
 
@@ -265,18 +271,19 @@ def updated_register(register: Optional[Register], params: Mapping[str, Paramete
 
 
 def default_parameters() -> Dict[str, Parameter]:
-    """Parameters of the default fixtures: axes, all archetypes, the twin's graph, twin, adapter, behaviour and
-    operating-policy configs."""
+    """Parameters of the default fixtures: axes, all archetypes, the twin's graph, twin, adapter, behaviour,
+    operating-policy and allocation-policy configs."""
     from simulation.behaviour.negotiation import load_behaviour_config
     from simulation.scenarios.generator import load_axes
     from simulation.twin.attestation import load_config
-    from simulation.twin.des import load_graph, load_twin_config
+    from simulation.twin.des import load_allocation_config, load_graph, load_twin_config
     from simulation.twin.federation import load_archetypes
     from simulation.twin.operating_states import load_policy
 
     twin = load_twin_config()
     return collect_parameters(load_axes(), load_archetypes(), load_graph(twin.graph), twin, load_config(),
-                              load_behaviour_config(), operating_policy=load_policy())
+                              load_behaviour_config(), operating_policy=load_policy(),
+                              allocation=load_allocation_config())
 
 
 NOTE = ("Simulation register (design Part VI section 7.4). One entry per modelling assumption, with its source, "

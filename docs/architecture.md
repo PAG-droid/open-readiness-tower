@@ -135,10 +135,12 @@ results exchanged instead of proprietary source documents.
     (`gmp_lot_released`). Follow-on lots share fill-finish nodes: filling a
     lot takes a fraction of the lot interval, and fill-finish time-sharing is
     not modelled.
-  - Binding still follows what the control layer can see. Programmes bind in
-    a fixed priority order (programme 1 first) when ready the same day;
-    priority breaks same-day ties only, so a programme ready earlier binds
-    earlier. A site held by another programme's set-up campaign (or a
+  - Binding still follows what the control layer can see. When several
+    programmes request a node at the same moment (including programmes
+    already waiting when a held node frees), the arm's *allocation policy*
+    decides who binds first (see "Allocation policy between programmes"
+    below); the default, `fixed_priority`, is programme 1 first. A programme
+    ready earlier still binds earlier when nobody else is asking. A site held by another programme's set-up campaign (or a
     fill-finish node held by another's fill-finish step) is skipped; an idle
     site ranks before one running another programme's lot, then attested
     status, sampled fit and id as before (fill-finish: attested status, then
@@ -162,8 +164,40 @@ results exchanged instead of proprietary source documents.
   blocked only because another programme held the node it needed) and
   `lot_contention_wait_days` (the same for its next follow-on lot); an open
   wait counts to the horizon. Waiting on an outage is not contention. Not
-  modelled: pre-emption, reservations or priority-based queue jumping, partial
-  capacity (several lines) within a site, and programme-specific graphs.
+  modelled: pre-emption, reservations, partial capacity (several lines)
+  within a site, and programme-specific graphs.
+- **Allocation policy between programmes.** Who gets a contested
+  drug-substance site or fill-finish node is a governance choice, so it is a
+  named setting (`simulate_programmes(allocation_policy=...)`,
+  `des.py --allocation-policy`, the Monte-Carlo arm field
+  `allocation_policy`, or `run_mc.py --allocation-policy`). Each policy ranks
+  the programmes that have a pending request; ties fall to the next key and
+  finally to programme number:
+  - `fixed_priority` (default, the original rule): programme number.
+  - `first_ready`: earliest request first (first come, first served).
+  - `mission_priority`: highest illustrative weight per programme number,
+    registered in `simulation/fixtures/allocation_policy.json` (programme 2
+    weighted 2, the others 1), then earliest request. Only the order of the
+    weights matters. A run that uses this policy refuses to start while the
+    weights are unregistered, and records them in its report.
+  - `fewest_options`: fewest free eligible nodes, then fewest eligible nodes,
+    then earliest request (a most-constrained-first rule that tends to keep
+    more programmes running in parallel).
+  - `most_delayed`: most set-up contention days already lost, then earliest
+    request (a compensating fairness rule).
+  The policy only orders binding. Set-up work still goes before follow-on lots
+  and lot alternation (fewest lots first) is the same under every policy;
+  there is no pre-emption or reservation. With one programme every policy is
+  the single-programme run, and the default leaves every existing output byte
+  for byte unchanged. Durations come from per-programme named streams, so runs
+  under different policies share common random numbers.
+  `simulation/monte_carlo/compare_policies.py` runs the same replicates once
+  per policy and reports, per policy and arm, the share of programmes within
+  100 days, per-programme first-lot p50/p90, total doses by day 100,
+  contention waits and two fairness measures (the worst programme's share
+  within 100 days and the spread of first-lot days). The trade-offs and caveats
+  are in [allocation policies](allocation-policies.md); the comparison frames
+  options for a decision-maker and recommends no real allocation.
 - A Monte-Carlo runner (`simulation/monte_carlo/run_mc.py`) repeats the network
   model, critical path and single-point-of-failure sweep over many replicates
   and compares experimental arms (federations, in

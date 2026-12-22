@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "synthetic_only": true,
+  "assumptions_note": "Illustrative inputs of the allocation policies in the network model. Only mission_priority reads them. Each programme number gets an illustrative priority weight; only the order matters (higher binds a contested node first), the weights are not shares of capacity. Programme 2 is weighted up to stand for a programme a decision-maker designates as the mission priority (for example one aimed at a novel pathogen). A governance choice for illustration, not a recommendation and not a property of any real programme.",
+  "mission_priority_weights": {
+    "1": 1.0,
+    "2": 2.0,
+    "3": 1.0,
+    "4": 1.0,
+    "5": 1.0
+  }
+}
