@@ -17,7 +17,8 @@
   programme. With two it adds no measurable contention. With three it costs
   about 26 programme-days of waiting, 3,000 doses (about a quarter) and 5
   points of programmes within 100 days.
-- First outside contributions, by @abubokkor-cse (thank you):
+- Contributions from @abubokkor-cse (thank you), the first wave from the
+  simulation-layer starter issues:
   - a test that the MCP documentation lists exactly the server's tools (#68);
   - tests that rejected action transitions leave state and audit data unchanged (#73);
   - an up-to-date README repository layout, with a test that its paths exist (#67);
