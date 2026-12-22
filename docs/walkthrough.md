@@ -24,7 +24,16 @@ python simulation/scenarios/generator.py --seed 7 --nodes 6
 - **What it does.** Samples a pathogen archetype (coarse labels only), a platform decision, nodes offline on Day 0, material shocks and a warning signal, each from its own random stream.
 - **The hidden truth.** The scenario's hidden truth (platform fit) is returned separately and is used only when an exercise is scored.
 
-## 2. Virtual partners
+## 2. Operating states
+
+```sh
+python -m pytest -q simulation/tests/test_operating_states.py
+```
+
+- **What it does.** Derives the network's escalation across the five operating states (`ROUTINE_READINESS`, `ENHANCED_ASSESSMENT`, `STANDBY`, `ACTIVATED_RESPONSE`, `RECOVERY`) from the scenario's warning timing and `simulation/fixtures/operating_policy.json`.
+- **Synthetic authorisers.** Every transition carries a synthetic authoriser id from the policy — it is a simulation, not a real human authorisation.
+
+## 3. Virtual partners
 
 ```sh
 python simulation/twin/federation.py --seed 7 --population regional_mrna_dcvm=2 cmo_fillfinish=1
@@ -33,7 +42,7 @@ python simulation/twin/federation.py --seed 7 --population regional_mrna_dcvm=2 
 - **What they are.** Synthetic manufacturer nodes built from eight archetypes.
 - **What they hold.** Every number is a distribution or an illustrative batch unit, and there is no field for a real capacity figure.
 
-## 3. True state versus attested state
+## 4. True state versus attested state
 
 ```sh
 python simulation/twin/des.py --seed 7
@@ -42,7 +51,7 @@ python simulation/twin/des.py --seed 7
 - **What it does.** The discrete-event network model runs the response to day 180. A site's true state can differ from what it last attested.
 - **False readiness.** Each time a site is attested available while truly offline, the model logs a false-readiness incident.
 
-## 4. Distributions, not single numbers
+## 5. Distributions, not single numbers
 
 ```sh
 python simulation/monte_carlo/run_mc.py --n 280 --base-seed 7 \
@@ -54,23 +63,23 @@ python simulation/monte_carlo/run_mc.py --n 280 --base-seed 7 \
 - **The register.** Every parameter must be in the simulation register (`simulation/register/register.json`), and every metric carries a confidence flag. It is `low` today, because nothing is calibrated.
 - **Sensitivity.** `simulation/monte_carlo/sensitivity.py` ranks which assumptions move the answer.
 
-## 5. The hard rule
+## 6. The hard rule
 
 **No simulated result may move a readiness metric.**
 
 - **Where it lives.** The append-only evidence record (`services/evidence_record/ledger.py`) enforces the rule in code.
 - **How it works.** It refuses VERIFIED to any action whose proposal or evidence is not operational. Operational rows are disabled in this public repository.
 
-## 6. A mock Day-0 exercise
+## 7. A mock Day-0 exercise
 
 ```sh
 python simulation/day0/run_exercise.py --seed 7 --player simulation/fixtures/day0/players/careful.json
 ```
 
 - **What it does.** Plays one scenario with injects: a stale attestation, an unverified self-report, a double-counted fill-finish line, and an overload burst. A scripted player decides at the commit gate.
-- **How it is scored.** The after-action review scores nine dimensions against the hidden truth. Any zero fails the exercise, so a correct answer resting on a stale attestation still fails. Try the `trusting.json` player to see this.
+- **How it is scored.** The after-action review scores nine dimensions against the hidden truth. Any zero fails the exercise, so a correct answer resting on a stale attestation still fails. Try the `trusting.json` player to see this, or `freshness_only.json` to see that declining stale attestations alone still fails when an unverified self-report is approved.
 
-## 7. Nine agent groups over MCP
+## 8. Nine agent groups over MCP
 
 ```sh
 python simulation/agents/run_groups.py --seed 7
@@ -80,7 +89,7 @@ python simulation/mcp_server/server.py --seed 7      # the tool layer on its own
 - **What they do.** Deterministic agent groups read through the simulation MCP server and file PROPOSED actions. They never approve anything.
 - **Connecting a client.** To connect an MCP client such as Claude Code, run `claude mcp add openreadiness-sim -- python simulation/mcp_server/server.py --seed 7`.
 
-## 8. How many days?
+## 9. How many days?
 
 ```sh
 python simulation/query/build.py --print --seed 7

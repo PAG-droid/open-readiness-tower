@@ -56,6 +56,20 @@ def test_approving_the_stale_attestation_fails_even_with_an_in_band_answer(trust
     assert record["decisions"][stale["proposal_id"]] == "approve"
 
 
+def test_freshness_only_player_still_fails_on_unverified_self_report():
+    record, _, _, aar = play("freshness_only", seed=7)
+    score = aar["score"]
+    assert score["passed"] is False
+    assert score["zero_dimensions"] == ["false_readiness_detection"]
+    assert score["dimensions"]["false_readiness_detection"]["score"] == 0
+
+    stale = next(p for p in record["proposals"] if "stale_evidence" in p["flags"])
+    assert record["decisions"][stale["proposal_id"]] == "decline"
+    unverified = next(p for p in record["proposals"] if "unverified_self_report" in p["flags"])
+    assert record["decisions"][unverified["proposal_id"]] == "approve"
+    assert "unverified_self_report" in unverified["flags"]
+
+
 def test_verdict_rule_any_zero_fails_regardless_of_total():
     scores = {d: {"score": 3, "reason": ""} for d in DIMENSIONS}
     assert verdict(scores, CFG.rubric)["passed"] is True

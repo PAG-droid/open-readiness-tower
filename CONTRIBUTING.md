@@ -28,9 +28,9 @@ Each issue explains the problem, relevant files, acceptance criteria, and checks
 Comment with your intended approach so contributors can coordinate. If someone
 is already working on a task, ask how to collaborate or choose another issue.
 
-The first starter issues (#6, #8, #9, #22, #23, #24) cover the planner, the
-action state machine and the readiness benchmark. Starter issues for the
-simulation layer are #56 to #63; each is described in full in
+The earlier starter issues still open (#6, #22, #23, #24) cover the planner
+and the readiness benchmark. Open starter issues for the
+simulation layer are listed, and described in full, in
 [docs/starter-issues-simulation.md](docs/starter-issues-simulation.md).
 
 Try the [synthetic demo](docs/demo.md) to understand current behavior. Use
@@ -62,21 +62,21 @@ repository root; a test checks that each one exists.
 | Newcomer tour | `simulation/tour.py` | [walkthrough](docs/walkthrough.md) |
 | Distributions, named random streams, provenance | `packages/schemas/open_readiness_schemas/simulation.py` | [architecture](docs/architecture.md#current-prototype) |
 | Scenario generator | `simulation/scenarios/generator.py`, `simulation/fixtures/scenario_axes.json` | [walkthrough step 1](docs/walkthrough.md#1-a-synthetic-outbreak-scenario) |
-| Virtual partners | `simulation/twin/federation.py`, `simulation/fixtures/archetypes/` | [walkthrough step 2](docs/walkthrough.md#2-virtual-partners) |
+| Virtual partners | `simulation/twin/federation.py`, `simulation/fixtures/archetypes/` | [walkthrough step 3](docs/walkthrough.md#3-virtual-partners) |
 | Attested-status adapter | `simulation/twin/attestation.py`, `simulation/fixtures/attestation_config.json` | [architecture](docs/architecture.md#current-prototype) |
 | Critical path and single points of failure | `services/constraint_solver/critical_path.py`, `simulation/fixtures/activity_graphs/` | [architecture](docs/architecture.md#current-prototype) |
-| Discrete-event network model | `simulation/twin/des.py`, `simulation/fixtures/twin_config.json` | [walkthrough step 3](docs/walkthrough.md#3-true-state-versus-attested-state) |
-| Monte-Carlo runner | `simulation/monte_carlo/run_mc.py`, `simulation/fixtures/monte_carlo/` | [walkthrough step 4](docs/walkthrough.md#4-distributions-not-single-numbers) |
-| Simulation register | `simulation/register/register.json`, `simulation/register/check.py` | [walkthrough step 4](docs/walkthrough.md#4-distributions-not-single-numbers) |
+| Discrete-event network model | `simulation/twin/des.py`, `simulation/fixtures/twin_config.json` | [walkthrough step 4](docs/walkthrough.md#4-true-state-versus-attested-state) |
+| Monte-Carlo runner | `simulation/monte_carlo/run_mc.py`, `simulation/fixtures/monte_carlo/` | [walkthrough step 5](docs/walkthrough.md#5-distributions-not-single-numbers) |
+| Simulation register | `simulation/register/register.json`, `simulation/register/check.py` | [walkthrough step 5](docs/walkthrough.md#5-distributions-not-single-numbers) |
 | Sensitivity analysis | `simulation/monte_carlo/sensitivity.py` | [architecture](docs/architecture.md#current-prototype) |
-| Evidence record and the hard rule | `services/evidence_record/ledger.py` | [walkthrough step 5](docs/walkthrough.md#5-the-hard-rule) |
-| Operating states | `packages/fsm_engine/open_readiness_fsm/operating_state.py`, `simulation/twin/operating_states.py`, `simulation/fixtures/operating_policy.json` | [architecture](docs/architecture.md#current-prototype) |
+| Evidence record and the hard rule | `services/evidence_record/ledger.py` | [walkthrough step 6](docs/walkthrough.md#6-the-hard-rule) |
+| Operating states | `packages/fsm_engine/open_readiness_fsm/operating_state.py`, `simulation/twin/operating_states.py`, `simulation/fixtures/operating_policy.json` | [walkthrough step 2](docs/walkthrough.md#2-operating-states) |
 | Rule-based behaviour policies | `simulation/behaviour/policy.py`, `simulation/behaviour/validator.py`, `simulation/behaviour/negotiation.py`, `simulation/fixtures/behaviour_policy.json` | [architecture](docs/architecture.md#current-prototype) |
 | Language-model persona (replay-only) | `simulation/behaviour/llm_policy.py`, `simulation/behaviour/requalify.py` | [architecture](docs/architecture.md#current-prototype) |
-| Mock Day-0 exercise | `simulation/day0/`, `simulation/fixtures/day0/` | [walkthrough step 6](docs/walkthrough.md#6-a-mock-day-0-exercise) |
+| Mock Day-0 exercise | `simulation/day0/`, `simulation/fixtures/day0/` | [walkthrough step 7](docs/walkthrough.md#7-a-mock-day-0-exercise) |
 | Simulation MCP server | `simulation/mcp_server/server.py` | [MCP simulation server](docs/mcp-simulation.md) |
-| Nine agent groups | `simulation/agents/`, `simulation/fixtures/agents/` | [walkthrough step 7](docs/walkthrough.md#7-nine-agent-groups-over-mcp) |
-| "How many days?" query page | `simulation/query/build.py`, `docs/query.html` | [walkthrough step 8](docs/walkthrough.md#8-how-many-days) |
+| Nine agent groups | `simulation/agents/`, `simulation/fixtures/agents/` | [walkthrough step 8](docs/walkthrough.md#8-nine-agent-groups-over-mcp) |
+| "How many days?" query page | `simulation/query/build.py`, `docs/query.html` | [walkthrough step 9](docs/walkthrough.md#9-how-many-days) |
 | Local dashboard, roles, critical-path and supply-chain views | `apps/control-dashboard/server.py`, `simulation/fixtures/dashboard/roles.json` | [dashboard](docs/dashboard.md) |
 
 ## Rules for simulation changes
