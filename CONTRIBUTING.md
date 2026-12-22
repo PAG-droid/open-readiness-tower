@@ -29,11 +29,9 @@ Comment with your intended approach so contributors can coordinate. If someone
 is already working on a task, ask how to collaborate or choose another issue.
 
 The first starter issues (#6, #8, #9, #22, #23, #24) cover the planner, the
-action state machine and the readiness benchmark. Starter tasks for the
-simulation layer are described in
-[docs/starter-issues-simulation.md](docs/starter-issues-simulation.md). If a
-task there has not yet been posted as an issue, open one that quotes it before
-you start, so the maintainer can confirm the scope.
+action state machine and the readiness benchmark. Starter issues for the
+simulation layer are #56 to #63; each is described in full in
+[docs/starter-issues-simulation.md](docs/starter-issues-simulation.md).
 
 Try the [synthetic demo](docs/demo.md) to understand current behavior. Use
 [Q&A](https://github.com/PAG-droid/open-readiness-tower/discussions/categories/q-a)
