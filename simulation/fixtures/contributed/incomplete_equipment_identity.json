@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "synthetic_only": true,
+  "base_case": "06_successful_recovery",
+  "base_sha256": "ed4ab324373498bdf95c7e7fc8c44518078a3dd653d5ca9664383b7116d7a53c",
+  "checkpoint_day": 50,
+  "title": "Incomplete equipment-identity mapping on backup slot",
+  "explanation": "Setting slot_backup.resource_id to null makes the underlying equipment unresolved: no facility ID or slot name may silently stand in for a canonical equipment ID, so program_beta becomes UNKNOWN with MISSING_RESOURCE. Note: this covers missing identity only; two distinct IDs secretly naming the same physical equipment are not detected by the current planner.",
+  "expected_allocated": 1,
+  "changes": [
+    {
+      "collection": "offers",
+      "record_id": "slot_backup",
+      "field": "resource_id",
+      "value": null
+    }
+  ]
+}

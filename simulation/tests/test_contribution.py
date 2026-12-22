@@ -106,3 +106,18 @@ def test_cli_rejects_oversized_input(tmp_path):
     with pytest.raises(SystemExit) as exc:
         main([str(path), "--output", str(tmp_path / "out")])
     assert exc.value.code == 2 and not (tmp_path / "out").exists()
+
+
+def test_contributed_incomplete_equipment_identity():
+    path = FIXTURES.parent / "contributed" / "incomplete_equipment_identity.json"
+    proposal = Proposal.model_validate_json(path.read_text(encoding="utf-8"))
+    _, result = evaluate(proposal)
+    assert result["expectation_matches"] is True
+    assert result["observed_allocated"] == 1
+    assert result["result"]["allocations"] == {"program_alpha": "slot_alpha"}
+    assert result["result"]["unresolved"] == [{"candidate_id": "program_beta", "state": "UNKNOWN"}]
+    beta_backup = next(
+        a for a in result["result"]["assessments"]
+        if a["candidate_id"] == "program_beta" and a["slot_id"] == "slot_backup"
+    )
+    assert "MISSING_RESOURCE" in {r["code"] for r in beta_backup["reasons"]}
