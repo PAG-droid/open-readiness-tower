@@ -8,6 +8,7 @@
 - [Reviewer questions and independent reproduction](reviewer-guide.md)
 - [Ready-to-share contributor announcements](outreach.md)
 - [Ten-minute walkthrough of the simulation layer](walkthrough.md)
+- [Evidence record schema and guarantees](evidence-record.md)
 - [Starter tasks on the simulation layer (issues #56-#63)](starter-issues-simulation.md)
 - [Architecture and implementation status](architecture.md)
 - [Project overview and setup](../README.md)
