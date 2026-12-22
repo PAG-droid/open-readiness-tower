@@ -2,9 +2,10 @@
 
 `simulation/mcp_server/server.py` is the tool layer that agent groups call
 (implementation plan step 3). In simulation mode it answers over a synthetic
-federation. A production adapter would implement the same tool contracts
-against attested status from willing partners, behind a federation gate and
-outside this public repository.
+federation. In production the control layer would assemble that view from
+many partner-side connectors, each answering for its own site under the
+[partner connector contract](connector-contract.md), behind a federation gate
+and outside this public repository.
 
 Every response is labelled `provenance: simulated` and
 `rests_on_synthetic_nodes: true`. Nothing it returns is real capacity, and no
