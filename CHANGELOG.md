@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Measure and bound the human decision load in the mock Day-0 exercise
+  (design failure mode 5; `docs/decision-load.md`). Proposals map to the
+  accountable agent-group lead in the dashboard role book (exercise director as
+  fallback); decisions required, put, delayed and deferred, queue length and
+  peak per role per day are recorded with the outcome and in the after-action
+  review, against a registered, illustrative envelope (`decision_load.*`). Burst
+  triage is now a choice of `priority_cap` (default, unchanged behaviour),
+  `per_role_daily_cap` and `batch_low_priority`; the rubric's overload-handling
+  score reads the measured load (default scores unchanged).
+  `simulation/day0/compare_triage.py` compares the policies for seed 7 and the
+  three scripted players, with an optional constructed stress burst. The
+  dashboard queue shows pending proposals per role beside the envelope. Published
+  artefacts are unchanged.
 - Sign attestations with synthetic per-site keys and verify them (partner
   connector contract 0.2.0). Each synthetic site has a deterministic Ed25519
   key derived from the seed (`simulation/twin/signing_keys.py`; never a real

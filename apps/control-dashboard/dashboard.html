@@ -46,6 +46,7 @@ th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 
 <h2>Decision queue</h2>
 <p id="status" role="status" aria-live="polite"></p>
+<p class="note" id="queue-load"></p>
 <table id="queue-table"><caption>Proposed actions (simulated)</caption><thead><tr><th>Group</th><th>Proposal</th><th>Why</th><th>State</th><th>Your reason and decision</th></tr></thead><tbody id="queue"></tbody></table>
 
 <h2>Critical path</h2>
@@ -279,6 +280,9 @@ async function show(seed) {
   $('pending').textContent = s.decision_queue.filter(q => q.state === 'PROPOSED').length;
   $('blocking').textContent = 'Blocking at the horizon: ' + (Object.entries(s.blockers).map(([k, v]) => k + ' (' + v + ' runs)').join(', ') || 'nothing');
   renderQueue(s.decision_queue);
+  const ql = s.queue_load;
+  $('queue-load').textContent = 'Pending per role: ' + (ql.pending_by_role.map(r => r.role + ' ' + r.pending + (r.above_envelope ? ' (above envelope)' : '')).join(', ') || 'none')
+    + '. Illustrative decision-load envelope: ' + ql.envelope_per_role_per_day + ' decisions per role per day.';
   await drawGraph(seed);
   await drawSupplyChain(seed);
   const ev = await getJSON('/api/evidence');

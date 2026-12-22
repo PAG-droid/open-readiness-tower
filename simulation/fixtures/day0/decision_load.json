@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "synthetic_only": true,
+  "note": "Illustrative human decision-load envelope and triage-policy settings for the mock Day-0 exercise (design failure mode 5, human overload; Part VIII decision-load envelope). The envelope is a governance choice, not a measured human limit; every value is synthetic and uncalibrated.",
+  "envelope": {"max_decisions_per_role_per_day": 4},
+  "kind_groups": {"reservation": "vaccine_platform_readiness", "fill_finish": "manufacturing_supply"},
+  "priority_cap": {"surface_cap": 5},
+  "per_role_daily_cap": {"cap_per_role_per_day": 4, "deferral_horizon_days": 2},
+  "batch_low_priority": {"batch_priority_at_least": 3, "min_batch_size": 2}
+}

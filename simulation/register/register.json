@@ -1732,6 +1732,46 @@
       "value_sha256": "e21fcc3d8ea22f058e87551060fbe3e36d1cb3494a34628f29dabfb2d677d660"
     },
     {
+      "id": "decision_load.batch_low_priority",
+      "kind": "decision_load_policy",
+      "source": "Illustrative human decision-load envelope or triage-policy setting for the mock Day-0 exercise (a governance choice; docs/decision-load.md). Not a measured human limit.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "a7b990bc9bf7b1d4c988f117daa09ac3bc40534652110305aef6afc41e263ac0"
+    },
+    {
+      "id": "decision_load.envelope",
+      "kind": "decision_load_policy",
+      "source": "Illustrative human decision-load envelope or triage-policy setting for the mock Day-0 exercise (a governance choice; docs/decision-load.md). Not a measured human limit.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "bfb6b74b648edddc6ec598d2cbe14f175c6ed6dd08f2dc55bf7bd66b867835c7"
+    },
+    {
+      "id": "decision_load.kind_groups",
+      "kind": "decision_load_policy",
+      "source": "Illustrative human decision-load envelope or triage-policy setting for the mock Day-0 exercise (a governance choice; docs/decision-load.md). Not a measured human limit.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "be550d435281e5969e1a396933f094f7583c4c5324c367ad226a1fa7fe3e6cd4"
+    },
+    {
+      "id": "decision_load.per_role_daily_cap",
+      "kind": "decision_load_policy",
+      "source": "Illustrative human decision-load envelope or triage-policy setting for the mock Day-0 exercise (a governance choice; docs/decision-load.md). Not a measured human limit.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "b13a78a54381f15d2f350a6541f2b7c6d7f90e044b6c167751b5e0ed088b17cb"
+    },
+    {
+      "id": "decision_load.priority_cap",
+      "kind": "decision_load_policy",
+      "source": "Illustrative human decision-load envelope or triage-policy setting for the mock Day-0 exercise (a governance choice; docs/decision-load.md). Not a measured human limit.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "7025c8f55a0c818d393747b58529cfdd58d0b9fbb1dd2ff8bb7f922da9a4d935"
+    },
+    {
       "id": "graph.reference_100d_sampled.analytical_release.dependencies",
       "kind": "activity_graph",
       "source": "Illustrative 100-day reference activity graph (design worked example). Planning assumption, not a programme estimate.",

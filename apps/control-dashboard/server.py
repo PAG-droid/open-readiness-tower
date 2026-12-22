@@ -61,6 +61,7 @@ from open_readiness_schemas.models import ActionRecord, ActionState  # noqa: E40
 from services.constraint_solver.critical_path import DEFAULT_WINDOW_DAYS, ResourceState, solve, spof_sweep  # noqa: E402
 from services.evidence_record.ledger import EvidenceLedger  # noqa: E402
 from simulation.agents.groups import run_all  # noqa: E402
+from simulation.day0.decision_load import load_decision_load_config  # noqa: E402
 from simulation.mcp_server.server import SimulationSession, build_server  # noqa: E402
 from simulation.query.build import view  # noqa: E402
 from simulation.twin.attestation import attested_status, attests, node_evidence, node_status  # noqa: E402
@@ -162,6 +163,20 @@ def day0_attestation(session: SimulationSession, node) -> tuple:
     return node_status(session.scenario, node.id, 0), node_evidence(node, draw, session.scenario, 0, session.att)
 
 
+def queue_load(queue: Sequence[dict], ceiling: int) -> dict:
+    """Pending decisions per required role, beside the Day-0 decision-load envelope (docs/decision-load.md).
+
+    The queue is a standing list, not a day, so this is a reading aid, not an envelope check.
+    """
+    pending: Dict[str, int] = {}
+    for q in queue:
+        if q["state"] == "PROPOSED":
+            pending[q["required_role"]] = pending.get(q["required_role"], 0) + 1
+    return {"label": "SYNTHETIC / ILLUSTRATIVE: pending proposals per role; envelope is an illustrative governance choice",
+            "envelope_per_role_per_day": ceiling,
+            "pending_by_role": [{"role": r, "pending": n, "above_envelope": n > ceiling} for r, n in sorted(pending.items())]}
+
+
 class Dashboard:
     """State behind the dashboard: one evidence record, one simulated session per scenario."""
 
@@ -169,6 +184,7 @@ class Dashboard:
                  replicates: int = 30, roles: Optional[RoleBook] = None):
         self.ledger = ledger or EvidenceLedger()
         self.roles = roles or load_roles()
+        self.envelope = load_decision_load_config().envelope.max_decisions_per_role_per_day
         self.sessions: Dict[int, SimulationSession] = {}
         self.views: Dict[int, dict] = {}
         for seed in seeds:
@@ -199,6 +215,7 @@ class Dashboard:
         data = dict(self.views[seed])
         data["decision_queue"] = [dict(q, state=self.state_of(q["action_id"]),
                                        required_role=f"approver:{q['group']}") for q in data["decision_queue"]]
+        data["queue_load"] = queue_load(data["decision_queue"], self.envelope)
         return data
 
     def graph(self, seed: int) -> dict:

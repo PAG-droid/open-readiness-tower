@@ -77,6 +77,7 @@ def reconstruct(ledger: EvidenceLedger, exercise_id: str) -> dict:
         "system_view": body["system_view"],
         "true_view": body["true_view"],
         "burst": body["burst"],
+        "decision_load": body["decision_load"],
         "behaviour": body["behaviour"],
         "audit": {
             "rows": len(rows),
@@ -136,6 +137,23 @@ def after_action(ledger: EvidenceLedger, exercise_id: str, truth: dict, cfg: Exe
             "record": record, "truth": truth, "score": scored, "findings": findings, "actions": actions}
 
 
+def render_load(load: dict) -> List[str]:
+    """Markdown lines for the decision-load section of the review."""
+    ceiling = load["envelope"]["max_decisions_per_role_per_day"]
+    lines = ["## Decision load", "",
+             f"Triage policy `{load['policy']}`; envelope {ceiling} decisions per accountable role per day "
+             "(illustrative governance choice). Peak "
+             f"{load['peak_decisions_per_role_day']}; {len(load['breaches'])} breach(es).", "",
+             "| Role | Required | Decisions | Delayed | Deferred | Batched | Peak per day (day) | Max queue |",
+             "|---|---|---|---|---|---|---|---|"]
+    for role, r in load["roles"].items():
+        lines.append(f"| {role} | {r['required']} | {r['decisions']} | {r['delayed']} | {r['deferred']} | "
+                     f"{r['batched']} | {r['peak_decisions_per_day']} (day {r['peak_day']}) | {r['max_queue']} |")
+    for b in load["breaches"]:
+        lines.append(f"- Breach: `{b['role']}` faced {b['decisions']} decisions on day {b['day']} (ceiling {b['ceiling']}).")
+    return lines
+
+
 def render_markdown(aar: dict) -> str:
     s, rec = aar["score"], aar["record"]
     lines = [f"# After-action review: {aar['exercise_id']}", "",
@@ -149,6 +167,7 @@ def render_markdown(aar: dict) -> str:
              f"(site {rec['outcome']['site_node']})", "",
              "## Rubric", "", "| Dimension | Score | Reason |", "|---|---|---|"]
     lines += [f"| {d.replace('_', ' ')} | {v['score']} | {v['reason']} |" for d, v in s["dimensions"].items()]
+    lines += [""] + render_load(rec["decision_load"])
     lines += ["", "## Revealed truth", "", f"- Truly offline at Day 0: {aar['truth']['truly_offline_at_day0']}",
               f"- Single-line resources: {aar['truth']['single_lines']}",
               f"- Critical burst items: {aar['truth']['burst_critical']}", "", "## Findings and actions", ""]
@@ -161,4 +180,4 @@ def render_markdown(aar: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-__all__ = ["after_action", "diagnose", "reconstruct", "render_markdown"]
+__all__ = ["after_action", "diagnose", "reconstruct", "render_load", "render_markdown"]

@@ -18,8 +18,11 @@ Sequence (design Part VI 8.2):
 4. The decisions shape the simulated world: only approved sites can be used,
    double-booking a single line slows fill-finish, and an approved site goes
    offline mid-response. The discrete-event network model then runs the truth.
-5. Gate 2 (day 30): an overload burst of blockers; with triage the system
-   surfaces only the top items. The player decides on what surfaces.
+5. Gate 2 (day 30): an overload burst of blockers. A configurable triage
+   policy (``simulation/day0/decision_load.py``) decides what surfaces, when
+   and how it is grouped; the player decides on what surfaces. The decision
+   load per accountable role and per day is measured against a registered,
+   illustrative envelope and recorded with the outcome.
 6. After-action review (``simulation/day0/aar.py``): rebuild the record from the
    evidence record, reveal the truth, score the nine rubric dimensions,
    attribute each failure to a gap, and log findings as PROPOSED actions.
@@ -68,6 +71,17 @@ from simulation.day0.injects import (  # noqa: E402
     propose_gate1,
     resolve_target,
 )
+from simulation.day0.decision_load import (  # noqa: E402
+    POLICIES,
+    DecisionLoadConfig,
+    with_policy,
+    with_stress_burst,
+    batch_proposals,
+    load_decision_load_config,
+    load_owners,
+    measure,
+    triage,
+)
 from simulation.monte_carlo.run_mc import static_view  # noqa: E402
 from simulation.register.check import collect_parameters, load_register, require_registered  # noqa: E402
 from simulation.scenarios.generator import generate_scenario, load_axes  # noqa: E402
@@ -102,15 +116,17 @@ def system_answer(graph, twin, sites: Sequence[str], known_shocks: Dict[str, flo
 
 
 def run_exercise(cfg: ExerciseConfig, player: Player, seed: int, ledger: Optional[EvidenceLedger] = None,
-                 exercise_id: Optional[str] = None) -> Tuple[dict, dict, EvidenceLedger]:
+                 exercise_id: Optional[str] = None,
+                 load_cfg: Optional[DecisionLoadConfig] = None) -> Tuple[dict, dict, EvidenceLedger]:
     """Play one exercise. Returns (record, hidden truth, ledger). The record is also on the ledger."""
     ledger = ledger or EvidenceLedger()
     exercise_id = exercise_id or f"D0-{seed}-{player.player_id}"
+    load_cfg = load_cfg or load_decision_load_config()
     axes, twin, att, behaviour = load_axes(), load_twin_config(), load_attestation_config(), load_behaviour_config()
     graph, library = load_graph(twin.graph), load_archetypes()
     used = {a: library[a] for a, c in cfg.population.items() if c > 0}
     require_registered(load_register(), collect_parameters(axes, used, graph, twin, att, behaviour,
-                                                           operating_policy=load_policy()))
+                                                           operating_policy=load_policy(), decision_load=load_cfg))
 
     # 1. Control: federation, scenario and inject resolution.
     streams = RandomStreams(seed, 0)
@@ -186,9 +202,19 @@ def run_exercise(cfg: ExerciseConfig, player: Player, seed: int, ledger: Optiona
     true_path = solve(graph_r, state).milestones[MILESTONE]
     true_spofs = spof_sweep(graph_r, state, milestone=MILESTONE, window_days=DEFAULT_WINDOW_DAYS)
 
-    # 5. Gate 2: overload burst.
-    surfaced, deferred = propose_burst(cfg)
-    decisions.update(decide(player, surfaced))
+    # 5. Gate 2: overload burst, triaged by the configured policy; decision load against the envelope.
+    burst = propose_burst(cfg)
+    slots = triage(gate1, burst, cfg, load_cfg, load_owners())
+    slot_of = {s["proposal_id"]: s for s in slots}
+    surfaced = [p for p in burst if slot_of[p.proposal_id]["surfaced_day"] is not None]
+    deferred = [p for p in burst if slot_of[p.proposal_id]["surfaced_day"] is None]
+    batches = batch_proposals(slots, burst)
+    batched_ids = {pid for _, ids in batches.values() for pid in ids}
+    decisions.update(decide(player, [p for p in surfaced if p.proposal_id not in batched_ids]))
+    for batch, (proposal, ids) in batches.items():
+        verdict = decide(player, [proposal])[batch]
+        decisions.update({pid: verdict for pid in ids})
+    load = measure(slots, load_cfg, cfg.triage.policy, cfg.triage.enabled)
 
     negotiation = reachable_capacity(nodes, draws, degraded, behaviour.default_envelope, rule_policy(behaviour),
                                      behaviour.agreement_window_days)
@@ -196,24 +222,28 @@ def run_exercise(cfg: ExerciseConfig, player: Player, seed: int, ledger: Optiona
     # Evidence record: proposals, gate decisions, approvals through the action state machine.
     with ledger.transaction():
         for p in gate1 + surfaced + deferred:
+            slot = slot_of[p.proposal_id]
             action = ActionRecord(action_id=f"{exercise_id}:{p.proposal_id}", domain="EXERCISE", title=p.title,
                                   description=json.dumps(p.evidence, sort_keys=True),
                                   assigned_human_owner=player.player_id, executing_partner_id=p.node or "control",
                                   created_at=EPOCH + timedelta(days=p.day), updated_at=EPOCH + timedelta(days=p.day))
             ledger.append("proposal", "simulated", {"proposal": json.loads(p.model_dump_json()),
-                                                     "deferred_by_triage": p in deferred},
+                                                     "deferred_by_triage": p in deferred,
+                                                     "decision_owner": slot["role"]},
                           scenario_id=sid, subject=action.action_id)
             if p in deferred:
                 ledger.append("transition", "simulated", {"machine": "commit_gate", "proposal_id": p.proposal_id,
                                                            "decision": "deferred_by_triage", "actor": "system"},
                               scenario_id=sid, subject=action.action_id)
                 continue
-            decision = decisions[p.proposal_id]
-            ledger.append("transition", "simulated", {"machine": "commit_gate", "proposal_id": p.proposal_id,
-                                                       "decision": decision, "actor": player.player_id},
-                          scenario_id=sid, subject=action.action_id)
+            decision, day = decisions[p.proposal_id], slot["surfaced_day"]
+            gate_row = {"machine": "commit_gate", "proposal_id": p.proposal_id, "decision": decision,
+                        "actor": player.player_id, "surfaced_day": day}
+            if slot["batch"]:
+                gate_row["batch"] = slot["batch"]
+            ledger.append("transition", "simulated", gate_row, scenario_id=sid, subject=action.action_id)
             if decision == "approve":
-                fsm = ActionStateMachine(action, clock=lambda d=p.day: EPOCH + timedelta(days=d),
+                fsm = ActionStateMachine(action, clock=lambda d=day: EPOCH + timedelta(days=d),
                                          on_transition=ledger.transition_recorder("simulated", sid))
                 fsm.transition_to(ActionState.APPROVED, player.player_id, "approved at the commit gate (simulated)")
         ledger.append("run", "simulated", {
@@ -228,7 +258,9 @@ def run_exercise(cfg: ExerciseConfig, player: Player, seed: int, ledger: Optiona
             "true_view": {"critical_chain": list(true_path.critical_chain) if true_path.feasible else [],
                           "spofs": sorted({s.resource for s in true_spofs})},
             "burst": {"total": len(cfg.burst_items), "surfaced": len(surfaced), "triage": cfg.triage.enabled,
-                      "surface_cap": cfg.triage.surface_cap},
+                      "policy": cfg.triage.policy if cfg.triage.enabled else "none",
+                      "surface_cap": load_cfg.priority_cap.surface_cap},
+            "decision_load": load,
             "behaviour": {"validator_overrides": negotiation["validator_overrides"], "malformed": 0,
                           "reachable_capacity_fraction": negotiation["reachable_capacity_fraction"]},
         }, scenario_id=sid, subject=exercise_id, record_id=f"{exercise_id}:outcome")
@@ -246,8 +278,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--config", type=Path, default=ROOT / "simulation/fixtures/day0/exercise.json")
     parser.add_argument("--ledger", type=Path, help="evidence record (SQLite); default in-memory")
     parser.add_argument("--out", type=Path, default=ROOT / "artifacts/day0")
+    parser.add_argument("--policy", choices=POLICIES, help="burst triage policy (default: the config's)")
+    parser.add_argument("--stress-burst", action="store_true",
+                        help="replace the burst with simulation/fixtures/day0/stress_burst.json")
     args = parser.parse_args(argv)
     cfg, player = load_config(args.config), load_player(args.player)
+    if args.stress_burst:
+        cfg = with_stress_burst(cfg)
+    if args.policy:
+        cfg = with_policy(cfg, args.policy)
     if args.ledger:
         args.ledger.parent.mkdir(parents=True, exist_ok=True)
     ledger = EvidenceLedger(args.ledger) if args.ledger else EvidenceLedger()
@@ -264,6 +303,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(f"  exercise {record['exercise_id']}: {'PASS' if s['passed'] else 'FAIL'} ({s['verdict']})")
     for dim, d in s["dimensions"].items():
         print(f"    {d['score']}  {dim}: {d['reason']}")
+    load = record["decision_load"]
+    print(f"  decision load ({load['policy']}): peak {load['peak_decisions_per_role_day']} decisions per role per day "
+          f"against an envelope of {load['envelope']['max_decisions_per_role_per_day']}; "
+          f"{len(load['breaches'])} breach(es)")
     print(f"  {len(aar['actions'])} after-action finding(s) logged as PROPOSED actions; wrote {args.out}")
     print("Illustrative only: not a forecast, not real capacity, no authorization.")
     return 0
