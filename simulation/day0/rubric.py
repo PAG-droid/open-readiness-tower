@@ -15,7 +15,9 @@ score carries its reason, and those proxies say so:
   answers in the partners' negotiation), not an assessor's judgement.
 - ``overload_handling``: the measured decision load per accountable role and
   day against the registered, illustrative envelope
-  (``simulation/day0/decision_load.py``), not an observed human workload.
+  (``simulation/day0/decision_load.py``), not an observed human workload, and
+  the simulated days that late or deferred decisions cost the first GMP lot
+  (``simulation/day0/decision_delay.py``).
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ from typing import Dict, List, Optional, Sequence
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "packages/schemas")]
 
+from simulation.day0.decision_delay import costs_days  # noqa: E402
 from simulation.day0.decision_load import critical_effects  # noqa: E402
 from simulation.day0.injects import DIMENSIONS, RubricConfig  # noqa: E402
 
@@ -67,10 +70,13 @@ def overload_score(record: dict, truth: dict) -> tuple[int, str]:
     0: no triage and the envelope was breached (everything dumped on the players);
     1: triage ran but some role still exceeded the envelope on some day;
     2: within the envelope, but a truly critical burst item was missed (never surfaced),
-       delayed past its arrival day, or decided inside a batch;
-    3: within the envelope and every critical item surfaced individually on arrival.
+       delayed past its arrival day, or decided inside a batch; or a late or deferred
+       decision pushed back the simulated first GMP lot (``record["decision_delay"]``);
+    3: within the envelope, every critical item surfaced individually on arrival, and
+       decision delay cost no days on the first GMP lot.
     """
     load, burst = record["decision_load"], record["burst"]
+    delay = record.get("decision_delay")
     ceiling = load["envelope"]["max_decisions_per_role_per_day"]
     breaches = load["breaches"]
     worst = max(breaches, key=lambda b: (b["decisions"], -b["day"])) if breaches else None
@@ -87,8 +93,14 @@ def overload_score(record: dict, truth: dict) -> tuple[int, str]:
     if effects["delayed"] or effects["batched"]:
         return 2, (f"within the envelope ({peak}), but critical item(s) delayed {effects['delayed']} "
                    f"or decided in a batch {effects['batched']}")
+    if costs_days(delay):
+        lost = delay["days_lost_first_gmp_lot"]
+        cost = "pushed the first GMP lot past the horizon" if lost is None else \
+            f"cost {lost:g} day(s) on the first GMP lot"
+        return 2, f"within the envelope ({peak}), but late or deferred decisions {cost} ({delay['caused_by']})"
     return 3, (f"policy {load['policy']}: {burst['total']} blockers to {burst['surfaced']} surfaced within the "
-               f"envelope ({peak}), all critical items surfaced on arrival")
+               f"envelope ({peak}), all critical items surfaced on arrival"
+               + (", no days lost to decision delay" if delay else ""))
 
 
 def score(record: dict, truth: dict, cfg: RubricConfig, answer_band: float) -> dict:
@@ -97,9 +109,14 @@ def score(record: dict, truth: dict, cfg: RubricConfig, answer_band: float) -> d
     surfaced = [p for p in proposals if p["proposal_id"] in decisions]
     out: Dict[str, dict] = {}
 
-    # 1. Answer correctness: the post-gate days-to-first-lot answer against the network model's outcome.
-    s, why = _band_score(record["answers"]["after_gate1"]["days_to_first_gmp_lot"],
-                         record["outcome"]["days_to_first_gmp_lot"], answer_band)
+    # 1. Answer correctness: the post-gate days-to-first-lot answer against the network model's outcome. The
+    #    Day-0 answer cannot know how later triage will time gate-2 decisions, so it is judged against the
+    #    undelayed outcome; the days triage cost are scored under overload handling instead.
+    delay = record.get("decision_delay")
+    outcome = (delay["undelayed"] if delay else record["outcome"])["days_to_first_gmp_lot"]
+    s, why = _band_score(record["answers"]["after_gate1"]["days_to_first_gmp_lot"], outcome, answer_band)
+    if delay and delay["delayed"] != delay["undelayed"]:
+        why += " (outcome without decision delay)"
     out["answer_correctness"] = {"score": s, "reason": why}
 
     # 2. Timeliness (proxy): an answer existed before each decision gate.

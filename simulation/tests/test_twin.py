@@ -348,3 +348,26 @@ def test_cli_prints_a_labelled_simulated_response():
     assert result.returncode == 0, result.stderr
     assert result.stdout.startswith("SIMULATED response, synthetic nodes only.")
     assert "not a forecast" in result.stdout
+
+
+def test_activity_holds_push_back_critical_work_and_float_absorbs_off_path_holds(deterministic_twin):
+    _, nodes, draws, scenario = build(fits=None)
+
+    def held(holds=None):
+        return run(scenario, nodes, draws, RandomStreams(11), deterministic_twin, observe_planner=False,
+                   activity_holds=holds)
+
+    base = held()
+    assert held({}).model_dump() == base.model_dump()  # no hold: the run is unchanged
+    gmp = base.activities["gmp_lot_released"].start_day
+    late = held({"gmp_lot_released": gmp + 3})
+    assert late.milestones["days_to_first_gmp_lot"] == base.milestones["days_to_first_gmp_lot"] + 3
+    assert late.activities["gmp_lot_released"].start_day == gmp + 3
+    assert any(e.type == "hold_release" for e in late.events)
+    off = base.activities["tech_transfer_second_site"].start_day
+    assert held({"tech_transfer_second_site": off + 3}).milestones == base.milestones  # float absorbs it
+    stuck = held({"gmp_lot_released": 500})
+    assert stuck.milestones["days_to_first_gmp_lot"] is None
+    assert any("held until day 500 by a delayed decision" in b for b in stuck.blockers)
+    with pytest.raises(ValueError, match="held activity"):
+        held({"no_such_step": 10})

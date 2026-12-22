@@ -6,9 +6,15 @@
 Runs the exercise once per triage policy (plus "none", no triage) and per
 scripted player (careful, trusting, rubber_stamp), and reports for each policy
 the decision load (decisions put to the accountable roles, peak decisions per
-role per day, envelope breaches, delayed and deferred items) and, per player,
-the rubric's overload-handling and human-decision-quality scores and the
-verdict. The load measure is player-independent; the scores are not.
+role per day, envelope breaches, delayed and deferred items), what the late
+or deferred decisions cost the simulated response (days lost on the first GMP
+lot, the first-lot day and illustrative doses by day 100 with and without the
+delays, and the items that caused it; ``simulation/day0/decision_delay.py``)
+and, per player, the rubric's overload-handling and human-decision-quality
+scores and the verdict. The load measure is player-independent; the scores are
+not, and neither is the response, because each player's gate-1 decisions shape
+the simulated world. The table's time columns are for the first player listed
+(careful by default); every player's figures are in the JSON.
 
 Deterministic for a given seed; synthetic, illustrative, uncalibrated. Not a
 forecast, not a measured human workload, authorizes nothing.
@@ -38,6 +44,15 @@ from simulation.day0.run_exercise import run_exercise  # noqa: E402
 LABEL = "SYNTHETIC / ILLUSTRATIVE / provenance: simulated"
 PLAYERS = ("careful", "trusting", "rubber_stamp")
 PLAYER_DIR = ROOT / "simulation/fixtures/day0/players"
+DOSE_DAY = 100  # the 100-day reference window (critical_path.DEFAULT_WINDOW_DAYS), as on the outcome row
+
+
+def _day(value) -> str:
+    return "none by horizon" if value is None else f"{value:.1f}"
+
+
+def _n(value) -> str:
+    return "-" if value is None else f"{value:g}"
 
 
 def variants(cfg: ExerciseConfig) -> Dict[str, ExerciseConfig]:
@@ -48,7 +63,7 @@ def variants(cfg: ExerciseConfig) -> Dict[str, ExerciseConfig]:
 def compare(cfg: ExerciseConfig, seed: int, players: Sequence[str] = PLAYERS) -> dict:
     rows: List[dict] = []
     for policy, variant in variants(cfg).items():
-        load, effects, per_player = None, None, {}
+        load, effects, per_player, delays = None, None, {}, {}
         for name in players:
             record, truth, ledger = run_exercise(variant, load_player(PLAYER_DIR / f"{name}.json"), seed)
             aar = after_action(ledger, record["exercise_id"], truth, variant)
@@ -56,9 +71,13 @@ def compare(cfg: ExerciseConfig, seed: int, players: Sequence[str] = PLAYERS) ->
             load = record["decision_load"]
             effects = critical_effects(load, record["proposals"], truth)
             dims = aar["score"]["dimensions"]
+            delays[name] = delay = record["decision_delay"]
             per_player[name] = {"overload_handling": dims["overload_handling"]["score"],
                                 "human_decision_quality": dims["human_decision_quality"]["score"],
-                                "passed": aar["score"]["passed"]}
+                                "passed": aar["score"]["passed"],
+                                "days_lost_first_gmp_lot": delay["days_lost_first_gmp_lot"],
+                                "days_to_first_gmp_lot": delay["delayed"]["days_to_first_gmp_lot"]}
+        ref = delays[players[0]]
         rows.append({
             "policy": policy,
             "decisions": load["totals"]["decisions"], "items": load["totals"]["required"],
@@ -70,10 +89,13 @@ def compare(cfg: ExerciseConfig, seed: int, players: Sequence[str] = PLAYERS) ->
             "critical_missed": effects["missed"], "critical_delayed": effects["delayed"],
             "critical_batched": effects["batched"],
             "relevant_deferred": effects["relevant_deferred"], "relevant_delayed": effects["relevant_delayed"],
+            "time_cost": {"player": players[0], "undelayed": ref["undelayed"], "delayed": ref["delayed"],
+                          "days_lost_first_gmp_lot": ref["days_lost_first_gmp_lot"],
+                          "days_lost_by_role": ref["days_lost_by_role"], "caused_by": ref["caused_by"]},
             "players": per_player,
         })
     return {"label": LABEL, "seed": seed, "envelope": load["envelope"], "burst_items": len(cfg.burst_items),
-            "policies": rows}
+            "deferred_wait_days": ref["deferred_wait_days"], "policies": rows}
 
 
 def render(result: dict, title: str) -> str:
@@ -84,19 +106,28 @@ def render(result: dict, title: str) -> str:
              "accountable role per day (an illustrative governance choice, not a measured human limit). "
              "Not a forecast; authorizes nothing.", "",
              "| Policy | Decisions (items) | Peak per role-day | Breaches | Delayed | Deferred | Batched | Critical missed / delayed / batched | Relevant deferred / delayed | "
+             f"Days lost ({players[0]}) | First GMP lot, day | Doses by day {DOSE_DAY} | Caused by | "
              + " | ".join(f"{p}: overload, quality, verdict" for p in players) + " |",
-             "|---|---|---|---|---|---|---|---|---|" + "---|" * len(players)]
+             "|---|---|---|---|---|---|---|---|---|---|---|---|---|" + "---|" * len(players)]
+    doses = f"illustrative_doses_by_day_{DOSE_DAY}"
     for r in result["policies"]:
         crit = f"{len(r['critical_missed'])} / {len(r['critical_delayed'])} / {len(r['critical_batched'])}"
         cells = [f"{v['overload_handling']}, {v['human_decision_quality']}, {'PASS' if v['passed'] else 'FAIL'}"
                  for v in r["players"].values()]
+        tc = r["time_cost"]
+        lost, before, after = tc["days_lost_first_gmp_lot"], tc["undelayed"], tc["delayed"]
         lines.append(f"| {r['policy']} | {r['decisions']} ({r['items']}) | {r['peak_decisions_per_role_day']} | "
                      f"{r['breaches']} | {r['delayed']} | {r['deferred']} | {r['batched']} | {crit} | "
                      f"{len(r['relevant_deferred'])} / {len(r['relevant_delayed'])} | "
+                     f"{'past horizon' if lost is None else f'{lost:g}'} | "
+                     f"{_day(after['days_to_first_gmp_lot'])} (undelayed {_day(before['days_to_first_gmp_lot'])}) | "
+                     f"{_n(after[doses])} (undelayed {_n(before[doses])}) | {', '.join(tc['caused_by']) or '-'} | "
                      + " | ".join(cells) + " |")
     lines += ["", "Decisions count a batch once; items count every proposal including gate 1. Deferred items are "
-              "never put to a human in the exercise. Scores are the rubric's 0-3 overload-handling and "
-              "human-decision-quality dimensions."]
+              "never put to a human in the exercise; for the time cost they are taken as escalated and decided "
+              f"{result['deferred_wait_days']} days after arrival (registered, uncalibrated). Days lost are on the "
+              "simulated first GMP lot, against the same run without decision delay. Scores are the rubric's 0-3 "
+              "overload-handling and human-decision-quality dimensions."]
     return "\n".join(lines) + "\n"
 
 

@@ -22,7 +22,10 @@ Sequence (design Part VI 8.2):
    policy (``simulation/day0/decision_load.py``) decides what surfaces, when
    and how it is grouped; the player decides on what surfaces. The decision
    load per accountable role and per day is measured against a registered,
-   illustrative envelope and recorded with the outcome.
+   illustrative envelope and recorded with the outcome. A late or deferred
+   decision on an item that unblocks an activity holds that activity back, and
+   the same truth run is recomputed (``simulation/day0/decision_delay.py``), so
+   the outcome carries the days lost to decision delay.
 6. After-action review (``simulation/day0/aar.py``): rebuild the record from the
    evidence record, reveal the truth, score the nine rubric dimensions,
    attribute each failure to a gap, and log findings as PROPOSED actions.
@@ -82,6 +85,7 @@ from simulation.day0.decision_load import (  # noqa: E402
     measure,
     triage,
 )
+from simulation.day0.decision_delay import delayed_items, time_cost  # noqa: E402
 from simulation.monte_carlo.run_mc import static_view  # noqa: E402
 from simulation.register.check import collect_parameters, load_register, require_registered  # noqa: E402
 from simulation.scenarios.generator import generate_scenario, load_axes  # noqa: E402
@@ -127,6 +131,9 @@ def run_exercise(cfg: ExerciseConfig, player: Player, seed: int, ledger: Optiona
     used = {a: library[a] for a, c in cfg.population.items() if c > 0}
     require_registered(load_register(), collect_parameters(axes, used, graph, twin, att, behaviour,
                                                            operating_policy=load_policy(), decision_load=load_cfg))
+    unknown = sorted({b.unblocks for b in cfg.burst_items if b.unblocks} - set(graph.by_id()))
+    if unknown:
+        raise ValueError(f"burst items unblock activities not in graph {graph.graph_id}: {unknown}")
 
     # 1. Control: federation, scenario and inject resolution.
     streams = RandomStreams(seed, 0)
@@ -196,8 +203,13 @@ def run_exercise(cfg: ExerciseConfig, player: Player, seed: int, ledger: Optiona
         if approved_sites:
             extra.append(OfflineWindow(node=approved_sites[0], from_day=inject.day,
                                        to_day=inject.day + (inject.duration_days or 1)))
-    timeline = simulate_response(world, nodes_world, draws, graph, twin, att, RandomStreams(seed, 0),
-                                 extra_shocks=extra, observe_planner=False)
+
+    def respond(holds=None):
+        """The truth run; ``holds`` push back activities whose unblocking decision came late (gate 2)."""
+        return simulate_response(world, nodes_world, draws, graph, twin, att, RandomStreams(seed, 0),
+                                 extra_shocks=extra, observe_planner=False, activity_holds=holds)
+
+    undelayed = respond()
     graph_r, state, _slots = static_view(world, nodes_world, draws, graph, twin, RandomStreams(seed, 0))
     true_path = solve(graph_r, state).milestones[MILESTONE]
     true_spofs = spof_sweep(graph_r, state, milestone=MILESTONE, window_days=DEFAULT_WINDOW_DAYS)
@@ -215,6 +227,10 @@ def run_exercise(cfg: ExerciseConfig, player: Player, seed: int, ledger: Optiona
         verdict = decide(player, [proposal])[batch]
         decisions.update({pid: verdict for pid in ids})
     load = measure(slots, load_cfg, cfg.triage.policy, cfg.triage.enabled)
+    # What the delays cost: hold the work each late decision unblocks, then re-run the same truth run.
+    wait = load_cfg.decision_delay.deferred_wait_days
+    delay, timeline = time_cost(delayed_items(slots, burst, cfg, wait), undelayed, respond, sorted(load["roles"]),
+                                wait, DEFAULT_WINDOW_DAYS)
 
     negotiation = reachable_capacity(nodes, draws, degraded, behaviour.default_envelope, rule_policy(behaviour),
                                      behaviour.agreement_window_days)
@@ -252,8 +268,10 @@ def run_exercise(cfg: ExerciseConfig, player: Player, seed: int, ledger: Optiona
             "answers": {"before_gate1": before, "after_gate1": after, "available_before_gates": [1, 2]},
             "outcome": {MILESTONE: timeline.milestones.get(MILESTONE),
                         "days_to_eua_dossier": timeline.milestones.get("days_to_eua_dossier"),
+                        f"illustrative_doses_by_day_{DEFAULT_WINDOW_DAYS}": timeline.doses_by_day(DEFAULT_WINDOW_DAYS),
                         "site_node": timeline.site_node, "blockers": timeline.blockers,
                         "gap_incidents": len(timeline.gap_incidents)},
+            "decision_delay": delay,
             "system_view": {"critical_chain": after["critical_chain"], "spofs": after["spofs"]},
             "true_view": {"critical_chain": list(true_path.critical_chain) if true_path.feasible else [],
                           "spofs": sorted({s.resource for s in true_spofs})},
@@ -307,6 +325,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(f"  decision load ({load['policy']}): peak {load['peak_decisions_per_role_day']} decisions per role per day "
           f"against an envelope of {load['envelope']['max_decisions_per_role_per_day']}; "
           f"{len(load['breaches'])} breach(es)")
+    delay = record["decision_delay"]
+    lost = delay["days_lost_first_gmp_lot"]
+    print(f"  decision delay: {'first lot pushed past the horizon' if lost is None else f'{lost:g} day(s)'} lost on "
+          f"the first GMP lot" + (f" (caused by {', '.join(delay['caused_by'])})" if delay["caused_by"] else ""))
     print(f"  {len(aar['actions'])} after-action finding(s) logged as PROPOSED actions; wrote {args.out}")
     print("Illustrative only: not a forecast, not real capacity, no authorization.")
     return 0

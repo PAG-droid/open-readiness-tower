@@ -389,9 +389,17 @@ results exchanged instead of proprietary source documents.
   policies: a global priority cap (the default, today's behaviour), a per-role
   daily cap that rolls the excess to later days, and a rule that batches
   low-priority items into one decision. The load goes to the outcome row and
-  the after-action review; the rubric's overload-handling score now reads it
-  (0 for an untriaged breach, 1 for a triaged breach, 2 when a critical item is
-  missed, delayed or batched, 3 otherwise), and `simulation/day0/compare_triage.py`
+  the after-action review. Delay also costs simulated time
+  (`simulation/day0/decision_delay.py`): a burst item may name the activity its
+  decision unblocks, a late decision holds that activity by its delay (a
+  deferred one by a registered, illustrative escalation wait), and the same
+  discrete-event truth run is recomputed with those holds, so float absorbs
+  off-path delays and critical-path delays reach the first GMP lot and the
+  illustrative doses by day 100. Days lost in total, per role and per item go
+  to the outcome row and the review. The rubric's overload-handling score reads
+  both (0 for an untriaged breach, 1 for a triaged breach, 2 when a critical
+  item is missed, delayed or batched or decision delay cost days, 3 otherwise),
+  and `simulation/day0/compare_triage.py`
   compares the policies for one seed and the three scripted players. The
   envelope is a governance choice, not a measured human limit; one scripted
   player still stands in for every role, and gate-1 proposals are never triaged.

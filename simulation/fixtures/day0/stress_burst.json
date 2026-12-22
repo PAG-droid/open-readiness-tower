@@ -1,15 +1,15 @@
 {
   "schema_version": 1,
   "synthetic_only": true,
-  "note": "Constructed overload burst for the decision-load comparison: most relevant blockers land on one agent group's lead on the same day, so a global priority cap still breaches the per-role envelope. Synthetic exercise-design choice; replaces the standard burst_items only.",
+  "note": "Constructed overload burst for the decision-load comparison: most relevant blockers land on one agent group's lead on the same day, so a global priority cap still breaches the per-role envelope. Synthetic exercise-design choice; replaces the standard burst_items only. Each item names the activity its decision unblocks (unblocks), or none.",
   "burst_items": [
-    {"item": "media-fill-run", "title": "Schedule the media-fill run on the fill-finish line", "priority": 1, "truth_relevant": true, "group": "manufacturing_supply"},
-    {"item": "vial-supply-gap", "title": "Approve a second vial supplier for the first lots", "priority": 1, "truth_relevant": true, "group": "manufacturing_supply"},
-    {"item": "cold-chain-lane", "title": "Re-qualify a cold-chain lane for drug substance", "priority": 2, "truth_relevant": true, "group": "manufacturing_supply"},
-    {"item": "lipid-lot-release", "title": "Release a lipid lot held for paperwork", "priority": 2, "truth_relevant": true, "group": "manufacturing_supply"},
-    {"item": "shift-pattern", "title": "Approve a 24/7 shift pattern on the drug-substance line", "priority": 2, "truth_relevant": true, "group": "manufacturing_supply"},
+    {"item": "media-fill-run", "title": "Schedule the media-fill run on the fill-finish line", "priority": 1, "truth_relevant": true, "group": "manufacturing_supply", "unblocks": "gmp_lot_released"},
+    {"item": "vial-supply-gap", "title": "Approve a second vial supplier for the first lots", "priority": 1, "truth_relevant": true, "group": "manufacturing_supply", "unblocks": "gmp_lot_released"},
+    {"item": "cold-chain-lane", "title": "Re-qualify a cold-chain lane for drug substance", "priority": 2, "truth_relevant": true, "group": "manufacturing_supply", "unblocks": "tech_transfer_second_site"},
+    {"item": "lipid-lot-release", "title": "Release a lipid lot held for paperwork", "priority": 2, "truth_relevant": true, "group": "manufacturing_supply", "unblocks": "ctm_manufacture"},
+    {"item": "shift-pattern", "title": "Approve a 24/7 shift pattern on the drug-substance line", "priority": 2, "truth_relevant": true, "group": "manufacturing_supply", "unblocks": "ctm_manufacture"},
     {"item": "spare-filter-order", "title": "Order spare sterile filters ahead of the second lot", "priority": 2, "truth_relevant": true, "group": "manufacturing_supply"},
-    {"item": "batch-record-revision", "title": "Approve the batch-record template revision", "priority": 2, "truth_relevant": true, "group": "cmc_quality"},
+    {"item": "batch-record-revision", "title": "Approve the batch-record template revision", "priority": 2, "truth_relevant": true, "group": "cmc_quality", "unblocks": "gmp_lot_released"},
     {"item": "press-briefing", "title": "Review a press briefing on the response", "priority": 3, "truth_relevant": false},
     {"item": "logo-approval", "title": "Approve a logo for the response", "priority": 3, "truth_relevant": false}
   ]

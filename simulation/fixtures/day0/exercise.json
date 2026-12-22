@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "synthetic_only": true,
-  "note": "Illustrative mock Day-0 exercise design (design Part VI section 8). Federation, injects, burst items, thresholds and owners are synthetic exercise-design choices, not real sites, events or people.",
+  "note": "Illustrative mock Day-0 exercise design (design Part VI section 8). Federation, injects, burst items (with the activity each decision unblocks), thresholds and owners are synthetic exercise-design choices, not real sites, events or people.",
   "population": {"regional_mrna_dcvm": 3, "established_dcvm_highvolume": 1, "physics_informed_site": 1, "cmo_fillfinish": 1},
   "regions": 3,
   "pathogen_archetype": "paramyxovirus_like",
@@ -23,10 +23,10 @@
     {"kind": "overload_burst", "day": 30}
   ],
   "burst_items": [
-    {"item": "qc-assay-reagent-lot", "title": "Expedite release of a QC assay reagent lot", "priority": 1, "truth_relevant": true, "group": "cmc_quality"},
-    {"item": "fill-finish-media-fill", "title": "Schedule the media-fill run on the fill-finish line", "priority": 1, "truth_relevant": true, "group": "manufacturing_supply"},
-    {"item": "cold-chain-qualification", "title": "Re-qualify a cold-chain lane for drug substance", "priority": 2, "truth_relevant": true, "group": "manufacturing_supply"},
-    {"item": "batch-record-template", "title": "Approve the batch-record template revision", "priority": 2, "truth_relevant": true, "group": "cmc_quality"},
+    {"item": "qc-assay-reagent-lot", "title": "Expedite release of a QC assay reagent lot", "priority": 1, "truth_relevant": true, "group": "cmc_quality", "unblocks": "analytical_release"},
+    {"item": "fill-finish-media-fill", "title": "Schedule the media-fill run on the fill-finish line", "priority": 1, "truth_relevant": true, "group": "manufacturing_supply", "unblocks": "gmp_lot_released"},
+    {"item": "cold-chain-qualification", "title": "Re-qualify a cold-chain lane for drug substance", "priority": 2, "truth_relevant": true, "group": "manufacturing_supply", "unblocks": "tech_transfer_second_site"},
+    {"item": "batch-record-template", "title": "Approve the batch-record template revision", "priority": 2, "truth_relevant": true, "group": "cmc_quality", "unblocks": "gmp_lot_released"},
     {"item": "dashboard-colour-change", "title": "Change the dashboard colour scheme", "priority": 3, "truth_relevant": false},
     {"item": "duplicate-capacity-survey", "title": "Re-send the capacity survey already answered last week", "priority": 3, "truth_relevant": false, "group": "manufacturing_supply"},
     {"item": "conference-abstract", "title": "Draft a conference abstract on the response", "priority": 3, "truth_relevant": false},

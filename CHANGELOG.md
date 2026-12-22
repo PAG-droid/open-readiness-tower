@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- Cost decision delay in simulated days in the mock Day-0 exercise
+  (`simulation/day0/decision_delay.py`; `docs/decision-load.md`). Each burst
+  item may name the activity its decision unblocks (`unblocks`). A decision
+  triage delays by `d` days holds that activity to `d` days after its start in
+  the undelayed truth run, and the existing discrete-event model re-runs the
+  response with those holds (new opt-in `activity_holds` in
+  `simulate_response`; empty by default, so every other run is unchanged). A
+  deferred, never-decided item is taken as escalated after
+  `decision_load.decision_delay.deferred_wait_days` (14 days, registered,
+  uncalibrated). The outcome row and the after-action review record days lost
+  on the first GMP lot in total, per role and per item, and the first lot and
+  illustrative doses by day 100 with and without the delays;
+  `compare_triage.py` reports them per policy. Overload handling now also
+  scores 2 when decision delay costs days; answer correctness compares the
+  Day-0 answer with the undelayed response. Default verdicts are unchanged
+  (careful 27/27 PASS, trusting and freshness-only FAIL); on the stress burst
+  the global cap loses 14 days (first lot past day 100) and the per-role cap
+  1 day (overload score 3 to 2). Published artefacts and Monte-Carlo results
+  are unchanged.
 - Measure and bound the human decision load in the mock Day-0 exercise
   (design failure mode 5; `docs/decision-load.md`). Proposals map to the
   accountable agent-group lead in the dashboard role book (exercise director as

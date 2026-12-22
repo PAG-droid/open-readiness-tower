@@ -76,6 +76,7 @@ repository root; a test checks that each one exists.
 | Language-model persona (replay-only) | `simulation/behaviour/llm_policy.py`, `simulation/behaviour/requalify.py` | [architecture](docs/architecture.md#current-prototype) |
 | Mock Day-0 exercise | `simulation/day0/`, `simulation/fixtures/day0/` | [walkthrough step 7](docs/walkthrough.md#7-a-mock-day-0-exercise) |
 | Decision load and burst-triage policies | `simulation/day0/decision_load.py`, `simulation/day0/compare_triage.py`, `simulation/fixtures/day0/decision_load.json` | [decision load](docs/decision-load.md) |
+| Time cost of late or deferred decisions | `simulation/day0/decision_delay.py` | [decision load](docs/decision-load.md#time-cost-of-decision-delay) |
 | Simulation MCP server | `simulation/mcp_server/server.py` | [MCP simulation server](docs/mcp-simulation.md) |
 | Partner connector contract and conformance suite | `services/connector_contract/models.py`, `services/connector_contract/conformance.py` | [connector contract](docs/connector-contract.md) |
 | Reference partner-side connector (one synthetic site) | `simulation/partner_connector/server.py` | [connector contract](docs/connector-contract.md#two-kinds-of-server) |
