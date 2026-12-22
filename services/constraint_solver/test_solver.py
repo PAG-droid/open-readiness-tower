@@ -1,6 +1,7 @@
 import unittest
-from datetime import datetime, timedelta
+from datetime import timedelta
 from open_readiness_schemas.models import CandidateIntervention, ManufacturingCapacitySlot, ProductionPlatform, SlotStatus
+from open_readiness_schemas.timestamps import naive_utc_now
 from services.constraint_solver.solver import BioreactorAllocationSolver
 
 
@@ -25,7 +26,7 @@ class TestBioreactorAllocationSolver(unittest.TestCase):
             regulatory_target_regions=["EMA"]
         )
 
-        now = datetime.utcnow()
+        now = naive_utc_now()
         slot_single = ManufacturingCapacitySlot(
             slot_id="slot_bioreactor_01",
             facility_id="facility_north_01",
@@ -55,7 +56,7 @@ class TestBioreactorAllocationSolver(unittest.TestCase):
         self.assertEqual(result.conflicts, [])
 
     def test_empty_candidates_with_available_slots(self):
-        now = datetime.utcnow()
+        now = naive_utc_now()
         slot = ManufacturingCapacitySlot(
             slot_id="slot_empty_test_01",
             facility_id="facility_north_01",
@@ -120,7 +121,7 @@ class TestBioreactorAllocationSolver(unittest.TestCase):
         )
 
     def _slot(self, *, slot_id="slot_syn_1", platforms=None, capacity=2000.0, status=SlotStatus.AVAILABLE):
-        now = datetime.utcnow()
+        now = naive_utc_now()
         return ManufacturingCapacitySlot(
             slot_id=slot_id,
             facility_id="facility_syn_01",
