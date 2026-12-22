@@ -9,6 +9,7 @@ FIXTURES = ROOT / "simulation/fixtures"
 SYNTHETIC_ONLY_DIRS = {
     "activity_graphs",
     "agents",
+    "contributed",
     "dashboard",
     "day0",
     "monte_carlo",
@@ -55,7 +56,9 @@ def test_every_fixture_directory_and_top_level_json_is_classified():
 def test_simulation_fixtures_declare_synthetic_only():
     targets = [FIXTURES / name for name in sorted(SYNTHETIC_ONLY_FILES)]
     for dirname in sorted(SYNTHETIC_ONLY_DIRS):
-        targets.extend(sorted((FIXTURES / dirname).rglob("*.json")))
+        subdir = FIXTURES / dirname
+        if subdir.is_dir():
+            targets.extend(sorted(subdir.rglob("*.json")))
     assert targets, "expected simulation JSON fixtures to check"
 
     missing = []
