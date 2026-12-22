@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Point contributors at the simulation layer: CONTRIBUTING.md now starts with
+  the tour and walkthrough, maps each simulation component to its code and
+  documentation (checked by `simulation/tests/test_docs_consistency.py`), and
+  states the simulation rules (synthetic data, register, determinism,
+  published artefacts, the hard rule, decision T1, synchronized sections).
+  Adds eight draft starter tasks (`docs/starter-issues-simulation.md`, not yet
+  posted as issues) and a simulation-task issue template.
 - Add a first-cut supply-chain view to the local dashboard
   (`/api/supply-chain/<seed>`): synthetic partner sites by stage (drug
   substance, fill-finish, then QC release and the dossier as process steps),

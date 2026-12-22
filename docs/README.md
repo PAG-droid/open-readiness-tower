@@ -7,6 +7,8 @@
 - [Challenge outreach drafts and channel requirements](challenge-outreach.md)
 - [Reviewer questions and independent reproduction](reviewer-guide.md)
 - [Ready-to-share contributor announcements](outreach.md)
+- [Ten-minute walkthrough of the simulation layer](walkthrough.md)
+- [Draft starter tasks on the simulation layer](starter-issues-simulation.md)
 - [Architecture and implementation status](architecture.md)
 - [Project overview and setup](../README.md)
 - [Contribution workflow](../CONTRIBUTING.md)

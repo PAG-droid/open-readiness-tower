@@ -4,6 +4,22 @@ The project is maintained by [PAG-droid](https://github.com/PAG-droid). Bugs,
 design discussions, documentation improvements, and focused pull requests are
 welcome. For substantial changes, open an issue first to agree on scope.
 
+## Start here
+
+Most new work happens in the synthetic simulation layer. Before choosing a
+task, set up the environment (see [Local setup](#local-setup)) and run the
+ten-minute tour:
+
+```bash
+python simulation/tour.py
+```
+
+It runs every simulation layer once, in about ten seconds, and prints the
+command to explore each one further. Then read the
+[walkthrough](docs/walkthrough.md), which explains each step of the tour and
+where it sits in the design. [Where things live](#where-things-live) maps each
+component to its code and its documentation.
+
 ## Find your first contribution
 
 Start with the [newcomer issues](https://github.com/PAG-droid/open-readiness-tower/contribute)
@@ -11,6 +27,13 @@ or the [help-wanted backlog](https://github.com/PAG-droid/open-readiness-tower/i
 Each issue explains the problem, relevant files, acceptance criteria, and checks.
 Comment with your intended approach so contributors can coordinate. If someone
 is already working on a task, ask how to collaborate or choose another issue.
+
+The first starter issues (#6, #8, #9, #22, #23, #24) cover the planner, the
+action state machine and the readiness benchmark. Starter tasks for the
+simulation layer are described in
+[docs/starter-issues-simulation.md](docs/starter-issues-simulation.md). If a
+task there has not yet been posted as an issue, open one that quotes it before
+you start, so the maintainer can confirm the scope.
 
 Try the [synthetic demo](docs/demo.md) to understand current behavior. Use
 [Q&A](https://github.com/PAG-droid/open-readiness-tower/discussions/categories/q-a)
@@ -26,29 +49,138 @@ one synthetic input, and export a scenario proposal. The
 three starting tasks, and how to request help or acknowledgement.
 
 Follow the virtual environment and installation instructions in README.md.
-The project uses Pydantic v2, OR-Tools, and pytest. All examples and fixtures must
-use synthetic data.
+The project uses Pydantic v2, OR-Tools, the MCP Python SDK, and pytest. All
+examples and fixtures must use synthetic data. The full test suite takes a few
+minutes.
+
+## Where things live
+
+The simulation layer (design Part VI) runs alongside the planner. Every output
+is synthetic, uncalibrated and labelled simulated. Paths are relative to the
+repository root; a test checks that each one exists.
+
+| Component | Code and fixtures | Explained in |
+| --- | --- | --- |
+| Newcomer tour | `simulation/tour.py` | [walkthrough](docs/walkthrough.md) |
+| Distributions, named random streams, provenance | `packages/schemas/open_readiness_schemas/simulation.py` | [architecture](docs/architecture.md#current-prototype) |
+| Scenario generator | `simulation/scenarios/generator.py`, `simulation/fixtures/scenario_axes.json` | [walkthrough step 1](docs/walkthrough.md#1-a-synthetic-outbreak-scenario) |
+| Virtual partners | `simulation/twin/federation.py`, `simulation/fixtures/archetypes/` | [walkthrough step 2](docs/walkthrough.md#2-virtual-partners) |
+| Attested-status adapter | `simulation/twin/attestation.py`, `simulation/fixtures/attestation_config.json` | [architecture](docs/architecture.md#current-prototype) |
+| Critical path and single points of failure | `services/constraint_solver/critical_path.py`, `simulation/fixtures/activity_graphs/` | [architecture](docs/architecture.md#current-prototype) |
+| Discrete-event network model | `simulation/twin/des.py`, `simulation/fixtures/twin_config.json` | [walkthrough step 3](docs/walkthrough.md#3-true-state-versus-attested-state) |
+| Monte-Carlo runner | `simulation/monte_carlo/run_mc.py`, `simulation/fixtures/monte_carlo/` | [walkthrough step 4](docs/walkthrough.md#4-distributions-not-single-numbers) |
+| Simulation register | `simulation/register/register.json`, `simulation/register/check.py` | [walkthrough step 4](docs/walkthrough.md#4-distributions-not-single-numbers) |
+| Sensitivity analysis | `simulation/monte_carlo/sensitivity.py` | [architecture](docs/architecture.md#current-prototype) |
+| Evidence record and the hard rule | `services/evidence_record/ledger.py` | [walkthrough step 5](docs/walkthrough.md#5-the-hard-rule) |
+| Operating states | `packages/fsm_engine/open_readiness_fsm/operating_state.py`, `simulation/twin/operating_states.py`, `simulation/fixtures/operating_policy.json` | [architecture](docs/architecture.md#current-prototype) |
+| Rule-based behaviour policies | `simulation/behaviour/policy.py`, `simulation/behaviour/validator.py`, `simulation/behaviour/negotiation.py`, `simulation/fixtures/behaviour_policy.json` | [architecture](docs/architecture.md#current-prototype) |
+| Language-model persona (replay-only) | `simulation/behaviour/llm_policy.py`, `simulation/behaviour/requalify.py` | [architecture](docs/architecture.md#current-prototype) |
+| Mock Day-0 exercise | `simulation/day0/`, `simulation/fixtures/day0/` | [walkthrough step 6](docs/walkthrough.md#6-a-mock-day-0-exercise) |
+| Simulation MCP server | `simulation/mcp_server/server.py` | [MCP simulation server](docs/mcp-simulation.md) |
+| Nine agent groups | `simulation/agents/`, `simulation/fixtures/agents/` | [walkthrough step 7](docs/walkthrough.md#7-nine-agent-groups-over-mcp) |
+| "How many days?" query page | `simulation/query/build.py`, `docs/query.html` | [walkthrough step 8](docs/walkthrough.md#8-how-many-days) |
+| Local dashboard, roles, critical-path and supply-chain views | `apps/control-dashboard/server.py`, `simulation/fixtures/dashboard/roles.json` | [dashboard](docs/dashboard.md) |
+
+## Rules for simulation changes
+
+These rules keep simulated results honest and reproducible. CI enforces most
+of them, and reviewers check the rest.
+
+- **Synthetic data only.** Fixtures use archetype labels, illustrative units
+  (`illustrative_batch`), synthetic ids (`VP-NN`, `synthetic_...`) and
+  illustrative regions. Never add a real partner, real capacity figure, real
+  pathogen detail, or confidential record.
+- **Register every numeric assumption.** Each scenario axis, archetype field,
+  activity duration or dependency, network-model, adapter, behaviour or
+  operating-policy value has an entry in `simulation/register/register.json`
+  with its source, calibration status and the SHA-256 of its value. After you
+  change or add such a value, run the check:
+
+  ```bash
+  python simulation/register/check.py
+  ```
+
+  It names every parameter that is missing or changed since registered. When
+  the change is intended, update the register on purpose and commit it with
+  your change:
+
+  ```bash
+  python simulation/register/check.py --write
+  ```
+
+  `--write` adds new entries as `uncalibrated` and resets a changed entry to
+  `uncalibrated`; a calibration never survives a change of value. Explain the
+  new value's source in the pull request. The Monte-Carlo runner refuses to
+  start while the register is out of date.
+- **Keep runs deterministic.** Draw every random value from a named stream
+  (`RandomStreams(base_seed, replicate).stream("name")` in
+  `open_readiness_schemas.simulation`), never from the global `random` module
+  or the clock. Give each new source of randomness its own stream name, so
+  existing draws do not shift. The same seed and inputs must give
+  byte-identical outputs; keep wall-clock timing out of reports.
+- **Rebuild published artefacts deliberately.** CI fails when a checked-in
+  artefact no longer matches its generator. If your change is meant to alter
+  one, rebuild it, review the diff, and say why in the pull request:
+
+  | Artefact | CI check | Rebuild |
+  | --- | --- | --- |
+  | `docs/query.html` | `python simulation/query/build.py --check docs/query.html` | `python simulation/query/build.py --out docs/query.html` |
+  | `docs/index.html` (readiness benchmark report) | `python simulation/readiness_benchmark/run_benchmark.py --check-site docs/index.html` | `python simulation/readiness_benchmark/run_benchmark.py`, then copy `artifacts/readiness-benchmark/index.html` to `docs/index.html` |
+  | Agent-group test set, `simulation/fixtures/agents/expected/` | `python simulation/agents/run_groups.py --check` | `python simulation/agents/run_groups.py --write-expected` |
+
+  Changes to the network model, scenario axes or agent groups usually change
+  the query page and the agent-group test set. Re-recording is a decision, not
+  a way to make CI pass: confirm that each difference is the one you intended.
+- **The hard rule.** No simulated result may move a readiness metric. The
+  evidence record (`services/evidence_record/ledger.py`) enforces this: the
+  readiness metric reads only `operational` rows, and an action reaches
+  VERIFIED only when its proposal and evidence are operational. Record
+  simulator output as `simulated` rows with a scenario id. Never enable
+  operational rows outside tests, and never add a path that lets simulated
+  output reach the metric or approve, accept, execute or verify an action.
+  Agent groups and MCP tools only read and propose.
+- **Language-model code stays in one file.** Under decision T1 (2026-12-21) a
+  language model may act only as a synthetic partner, in
+  `simulation/behaviour/llm_policy.py`, behind the rule validator. Tests and CI
+  replay stored answers with no network or credentials. Nothing in `services/`
+  or `packages/` may import it or the model SDK; an import-boundary test checks
+  this. Do not add language-model calls anywhere else, and never let one
+  compute an allocation or a schedule.
+- **Keep synchronized sections in step.** The non-goals, reference baseline
+  and roadmap sections are duplicated in README.md and CLAUDE.md. If you change
+  one, change the other in the same pull request. When a capability changes,
+  update `docs/architecture.md` and the roadmap, and keep unimplemented items
+  unchecked.
+- **Keep the tour and walkthrough working.** If you add or rename a command
+  that the tour prints, update `docs/walkthrough.md`; a test checks that every
+  tour command appears there.
 
 ## Pull request workflow
 
 1. Fork the repository, or clone it directly if you have write access.
-2. Create a branch: `git switch -c feat/short-description` (or `fix/...`).
+2. Create a branch: `git switch -c feat/short-description` (or `fix/...`, `docs/...`).
 3. Make a focused change and add regression tests for changed behavior.
-4. Run `python -m pytest` and the replay command documented in README.md.
-5. Open a pull request against `main`, explaining the problem, change, and checks.
+4. Run `python -m pytest` and the replay command documented in README.md. For
+   simulation changes, also run `python simulation/tour.py` and the checks in
+   [Rules for simulation changes](#rules-for-simulation-changes).
+5. Open a pull request against `main`, explaining the problem, change, roadmap
+   phase, and checks.
 6. Respond to review and keep CI passing. A maintainer merges the pull request.
 
 Keep scheduling and resource allocation deterministic. Each action transition
-must retain validation and an audit record. Read AGENTS.md and
-docs/architecture.md for the current implementation boundaries.
+must retain validation and an audit record. Add a line under "Unreleased" in
+CHANGELOG.md for user-visible changes. Read AGENTS.md and docs/architecture.md
+for the current implementation boundaries.
 
 ## Areas for contribution
 
 - Constraint optimization and allocation validation.
 - Data schemas and evidence protocols.
 - Action lifecycle validation and independent verification.
-- Synthetic simulations and disruption scenarios.
+- Synthetic simulations and disruption scenarios: archetypes, Day-0 injects
+  and players, sensitivity studies, and tests for the network model.
 - Bounded agent manifests and unstructured-input parsing.
+- Documentation of the simulation layer for newcomers and domain reviewers.
 
 ## Community expectations
 
