@@ -1,3 +1,4 @@
+from copy import deepcopy
 import unittest
 from datetime import UTC, datetime, timedelta
 from open_readiness_schemas.models import ActionRecord, ActionState
@@ -130,6 +131,77 @@ class TestInjectedClock(unittest.TestCase):
         fsm.transition_to(ActionState.APPROVED, actor_id="lead", reason="wall clock")
         self.assertIsNone(fsm.record.updated_at.tzinfo)
         self.assertNotIn("+", fsm.audit_log[0]["timestamp"])
+
+
+class TestRejectedTransitionInvariants(unittest.TestCase):
+    def _snapshot(self, fsm: ActionStateMachine):
+        return (
+            fsm.current_state,
+            fsm.record.state,
+            fsm.record.updated_at,
+            deepcopy(fsm.record.evidence_hashes),
+            deepcopy(fsm.audit_log),
+        )
+
+    def _assert_rejected_unchanged(self, fsm: ActionStateMachine, exc_type, *args, **kwargs):
+        before = self._snapshot(fsm)
+        with self.assertRaises(exc_type):
+            fsm.transition_to(*args, **kwargs)
+        self.assertEqual(self._snapshot(fsm), before)
+
+    def test_illegal_forward_jump_leaves_state_and_audit_unchanged(self):
+        clock = SimulatedClock(datetime(2031, 4, 1, tzinfo=UTC))
+        fsm = ActionStateMachine(_record(), clock=clock)
+        clock.now += timedelta(hours=2)
+        self._assert_rejected_unchanged(
+            fsm, InvalidStateTransitionError, ActionState.EXECUTING, actor_id="site", reason="jump"
+        )
+        self._assert_rejected_unchanged(
+            fsm, InvalidStateTransitionError, ActionState.VERIFIED,
+            actor_id="auditor", reason="skip all", evidence_hash="sha256_mock",
+        )
+
+    def test_backward_transition_leaves_state_and_audit_unchanged(self):
+        clock = SimulatedClock(datetime(2031, 4, 1, tzinfo=UTC))
+        fsm = ActionStateMachine(_record(), clock=clock)
+        fsm.transition_to(ActionState.APPROVED, actor_id="lead", reason="ok")
+        clock.now += timedelta(hours=1)
+        fsm.transition_to(ActionState.ACCEPTED, actor_id="site", reason="ok")
+        clock.now += timedelta(hours=1)
+        self._assert_rejected_unchanged(
+            fsm, InvalidStateTransitionError, ActionState.APPROVED, actor_id="lead", reason="rewind"
+        )
+        self._assert_rejected_unchanged(
+            fsm, InvalidStateTransitionError, ActionState.PROPOSED, actor_id="lead", reason="reset"
+        )
+
+    def test_transition_out_of_verified_leaves_state_and_audit_unchanged(self):
+        clock = SimulatedClock(datetime(2031, 4, 1, tzinfo=UTC))
+        fsm = ActionStateMachine(_record(), clock=clock)
+        for state in (ActionState.APPROVED, ActionState.ACCEPTED, ActionState.EXECUTING, ActionState.COMPLETED):
+            clock.now += timedelta(hours=1)
+            fsm.transition_to(state, actor_id="actor", reason="advance")
+        clock.now += timedelta(hours=1)
+        fsm.transition_to(ActionState.VERIFIED, actor_id="auditor", reason="verified", evidence_hash="sha256_proof")
+        clock.now += timedelta(hours=1)
+        self._assert_rejected_unchanged(
+            fsm, InvalidStateTransitionError, ActionState.COMPLETED, actor_id="auditor", reason="reopen"
+        )
+        self._assert_rejected_unchanged(
+            fsm, InvalidStateTransitionError, ActionState.EXECUTING, actor_id="site", reason="rerun"
+        )
+
+    def test_completed_to_verified_without_evidence_leaves_state_and_audit_unchanged(self):
+        clock = SimulatedClock(datetime(2031, 4, 1, tzinfo=UTC))
+        fsm = ActionStateMachine(_record(state=ActionState.EXECUTING), clock=clock)
+        fsm.transition_to(ActionState.COMPLETED, actor_id="site", reason="done")
+        clock.now += timedelta(hours=1)
+        self._assert_rejected_unchanged(
+            fsm, ValueError, ActionState.VERIFIED, actor_id="auditor", reason="missing evidence"
+        )
+        self._assert_rejected_unchanged(
+            fsm, ValueError, ActionState.VERIFIED, actor_id="auditor", reason="empty evidence", evidence_hash=""
+        )
 
 
 if __name__ == "__main__":
