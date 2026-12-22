@@ -28,8 +28,8 @@ Each issue explains the problem, relevant files, acceptance criteria, and checks
 Comment with your intended approach so contributors can coordinate. If someone
 is already working on a task, ask how to collaborate or choose another issue.
 
-The earlier starter issues still open (#6, #22, #23, #24) cover the planner
-and the readiness benchmark. Open starter issues for the
+The earlier starter issue still open (#24) asks for an independent
+reproduction of the readiness benchmark. Open starter issues for the
 simulation layer are listed, and described in full, in
 [docs/starter-issues-simulation.md](docs/starter-issues-simulation.md).
 

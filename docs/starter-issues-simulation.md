@@ -1,7 +1,7 @@
 # Starter tasks on the simulation layer
 
 > **Open tasks.** Each task below is an open GitHub issue, linked in its
-> heading. Comment on the issue before you start. Tasks #56-#60 and #62 were
+> heading. Comment on the issue before you start. Tasks #56-#62 were
 > completed by an outside contributor (@abubokkor-cse) and are removed here;
 > when an issue closes, the maintainer removes its task from this file.
 
@@ -13,37 +13,6 @@ Every task ends with the full suite:
 
 ```bash
 python -m pytest -q
-```
-
----
-
-## 6. Test that every simulation fixture declares itself synthetic ([#61](https://github.com/PAG-droid/open-readiness-tower/issues/61))
-
-**Suggested labels:** `good first issue`
-
-### Problem
-
-Most simulation-layer fixtures carry `"synthetic_only": true`, and the archetype
-fixtures carry `"calibration": {"source": "uncalibrated", ...}`. Some schemas
-enforce this, but there is no single test that walks the fixture tree, so a new
-fixture added without the marker would go unnoticed.
-
-### Relevant files
-
-- `simulation/fixtures/` (survey which files have which marker)
-- `simulation/tests/test_federation.py` (an existing test that walks the archetype fixtures)
-
-### Acceptance criteria
-
-- [ ] A new test (for example `simulation/tests/test_fixture_markers.py`) asserts that every JSON object under `simulation/fixtures/{activity_graphs,agents,dashboard,day0,monte_carlo}/` and the top-level `scenario_axes.json`, `twin_config.json`, `attestation_config.json`, `behaviour_policy.json` and `operating_policy.json` has `synthetic_only` equal to `true`.
-- [ ] It asserts that every archetype fixture has `calibration.source` equal to `uncalibrated`.
-- [ ] Older planner fixtures (`readiness_benchmark/`, `commitment_change/`, `mock_data.json`, `capacity_shortage.json`, `platform_mismatch.json`) are listed explicitly as out of scope in the test, with a one-line reason, rather than silently skipped.
-- [ ] A new fixture directory that the test does not know about makes the test fail with a message asking the author to classify it.
-
-### Checks
-
-```bash
-python -m pytest -q simulation/tests/test_fixture_markers.py
 ```
 
 ---
