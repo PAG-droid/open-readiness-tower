@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Bind fill-finish to synthetic nodes and model lots and doses by day 100 in
+  the network model. The `gmp_lot_released` step now needs a node with
+  fill-finish capacity that is truly online (chosen on attested status, then
+  id; a blocker names it when it waits). After the first GMP lot, lots follow
+  a cadence set by the bottleneck of the bound site's drug-substance run and
+  the fill-finish node's capacity, with registered illustrative settings
+  (`drug_substance_run_days`, `doses_per_illustrative_batch`). The
+  Monte-Carlo report replaces `doses_by_day_100: not_modelled` with a weighted
+  distribution of illustrative doses and a paired difference between arms.
+  Fill-finish-only nodes now negotiate, and `negotiation_gates_sites` also
+  removes the fill-finish capacity of nodes that did not join. Single
+  programme, no contention, yield or lot failure. Monte-Carlo numbers change
+  slightly (the fill-finish step can now wait for an offline node); ungated
+  reports are no longer byte-identical to earlier versions.
 - Add a first-cut supply-chain view to the local dashboard
   (`/api/supply-chain/<seed>`): synthetic partner sites by stage (drug
   substance, fill-finish, then QC release and the dossier as process steps),

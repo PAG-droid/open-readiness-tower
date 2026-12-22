@@ -40,13 +40,19 @@ Design choices:
   does not restrict which sites the network model may use. An arm with
   ``negotiation_gates_sites`` passes the network model and the static critical
   path a copy of the federation in which every node that did not join within
-  the window has no drug-substance capacity, so it can never be the bound site;
-  it stays in the list so its scenario offline windows still resolve. Only the
-  site set changes: per-node draws, scenario and durations are those of the
-  ungated arm, so common random numbers still hold. The negotiation runs before
-  the network model and draws no random numbers.
+  the window has no drug-substance and no fill-finish capacity, so it can never
+  be the bound site or the fill-finish node; it stays in the list so its
+  scenario offline windows still resolve. Only the site set changes: per-node
+  draws, scenario and durations are those of the ungated arm, so common random
+  numbers still hold. The negotiation runs before the network model and draws
+  no random numbers. Fill-finish-only nodes negotiate too.
+- The static critical path marks the fill-finish resource unavailable only when
+  no eligible fill-finish node is up for some of the horizon; it does not follow
+  the network model's attested-status choice of one node.
 
-Doses-by-day-100 is reported as ``not_modelled``, never as zero.
+Doses by day 100 come from the network model's lots (illustrative doses; zero
+when the first lot comes after day 100). They are reported as ``not_modelled``
+only when the twin config does not model lots.
 ``report.json`` is a pure function of the inputs (same seed, same bytes);
 wall-clock per replicate goes to ``timing.json`` (decision T6). Everything is
 synthetic, illustrative and simulated. It is not a forecast and authorizes nothing.
@@ -142,15 +148,21 @@ class ArmConfig(BaseModel):
 def gate_sites(nodes: Sequence[VirtualPartner], negotiation: dict) -> Tuple[List[VirtualPartner], List[str]]:
     """Copy of ``nodes`` where capacity-holding nodes that did not join in the window lose it.
 
+    Both drug-substance and fill-finish capacity are removed from non-joiners.
     Returns ``(gated_nodes, gated_out_ids)``. Nodes keep their order and ids, so
     scenario offline windows and per-node draws still resolve.
     """
     joined = set(negotiation["joined_nodes"])
+    ff_joined = set(negotiation["fill_finish_joined_nodes"])
     gated, out = [], []
     for node in nodes:
+        strip = {}
         if node.capacity.drug_substance_capacity_per_run is not None and node.id not in joined:
-            node = node.model_copy(update={"capacity": node.capacity.model_copy(
-                update={"drug_substance_capacity_per_run": None})})
+            strip["drug_substance_capacity_per_run"] = None
+        if node.capacity.fill_finish_capacity_per_day is not None and node.id not in ff_joined:
+            strip["fill_finish_capacity_per_day"] = None
+        if strip:  # model_copy skips validation, so a node may end with no capacity at all
+            node = node.model_copy(update={"capacity": node.capacity.model_copy(update=strip)})
             out.append(node.id)
         gated.append(node)
     return gated, sorted(out)
@@ -245,7 +257,15 @@ def static_view(scenario: OutbreakScenario, nodes: Sequence[VirtualPartner], dra
             unavailable.append(resource)
         else:
             multipliers[resource] = draws[node.id].tech_transfer_speed
-    shocks = {s.material: s.lead_time_multiplier for s in scenario.material_shocks}
+    # Fill-finish: available if some eligible fill-finish node is not down for the whole horizon.
+    # The network model binds one node later, on attested status; this static view does not
+    # follow that choice, so a stale attestation can make the two differ (documented).
+    if twin.fill_finish_resources:
+        usable_ff = [n.id for n in nodes if platform in n.capacity.platforms_installed
+                     and n.capacity.fill_finish_capacity_per_day and n.id not in down_all_horizon]
+        if not usable_ff:
+            unavailable += [r for r in twin.fill_finish_resources if r not in unavailable]
+    shocks ={s.material: s.lead_time_multiplier for s in scenario.material_shocks}
     for resource, category in sorted(twin.material_resources.items()):
         if category in shocks:
             multipliers[resource] = shocks[category]
@@ -301,8 +321,11 @@ def run_replicate(arm: ArmConfig, replicate: int, ctx: dict, stratum: Optional[d
         "offline_on_day0": len(scenario.network_state.offline_schedule),
         "platform": timeline.selected_platform.value,
         "site_node": timeline.site_node,
+        "fill_finish_node": timeline.fill_finish_node,
         "site_slots": slots,
         "milestones": {m: metrics.rnd(timeline.milestones.get(m)) for m in milestones},
+        "doses_by_day_100": metrics.rnd(timeline.doses_by_day(ctx["window_days"])),
+        "lots_by_day_100": sum(1 for lot in timeline.lots if lot.release_day <= ctx["window_days"] + 1e-9),
         "blockers": len(timeline.blockers),
         "gap_incidents": len(timeline.gap_incidents),
         "bottlenecks": {m: _chain_resources(graph_r, state, path.milestones[m].critical_chain)
@@ -332,8 +355,22 @@ def replicate_weights(rows: Sequence[dict], strata: Dict[str, dict]) -> List[flo
 def summarise_arm(rows: Sequence[dict], weights: Sequence[float], horizon: int, window: int,
                   milestones: Sequence[str], gates_sites: bool = False) -> dict:
     out = {m: metrics.duration_summary([r["milestones"][m] for r in rows], weights, horizon, window) for m in milestones}
-    out["doses_by_day_100"] = metrics.not_modelled(
-        "Lot size, yield and fill-finish throughput are not modelled yet; no dose count is reported.")
+    doses = [r.get("doses_by_day_100") for r in rows]
+    if any(d is None for d in doses):
+        out["doses_by_day_100"] = metrics.not_modelled(
+            "The network model's twin config does not model lots; no dose count is reported.")
+    else:
+        out["doses_by_day_100"] = dict(
+            metrics.quantity_summary(doses, weights),
+            unit="illustrative_dose",
+            window_day=window,
+            lots=metrics.count_summary([r["lots_by_day_100"] for r in rows], weights),
+            definition=("per replicate, illustrative doses in lots released by the network model on or before "
+                        "the window day: the first GMP lot, then one lot per bottleneck interval (the bound site's "
+                        "drug-substance run, or filling its batches at the fill-finish node), each lot being the "
+                        "site's drug_substance_capacity_per_run illustrative batches times the registered "
+                        "doses_per_illustrative_batch; zero when the first lot comes after the window. Single "
+                        "programme, no contention, yield or lot failure; not a real dose count"))
     out["bottleneck_frequency"] = {
         "label": metrics.LABEL,
         "definition": "weighted share of replicates in which the resource is on the static critical chain",
@@ -367,13 +404,19 @@ def summarise_arm(rows: Sequence[dict], weights: Sequence[float], horizon: int, 
                                  total=sum(n["validator_overrides"] for n in negotiation)),
         conditions_unmet_frequency=metrics.frequency([n["conditions_unmet"] for n in negotiation], weights),
     )
+    if all("fill_finish_reachable_fraction" in n for n in negotiation):
+        out["reachable_capacity_fraction"]["fill_finish"] = dict(
+            metrics.fraction_summary([n["fill_finish_reachable_fraction"] for n in negotiation], weights),
+            definition=("per replicate, illustrative fill-finish capacity of nodes that joined within the agreement "
+                        "window over that of all nodes with fill-finish capacity (fill-finish-only nodes negotiate "
+                        "too)"))
     if gates_sites:  # ungated arms keep their pre-existing text and bytes
         reach = out["reachable_capacity_fraction"]
         reach["definition"] = (
             "per replicate, illustrative drug-substance capacity of nodes that joined (rule-based sharing-ladder "
             "policy, harness-validated) within the agreement window, over the capacity of all nodes with "
-            "drug-substance capacity; this arm gates sites, so only those joined nodes may be bound by the "
-            "network model and used on the static critical path")
+            "drug-substance capacity; this arm gates sites, so only joined nodes keep their drug-substance and "
+            "fill-finish capacity for the network model and the static critical path")
         reach["sites_gated_out"] = metrics.count_summary([r["sites_gated_out"] for r in rows], weights)
     return out
 
@@ -544,13 +587,19 @@ def assemble_report(raw: dict) -> dict:
     comparisons = []
     for arm in raw["arms"][1:]:
         w = replicate_weights(rows[first], strata)
-        comparisons.append({
+        comparison = {
             "base": first, "other": arm["name"], "label": metrics.LABEL,
             "common_random_numbers": True, "confidence": confidence,
             "milestones": {m: metrics.paired_difference([r["milestones"][m] for r in rows[first]],
                                                         [r["milestones"][m] for r in rows[arm["name"]]], w)
                            for m in milestones},
-        })
+        }
+        base_doses = [r.get("doses_by_day_100") for r in rows[first]]
+        other_doses = [r.get("doses_by_day_100") for r in rows[arm["name"]]]
+        if None not in base_doses and None not in other_doses:  # absent in runs recorded before lots existed
+            comparison["doses_by_day_100"] = dict(metrics.paired_quantity_difference(base_doses, other_doses, w),
+                                                  unit="illustrative_dose")
+        comparisons.append(comparison)
     return {
         "label": metrics.LABEL,
         "provenance": "simulated",
@@ -671,7 +720,9 @@ def render_html(report: dict) -> str:
             ["Mean blockers per replicate", m["blocking_count"]["mean"]],
             ["Max blockers", m["blocking_count"]["max"]],
             ["Share with a true/attested gap incident", m["true_attested_gap_incidents"]["share_with_incident"]],
-            ["Doses by day 100", m["doses_by_day_100"]["status"]],
+            ["Illustrative doses by day 100 (p10 / p50 / p90)",
+             m["doses_by_day_100"]["status"] if "status" in m["doses_by_day_100"] else
+             f"{m['doses_by_day_100']['p10']:g} / {m['doses_by_day_100']['p50']:g} / {m['doses_by_day_100']['p90']:g}"],
             ["Mean reachable-capacity fraction (within the agreement window)", m["reachable_capacity_fraction"]["mean"]],
             ["Validator overrides (total)", m["reachable_capacity_fraction"]["validator_overrides"]["total"]],
         ]
@@ -686,6 +737,11 @@ def render_html(report: dict) -> str:
         parts.append(table("Paired difference under common random numbers (other minus base)",
                             ["Milestone", "Mean difference (d)", "Std error (d)", "Replicates differing",
                              "Reachability changed"], rows))
+        if "doses_by_day_100" in comp:
+            d = comp["doses_by_day_100"]
+            parts.append(table("Paired difference in illustrative doses by day 100 (other minus base)",
+                                ["Mean difference", "Std error", "Replicates differing"],
+                                [[d["mean_difference"], d["std_error"], d["replicates_differing"]]]))
     return TEMPLATE.read_text(encoding="utf-8").replace("__BODY__", "\n".join(parts))
 
 
@@ -750,9 +806,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         reach = arm["metrics"]["reachable_capacity_fraction"]
         gated = f", sites gated out mean {reach['sites_gated_out']['mean']}" if arm.get("negotiation_gates_sites") else ""
         print(f"    reachable capacity mean {reach['mean']}{gated}")
+        doses = arm["metrics"]["doses_by_day_100"]
+        if "status" not in doses:
+            print(f"    illustrative doses by day {cfg['window_days']}: p10 {doses['p10']:g} p50 {doses['p50']:g} "
+                  f"p90 {doses['p90']:g} (share zero {doses['share_zero']})")
     for comp in report["comparisons"]:
         d = comp["milestones"][cfg["primary_milestone"]]
-        print(f"  {comp['other']} - {comp['base']}: mean {d['mean_difference_days']} d over paired replicates")
+        extra = ""
+        if "doses_by_day_100" in comp:
+            extra = f"; doses by day {cfg['window_days']} mean {comp['doses_by_day_100']['mean_difference']}"
+        print(f"  {comp['other']} - {comp['base']}: mean {d['mean_difference_days']} d over paired replicates{extra}")
     print(f"  wrote {args.out}")
     if args.ledger:
         print(f"  appended run {run_id} to the evidence record {args.ledger} (provenance: simulated)")

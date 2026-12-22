@@ -1948,6 +1948,30 @@
       "value_sha256": "7902699be42c8a8e46fbbb4501726517e86b22c56a189f7625a6da49081b2451"
     },
     {
+      "id": "twin.doses_per_illustrative_batch",
+      "kind": "twin_config",
+      "source": "Network-model modelling choice (cadence, horizon, resource binding). Not a property of a real network.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "4250638e192f9a123203e510b554639f0912688ad6ccdb3de696ba913112612a"
+    },
+    {
+      "id": "twin.drug_substance_run_days",
+      "kind": "twin_config",
+      "source": "Network-model modelling choice (cadence, horizon, resource binding). Not a property of a real network.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "65cebb6f370f68502d4af051143fcd0def5afa569cf0176964bdf95bdf1ce5f1"
+    },
+    {
+      "id": "twin.fill_finish_resources",
+      "kind": "twin_config",
+      "source": "Network-model modelling choice (cadence, horizon, resource binding). Not a property of a real network.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "2bffb24a204f4c163650e3ed82630dc45d19d8113788b34a948e934d13cbe658"
+    },
+    {
       "id": "twin.graph",
       "kind": "twin_config",
       "source": "Network-model modelling choice (cadence, horizon, resource binding). Not a property of a real network.",

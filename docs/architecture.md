@@ -95,12 +95,30 @@ results exchanged instead of proprietary source documents.
   sequence availability, and reported milestone days come from the network
   model. The site is chosen from attested status, in-flight work pauses during
   an outage and resumes with its remaining duration, and new work starts only
-  after all of a day's events. Weekly observations call the strict planner on
+  after all of a day's events. The fill-finish step (`gmp_lot_released`, the
+  activities needing a resource in the twin config's `fill_finish_resources`)
+  is bound to a node too: one with `fill_finish_capacity_per_day` and the
+  selected platform installed, chosen once when the step is first ready, from
+  attested status then id. The step waits while that node is truly offline and
+  is reported as a blocker (`waiting for fill-finish node ...`, or `no eligible
+  fill-finish node`); tech-transfer speed does not scale it. After the first GMP
+  lot, later lots follow a cadence model: each lot is the bound site's
+  `drug_substance_capacity_per_run` illustrative batches, released one
+  bottleneck interval after the previous one, `max(drug_substance_run_days,
+  batches / fill_finish_capacity_per_day)`, and progressing only while both the
+  site and the fill-finish node are truly online. Doses are batches times the
+  registered `doses_per_illustrative_batch` (illustrative doses, not a real
+  conversion). With the illustrative archetype capacities the 14-day run is
+  almost always the bottleneck. Simplifications: a single programme with no
+  contention for either node, no pipelining of drug-substance runs behind the
+  first lot, no per-lot QC release, yield, lot failure or material-shock effect
+  on the cadence, and the lot model draws no random numbers, so no existing
+  draw shifts. Weekly observations call the strict planner on
   attested states over a rolling 100-day window, so every plan keeps the
   100-day reference window. Configuration lives in
-  `simulation/fixtures/twin_config.json`. Lot outcomes, human decision points,
-  re-binding to another site, and contention between programmes are not
-  modelled.
+  `simulation/fixtures/twin_config.json`. Lot failures, human decision points,
+  re-binding to another site or fill-finish node, and contention between
+  programmes are not modelled.
 - A Monte-Carlo runner (`simulation/monte_carlo/run_mc.py`) repeats the network
   model, critical path and single-point-of-failure sweep over many replicates
   and compares experimental arms (federations, in
@@ -110,9 +128,17 @@ results exchanged instead of proprietary source documents.
   pathogen archetype × Day-0 offline count with equal allocation and
   probability weights, and runs stop when the weighted p50 and p90 of days to a
   first GMP lot are stable between batches. The report covers the eight
-  output metrics of the design; doses by day 100 is reported as `not_modelled`,
-  never as zero, and the reachable-capacity fraction comes from the behaviour
-  policy below. `report.json` is
+  output metrics of the design. Doses by day 100 is a weighted distribution
+  (mean, p10/p50/p90, share zero, lots released) of the network model's
+  illustrative doses in lots released by day 100; it is zero, not missing, when
+  the first lot comes later, and arm comparisons carry its paired difference.
+  It is reported as `not_modelled` only for a twin config without lots. The
+  reachable-capacity fraction comes from the behaviour policy below. The static
+  critical path treats the fill-finish resource as unavailable only when no
+  eligible fill-finish node is up for part of the horizon; it does not follow
+  the network model's attested-status choice of one node, so a stale
+  attestation can delay the network model's first lot without showing on the
+  static path. `report.json` is
   byte-identical for the same seed and inputs; wall-clock per replicate goes to
   a separate `timing.json`. Bottleneck and single-point-of-failure frequencies
   reflect the reference graph: a resource with no listed alternative appears in
@@ -162,22 +188,25 @@ results exchanged instead of proprietary source documents.
   and nothing is shared above the rung's ceiling. Each override is returned as
   a logged violation. A negotiation loop lets the host add the concessions a
   partner asks for, within a mandated envelope and a round limit. The
-  Monte-Carlo runner negotiates with every node that has drug-substance
-  capacity (nodes offline on Day 0 or with degraded connectivity negotiate
-  under disruption) and reports the reachable-capacity fraction within an
-  agreement window, with validator override counts. By default the
+  Monte-Carlo runner negotiates with every node that has drug-substance or
+  fill-finish capacity (nodes offline on Day 0 or with degraded connectivity
+  negotiate under disruption) and reports the reachable drug-substance
+  capacity fraction within an agreement window (and its fill-finish
+  counterpart), with validator override counts. By default the
   negotiation outcome does not restrict which sites the network model may use.
   An arm with `negotiation_gates_sites: true` (for example
   `simulation/fixtures/monte_carlo/arm_4_plus_20_gated.json`) does: in each
   replicate, nodes that did not join within the window lose their
-  drug-substance capacity for the network model and the static critical path,
-  so they are never the bound site, and the report records the flag and how
-  many sites each replicate gated out. Scenario, draws and durations are those
-  of the ungated arm, so the paired comparison isolates the gate. Ungated
-  reports are byte-identical to those produced before the option existed. The
-  gate changes only which sites are eligible: platform choice follows the
-  gated site counts, and lot outcomes, re-binding and contention remain
-  unmodelled. A gated arm refuses the language-model persona policy, so its
+  drug-substance and fill-finish capacity for the network model and the static
+  critical path, so they are never the bound site or the fill-finish node, and
+  the report records the flag and how many nodes each replicate gated out.
+  Scenario, draws and durations are those of the ungated arm, so the paired
+  comparison isolates the gate. The gate changes only which nodes are
+  eligible: platform choice follows the gated site counts, and lot failures,
+  re-binding and contention remain unmodelled. In the reference fixtures the
+  fill-finish-only CMO is pragmatic and joins, so gating fill-finish rarely
+  changes the fill-finish node; the gate's effect on doses by day 100 comes
+  mostly from a smaller bound site. A gated arm refuses the language-model persona policy, so its
   answers never move a simulated milestone. No language model is involved in
   the rule-based runs; outcomes are synthetic and are not real partner
   decisions.
