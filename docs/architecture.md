@@ -41,7 +41,10 @@ results exchanged instead of proprietary source documents.
   not change the others for the same seed. It returns the public
   `OutbreakScenario` and a separate `ScenarioTruth` (platform fit) intended for
   post-run scoring only. Pathogen detail is deliberately limited to archetype
-  labels. The network model and the Monte-Carlo runner below consume
+  labels, under the [scenario content policy](scenario-content-policy.md); a
+  CI test checks the closed label set and scans the repository for
+  sequence-like strings, accession numbers and named real pathogens, but it
+  cannot judge combined meaning, which stays a reviewer's job. The network model and the Monte-Carlo runner below consume
   scenarios, and the axes are uncalibrated assumptions.
 - Virtual partners (`open_readiness_schemas.partners`) are synthetic
   manufacturer nodes with capacity, capability, data-maturity and behaviour

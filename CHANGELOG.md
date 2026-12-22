@@ -15,6 +15,19 @@
   three scripted players, with an optional constructed stress burst. The
   dashboard queue shows pending proposals per role beside the envelope. Published
   artefacts are unchanged.
+- Add a scenario content policy (`docs/scenario-content-policy.md`, design
+  Part VI open question 5): scenarios carry only coarse archetype labels,
+  novelty, timing, disruption and illustrative manufacturing parameters, never
+  real pathogen names, sequences, pathogen biology, enhancement or acquisition
+  information, real outbreak intelligence or real facility details, assessed as
+  a combined set. A CI test (`simulation/tests/test_scenario_content_policy.py`)
+  checks the closed archetype set and the absence of free-text pathogen fields,
+  scans repository text for sequence-like strings, accession numbers,
+  out-of-set family labels and a conservative deny-list of names, and checks
+  persona prompts and agent-group outputs. Two existing negative tests now use
+  a synthetic rejected label. CONTRIBUTING, SECURITY and the PR and simulation
+  task templates point to the policy. Outputs and published artefacts are
+  unchanged.
 - Sign attestations with synthetic per-site keys and verify them (partner
   connector contract 0.2.0). Each synthetic site has a deterministic Ed25519
   key derived from the seed (`simulation/twin/signing_keys.py`; never a real

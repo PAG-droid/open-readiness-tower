@@ -92,6 +92,16 @@ of them, and reviewers check the rest.
   (`illustrative_batch`), synthetic ids (`VP-NN`, `synthetic_...`) and
   illustrative regions. Never add a real partner, real capacity figure, real
   pathogen detail, or confidential record.
+- **Scenario content.** Pathogens appear only as a coarse archetype label
+  from the closed set (for example `paramyxovirus_like`), with novelty and
+  timing. Never add a real pathogen or strain name, a sequence or accession
+  number, any biological property of a pathogen, enhancement or acquisition
+  information, real outbreak intelligence, or real facility locations or
+  security details, in code, fixtures, prompts, tests, docs or discussion.
+  Reviewers assess the combined set, not each piece. Read the
+  [scenario content policy](docs/scenario-content-policy.md); a CI test
+  (`simulation/tests/test_scenario_content_policy.py`) scans for the
+  machine-checkable part.
 - **Register every numeric assumption.** Each scenario axis, archetype field,
   activity duration or dependency, network-model, adapter, behaviour or
   operating-policy value has an entry in `simulation/register/register.json`

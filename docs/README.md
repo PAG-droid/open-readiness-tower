@@ -13,6 +13,7 @@
 - [Open starter tasks on the simulation layer](starter-issues-simulation.md)
 - [Architecture and implementation status](architecture.md)
 - [Synthetic fixture data dictionary](data-dictionary.md)
+- [Scenario content policy (biosecurity guardrails)](scenario-content-policy.md)
 - [Project overview and setup](../README.md)
 - [Contribution workflow](../CONTRIBUTING.md)
 
