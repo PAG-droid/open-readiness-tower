@@ -117,7 +117,7 @@ def test_no_nodes_means_no_network_effects(axes):
 
 @pytest.mark.parametrize("mutate", [
     lambda r: r.update(synthetic_only=False),
-    lambda r: r["pathogen_archetypes"].update(influenza_h5=1),
+    lambda r: r["pathogen_archetypes"].update(unlisted_label_like=1),
     lambda r: r.update(novelty={"known": 0, "partial": 0, "unknown": 0}),
     lambda r: r.update(sequence_available_day=3),
     lambda r: r["signal"]["lead_days"].update(enhanced_assessment_14d=14),

@@ -19,6 +19,8 @@ List the code, fixtures, tests and documentation involved.
 
 - [ ] Observable outcome, checkable by a command or a test.
 - [ ] Data stays synthetic; no real partner, capacity figure or pathogen detail.
+- [ ] Scenario content follows `docs/scenario-content-policy.md`: coarse
+      archetype labels only, assessed as a combined set.
 
 ## Checks to run
 
