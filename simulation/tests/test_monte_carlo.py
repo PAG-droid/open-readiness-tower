@@ -171,7 +171,7 @@ def test_forced_stratum_keeps_other_streams_and_marks_the_id():
     assert forced.platform == free.platform and forced.material_shocks == free.material_shocks
     assert forced.scenario_id == free.scenario_id + "-S-novel_no_family-off9"
     with pytest.raises(ValueError):
-        generate_scenario(axes, 9, 4, ids, force_archetype="smallpox_like")
+        generate_scenario(axes, 9, 4, ids, force_archetype="unlisted_label_like")
 
 
 def test_weighted_quantiles_respect_censoring():
