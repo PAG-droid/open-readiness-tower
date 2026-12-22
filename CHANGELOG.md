@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Let several programmes compete for sites in the network model (opt-in;
+  `simulate_programmes`, `des.py --programmes K`, the Monte-Carlo arm field
+  `programmes` or `run_mc.py --programmes K`). Each programme runs the
+  reference graph on its own platform; a drug-substance site serves one
+  programme's set-up campaign or follow-on lot at a time and a fill-finish
+  node one programme's fill-finish step, bound on attested status, fit and id
+  in a fixed priority order. A programme with nothing free waits and reports a
+  contention blocker. The report adds per-programme and aggregate metrics
+  (share of programmes within 100 days, latest first lot, total doses,
+  contention waits). With one programme (the default) reports are
+  byte-identical; no new registered parameter. On the 3-arm fixtures (seed 7,
+  280 replicates) gating costs about 0.6 d and 220 illustrative doses with one
+  programme. With two it adds no measurable contention. With three it costs
+  about 26 programme-days of waiting, 3,000 doses (about a quarter) and 5
+  points of programmes within 100 days.
 - First outside contributions, by @abubokkor-cse (thank you):
   - a test that the MCP documentation lists exactly the server's tools (#68);
   - tests that rejected action transitions leave state and audit data unchanged (#73);

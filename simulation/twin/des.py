@@ -32,9 +32,24 @@ Critical-path activities from an ``ActivityGraph`` run over the clock:
   Each later lot follows the previous one by the bottleneck interval,
   ``max(drug_substance_run_days, batches / fill_finish_capacity_per_day)``, and
   progresses only while both the site and the fill-finish node are truly online.
-  Doses are batches times the illustrative conversion. This is a cadence model
-  for a single programme: no pipelining, per-lot QC, yield, failures or
-  contention. It draws no random numbers, so no existing draw shifts.
+  Doses are batches times the illustrative conversion. This is a cadence model:
+  no pipelining, per-lot QC, yield or failures. It draws no random numbers, so
+  no existing draw shifts.
+- Several programmes (``simulate_programmes``, opt-in; one programme is
+  exactly ``simulate_response``): each runs the graph on its own platform
+  (``programme_platforms``) and binds its own site and fill-finish node, in a
+  fixed priority order on a shared clock. A site is held by one programme's
+  set-up campaign, from binding until its last site-bound step finishes, and
+  runs one programme's follow-on lot at a time; a fill-finish node is held by
+  one programme's fill-finish step. Binding skips nodes held by another
+  programme and prefers idle sites to sites running another programme's lot,
+  then attested status, fit and id as above; with nothing free the programme
+  waits and reports a contention blocker. Set-up work goes before follow-on
+  lots on a freed site; lots on a shared site alternate, fewest lots first.
+  Follow-on lots share fill-finish nodes (filling a lot is a fraction of the
+  interval). Programme 1 draws durations from the original streams, later ones
+  from ``programme:<n>:duration:<activity>``. Priority breaks same-day ties
+  only: a programme ready earlier binds earlier.
 - The response clock starts at Day 0 (arrival), but work waits for the
   pathogen's sequence. Root activities named in the twin config's
   ``sequence_gated_activities`` are released by a ``sequence_available`` event
@@ -52,8 +67,8 @@ Weekly observations call the existing planner on the attested states over a
 rolling 100-day window, so runs may extend past day 100 while every plan keeps
 the 100-day reference window. Everything here is simulated, rests on synthetic
 nodes, and authorizes nothing. Not yet modelled: lot failures, human decision
-points, re-binding to another site or fill-finish node, and contention between
-programmes.
+points, re-binding to another site or fill-finish node, pre-emption or
+reservation between programmes, and per-line capacity within a site.
 """
 
 from __future__ import annotations
@@ -84,6 +99,7 @@ GRAPHS_DIR = ROOT / "simulation/fixtures/activity_graphs"
 PRIORITY = {"activity_finish": 0, "recovery": 1, "shock": 2, "arrival": 3, "sequence_available": 4, "status_update": 5,
             "observation": 6}
 STATUS_RANK = {"AVAILABLE": 0, "UNKNOWN": 1, "UNAVAILABLE": 2}
+MAX_PROGRAMMES = 5
 
 
 class _Strict(BaseModel):
@@ -202,6 +218,49 @@ class Timeline(_Strict):
         return float(sum(lot.illustrative_doses for lot in self.lots if lot.release_day <= day + 1e-9))
 
 
+class ProgrammeTimeline(_Strict):
+    """One programme's run when several programmes compete for the same synthetic nodes."""
+
+    programme: int = Field(ge=1)  # 1-based priority: programme 1 binds first
+    selected_platform: ProductionPlatform
+    site_node: Optional[str]
+    fill_finish_node: Optional[str] = None
+    lot_interval_days: Optional[float] = None
+    lots: List[LotRecord] = Field(default_factory=list)
+    milestones: Dict[str, Optional[float]]
+    activities: Dict[str, ActivityRecord]
+    blockers: List[str]
+    # Days on which this programme had set-up work (a site-bound or fill-finish
+    # step) ready that could not start only because another programme held the
+    # node it needed; open waits count to the horizon.
+    contention_wait_days: float = 0.0
+    # Days on which its next follow-on lot was ready but its site was in use by another programme.
+    lot_contention_wait_days: float = 0.0
+
+
+class NetworkTimeline(_Strict):
+    """Several programmes over one network: per-programme runs, shared gaps, observations and events."""
+
+    scenario_id: str
+    seed: int
+    replicate: int
+    provenance: Literal["simulated"] = "simulated"
+    rests_on_synthetic_nodes: Literal[True] = True
+    until_day: int
+    lots_modelled: bool = False
+    programmes: List[ProgrammeTimeline] = Field(min_length=1)
+    gap_incidents: List[GapIncident]
+    observations: List[Observation]
+    events: List[TimelineEvent]
+
+    def doses_by_day(self, day: float, programme: Optional[int] = None) -> Optional[float]:
+        """Illustrative doses released on or before ``day``, for one programme (1-based) or all of them."""
+        if not self.lots_modelled:
+            return None
+        chosen = self.programmes if programme is None else [self.programmes[programme - 1]]
+        return float(sum(lot.illustrative_doses for p in chosen for lot in p.lots if lot.release_day <= day + 1e-9))
+
+
 def choose_platform(scenario: OutbreakScenario, nodes: Sequence[VirtualPartner]) -> ProductionPlatform:
     """Forced platform, else a placeholder policy: the candidate with most eligible sites.
 
@@ -215,8 +274,57 @@ def choose_platform(scenario: OutbreakScenario, nodes: Sequence[VirtualPartner])
     return sorted(decision.candidate_platforms, key=lambda p: (-eligible_count(p), p.value))[0]
 
 
+def programme_platforms(scenario: OutbreakScenario, nodes: Sequence[VirtualPartner], count: int,
+                        platforms: Optional[Sequence[ProductionPlatform]] = None) -> List[ProductionPlatform]:
+    """Platform of each of ``count`` programmes, in priority order.
+
+    ``platforms`` (one per programme) wins when given. Otherwise a forced
+    decision puts every programme on the forced platform, and an open decision
+    gives programme 1 the platform ``choose_platform`` picks and the others the
+    next candidates in the same ranking (most eligible sites, then name),
+    cycling when there are more programmes than candidates.
+    """
+    if count < 1:
+        raise ValueError("at least one programme is required")
+    if platforms is not None:
+        if len(platforms) != count:
+            raise ValueError(f"{count} programme(s) need {count} platform(s), got {len(platforms)}")
+        return [ProductionPlatform(p) for p in platforms]
+    decision = scenario.platform
+    if decision.selection_mode == "forced":
+        return [decision.forced_platform] * count
+    def eligible_count(p):
+        return sum(1 for n in nodes if p in n.capacity.platforms_installed and n.capacity.drug_substance_capacity_per_run)
+    ranked = sorted(decision.candidate_platforms, key=lambda p: (-eligible_count(p), p.value))
+    # ranked[0] is what choose_platform returns, so programme 1 matches a single-programme run.
+    return [ranked[i % len(ranked)] for i in range(count)]
+
+
+class _Programme:
+    """Per-programme state: its platform, bindings, activity progress, lots and contention waits."""
+
+    def __init__(self, index: int, platform: ProductionPlatform, multi: bool, order: Sequence[str]):
+        self.index = index
+        self.platform = platform
+        self.prefix = f"P{index + 1}:" if multi else ""
+        self.records: Dict[str, dict] = {a: {"activity_id": a} for a in order}
+        self.finished: Dict[str, float] = {}
+        self.site_node: Optional[str] = None
+        self.site_choice_failed = False
+        self.ff_node: Optional[str] = None
+        self.ff_choice_failed = False
+        self.lots: List[dict] = []
+        self.lot_interval: Optional[float] = None
+        # Contention bookkeeping (never touched with a single programme).
+        self.setup_wait = 0.0
+        self.setup_since: Optional[float] = None
+        self.lot_wait = 0.0
+        self.lot_since: Optional[float] = None
+
+
 class _Run:
-    def __init__(self, scenario, nodes, draws, graph, twin, att, streams, extra_shocks, observe_planner):
+    def __init__(self, scenario, nodes, draws, graph, twin, att, streams, extra_shocks, observe_planner,
+                 programmes=1, platforms=None):
         self.scenario, self.graph, self.twin, self.att = scenario, graph, twin, att
         self.nodes = {n.id: n for n in nodes}
         self.draws = draws
@@ -227,9 +335,7 @@ class _Run:
         self.offline_count = {n: 0 for n in self.nodes}
         self.activities = graph.by_id()
         self.order = graph.topological_order()
-        self.records: Dict[str, dict] = {a: {"activity_id": a} for a in self.order}
-        self.running: Dict[str, dict] = {}
-        self.finished: Dict[str, float] = {}
+        self.running: Dict[Tuple[int, str], dict] = {}
         self.events: List[TimelineEvent] = []
         self.gaps: List[dict] = []
         self.open_gap: Dict[str, dict] = {}
@@ -241,17 +347,21 @@ class _Run:
                 raise ValueError(f"sequence-gated activity {aid} must have no predecessors")
         self.gated = set(twin.sequence_gated_activities)
         self.sequence_released = False
-        self.platform = choose_platform(scenario, nodes)
-        self.site_node: Optional[str] = None
-        self.site_choice_failed = False
-        self.ff_node: Optional[str] = None
-        self.ff_choice_failed = False
+        multi = programmes > 1
+        self.programmes = [_Programme(i, p, multi, self.order)
+                           for i, p in enumerate(programme_platforms(scenario, nodes, programmes, platforms))]
+        # Contention: a drug-substance site or fill-finish node is held by one
+        # programme's set-up campaign at a time, and a site runs one programme's
+        # follow-on lot at a time. Node id -> programme index.
+        self.site_holder: Dict[str, int] = {}
+        self.ff_holder: Dict[str, int] = {}
+        self.lot_at_site: Dict[str, int] = {}
         for activity in graph.activities:
             if self.site_bound(activity) and self.ff_bound(activity):
                 raise ValueError(f"activity {activity.activity_id} cannot need both a site and a fill-finish node")
+        self.site_activities = [a for a in self.order if self.site_bound(self.activities[a])]
+        self.ff_activities = [a for a in self.order if self.ff_bound(self.activities[a])]
         self.first_lot_activity = graph.milestones.get("days_to_first_gmp_lot")
-        self.lots: List[dict] = []
-        self.lot_interval: Optional[float] = None
         self.attested: Dict[str, AttestedState] = {}
         for node_id, node in sorted(self.nodes.items()):
             if attests(node, scenario):
@@ -288,51 +398,78 @@ class _Run:
         sites = set(self.twin.site_resources)
         return any(r in sites for req in activity.requires for r in req.any_of)
 
-    def eligible_sites(self) -> List[str]:
+    def eligible_sites(self, p: _Programme) -> List[str]:
         return [n for n, node in sorted(self.nodes.items())
-                if self.platform in node.capacity.platforms_installed and node.capacity.drug_substance_capacity_per_run]
+                if p.platform in node.capacity.platforms_installed and node.capacity.drug_substance_capacity_per_run]
 
-    def bind_site(self, day) -> Optional[str]:
-        if self.site_node or self.site_choice_failed:
-            return self.site_node
-        candidates = self.eligible_sites()
+    def held_by_other(self, holders: Mapping[str, int], node_id: str, p: _Programme) -> bool:
+        return holders.get(node_id, p.index) != p.index
+
+    def bind_site(self, p: _Programme, day) -> Optional[str]:
+        """Choose the drug-substance site once, from what the control layer can see.
+
+        Among eligible sites not held by another programme's set-up campaign: idle
+        before running another programme's follow-on lot, then attested status,
+        sampled platform fit and id. With none free the programme waits (None).
+        """
+        if p.site_node or p.site_choice_failed:
+            return p.site_node
+        candidates = self.eligible_sites(p)
         if not candidates:
-            self.site_choice_failed = True
-            self.log(day, "site_binding", "-", f"no eligible site for {self.platform.value}")
+            p.site_choice_failed = True
+            self.log(day, "site_binding", "-", f"{p.prefix}no eligible site for {p.platform.value}")
             return None
+        free = [n for n in candidates if not self.held_by_other(self.site_holder, n, p)]
+        if not free:
+            return None  # contention: every eligible site is held by another programme
         def key(n):
-            fit = self.draws[n].platform_fit.get(self.platform, 0.0)
-            return (STATUS_RANK[self.attested[n].status], -fit, n)
-        self.site_node = sorted(candidates, key=key)[0]
-        self.log(day, "site_binding", self.site_node,
-                 f"chosen on attested status {self.attested[self.site_node].status}")
-        return self.site_node
+            fit = self.draws[n].platform_fit.get(p.platform, 0.0)
+            return (int(self.held_by_other(self.lot_at_site, n, p)), STATUS_RANK[self.attested[n].status], -fit, n)
+        p.site_node = sorted(free, key=key)[0]
+        self.site_holder[p.site_node] = p.index
+        self.log(day, "site_binding", p.site_node,
+                 f"{p.prefix}chosen on attested status {self.attested[p.site_node].status}")
+        return p.site_node
 
     def ff_bound(self, activity: Activity) -> bool:
         resources = set(self.twin.fill_finish_resources)
         return any(r in resources for req in activity.requires for r in req.any_of)
 
-    def eligible_fill_finish(self) -> List[str]:
+    def eligible_fill_finish(self, p: _Programme) -> List[str]:
         return [n for n, node in sorted(self.nodes.items())
-                if self.platform in node.capacity.platforms_installed and node.capacity.fill_finish_capacity_per_day]
+                if p.platform in node.capacity.platforms_installed and node.capacity.fill_finish_capacity_per_day]
 
-    def bind_fill_finish(self, day) -> Optional[str]:
-        """Choose the fill-finish node once, from what the control layer can see: attested status, then id."""
-        if self.ff_node or self.ff_choice_failed:
-            return self.ff_node
-        candidates = self.eligible_fill_finish()
+    def bind_fill_finish(self, p: _Programme, day) -> Optional[str]:
+        """Choose the fill-finish node once, from what the control layer can see: attested status, then id.
+
+        Nodes held by another programme's fill-finish step are skipped; with none
+        free the programme waits (None).
+        """
+        if p.ff_node or p.ff_choice_failed:
+            return p.ff_node
+        candidates = self.eligible_fill_finish(p)
         if not candidates:
-            self.ff_choice_failed = True
-            self.log(day, "fill_finish_binding", "-", f"no eligible fill-finish node for {self.platform.value}")
+            p.ff_choice_failed = True
+            self.log(day, "fill_finish_binding", "-", f"{p.prefix}no eligible fill-finish node for {p.platform.value}")
             return None
-        self.ff_node = sorted(candidates, key=lambda n: (STATUS_RANK[self.attested[n].status], n))[0]
-        self.log(day, "fill_finish_binding", self.ff_node,
-                 f"chosen on attested status {self.attested[self.ff_node].status}")
-        return self.ff_node
+        free = [n for n in candidates if not self.held_by_other(self.ff_holder, n, p)]
+        if not free:
+            return None  # contention: every eligible fill-finish node is held by another programme
+        p.ff_node = sorted(free, key=lambda n: (STATUS_RANK[self.attested[n].status], n))[0]
+        self.ff_holder[p.ff_node] = p.index
+        self.log(day, "fill_finish_binding", p.ff_node,
+                 f"{p.prefix}chosen on attested status {self.attested[p.ff_node].status}")
+        return p.ff_node
 
-    def duration(self, activity: Activity, node_id: Optional[str]) -> float:
-        """Sampled duration; ``node_id`` is the drug-substance site whose tech-transfer speed scales it."""
-        rng = self.streams.stream(f"duration:{activity.activity_id}")
+    def duration(self, p: _Programme, activity: Activity, node_id: Optional[str]) -> float:
+        """Sampled duration; ``node_id`` is the drug-substance site whose tech-transfer speed scales it.
+
+        Programme 1 draws from the original ``duration:<activity>`` streams;
+        later programmes draw from their own ``programme:<n>:duration:<activity>``
+        streams, so adding programmes shifts no existing draw.
+        """
+        name = f"duration:{activity.activity_id}"
+        rng = self.streams.stream(name if p.index == 0 else f"programme:{p.index + 1}:{name}")
         base = activity.duration.sample(rng) if activity.duration is not None else activity.duration_days
         factor = 1.0
         if node_id is not None:
@@ -346,103 +483,154 @@ class _Run:
 
     # -- activity engine -----------------------------------------------------
     def try_start(self, day):
-        for aid in self.order:
-            if aid in self.finished or aid in self.running:
-                continue
-            activity = self.activities[aid]
-            if any(d not in self.finished for d in activity.depends_on):
-                continue
-            if aid in self.gated and not self.sequence_released:
-                continue  # pending: the pathogen's sequence is not yet available
-            node_id, scale_node = None, None
-            if self.site_bound(activity):
-                node_id = scale_node = self.bind_site(day)
-                if node_id is None or self.offline(node_id):
-                    continue  # pending: no site, or site truly down
-            elif self.ff_bound(activity):
-                node_id = self.bind_fill_finish(day)
-                if node_id is None or self.offline(node_id):
-                    continue  # pending: no fill-finish node, or it is truly down
-            duration = self.duration(activity, scale_node)
-            self.records[aid].update(node=node_id, start_day=day, sampled_duration_days=duration, paused_days=0.0)
-            self.running[aid] = {"nodes": (node_id,) if node_id else (), "node": node_id, "remaining": duration,
-                                 "resumed_at": day, "version": 0, "paused_since": None}
-            self.log(day, "activity_start", aid, f"{duration:.2f} d" + (f" at {node_id}" if node_id else ""))
-            self.push(day + duration, "activity_finish", activity=aid, version=0)
-        self.try_start_lot(day)
+        setup_blocked, lot_blocked = set(), set()
+        for p in self.programmes:
+            for aid in self.order:
+                if aid in p.finished or (p.index, aid) in self.running:
+                    continue
+                activity = self.activities[aid]
+                if any(d not in p.finished for d in activity.depends_on):
+                    continue
+                if aid in self.gated and not self.sequence_released:
+                    continue  # pending: the pathogen's sequence is not yet available
+                node_id, scale_node = None, None
+                if self.site_bound(activity):
+                    node_id = scale_node = self.bind_site(p, day)
+                    if node_id is None:
+                        if not p.site_choice_failed:
+                            setup_blocked.add(p.index)  # every eligible site held by another programme
+                        continue
+                    if self.held_by_other(self.lot_at_site, node_id, p):
+                        setup_blocked.add(p.index)  # the site finishes another programme's lot first
+                        continue
+                    if self.offline(node_id):
+                        continue  # pending: site truly down
+                elif self.ff_bound(activity):
+                    node_id = self.bind_fill_finish(p, day)
+                    if node_id is None:
+                        if not p.ff_choice_failed:
+                            setup_blocked.add(p.index)
+                        continue
+                    if self.offline(node_id):
+                        continue  # pending: the fill-finish node is truly down
+                duration = self.duration(p, activity, scale_node)
+                p.records[aid].update(node=node_id, start_day=day, sampled_duration_days=duration, paused_days=0.0)
+                self.running[(p.index, aid)] = {"programme": p.index, "nodes": (node_id,) if node_id else (),
+                                                "node": node_id, "remaining": duration, "resumed_at": day,
+                                                "version": 0, "paused_since": None}
+                self.log(day, "activity_start", p.prefix + aid,
+                         f"{duration:.2f} d" + (f" at {node_id}" if node_id else ""))
+                self.push(day + duration, "activity_finish", programme=p.index, activity=aid, version=0)
+        # Follow-on lots: a programme that has waited for fewer lots goes first.
+        for p in sorted(self.programmes, key=lambda q: (len(q.lots), q.index)):
+            self.try_start_lot(p, day, lot_blocked)
+        if len(self.programmes) > 1:
+            for p in self.programmes:
+                p.setup_wait, p.setup_since = self._wait(p.setup_wait, p.setup_since, p.index in setup_blocked, day)
+                p.lot_wait, p.lot_since = self._wait(p.lot_wait, p.lot_since, p.index in lot_blocked, day)
+
+    @staticmethod
+    def _wait(total: float, since: Optional[float], blocked: bool, day: float) -> Tuple[float, Optional[float]]:
+        if blocked:
+            return total, day if since is None else since
+        if since is not None:
+            return total + day - since, None
+        return total, None
 
     # -- lots after the first GMP lot ------------------------------------------
-    def lot_size(self) -> float:
-        return self.nodes[self.site_node].capacity.drug_substance_capacity_per_run.value
+    def lot_size(self, p: _Programme) -> float:
+        return self.nodes[p.site_node].capacity.drug_substance_capacity_per_run.value
 
-    def record_lot(self, day):
-        batches = self.lot_size()
-        self.lots.append({"index": len(self.lots) + 1, "release_day": day, "illustrative_batches": batches,
-                          "illustrative_doses": batches * self.twin.doses_per_illustrative_batch})
-        self.log(day, "lot_released", f"lot:{len(self.lots)}", f"{batches:g} illustrative batch(es)")
+    def record_lot(self, p: _Programme, day):
+        batches = self.lot_size(p)
+        p.lots.append({"index": len(p.lots) + 1, "release_day": day, "illustrative_batches": batches,
+                       "illustrative_doses": batches * self.twin.doses_per_illustrative_batch})
+        self.log(day, "lot_released", f"{p.prefix}lot:{len(p.lots)}", f"{batches:g} illustrative batch(es)")
 
-    def try_start_lot(self, day):
+    def try_start_lot(self, p: _Programme, day, blocked: set):
         """Next lot at the cadence of the bottleneck: the drug-substance run, or filling its batches.
 
         Starts once the first GMP lot is released, needs both the bound site and the
-        fill-finish node truly online, and pauses while either is down.
+        fill-finish node truly online, and pauses while either is down. With
+        several programmes the site must not be held by another programme's
+        set-up campaign or running another programme's lot.
         """
-        if not self.twin.lots_modelled or not self.lots or any(k.startswith("lot:") for k in self.running):
+        if not self.twin.lots_modelled or not p.lots:
             return
-        if self.site_node is None or self.ff_node is None:
+        if any(k[0] == p.index and k[1].startswith("lot:") for k in self.running):
             return
-        nodes = (self.site_node, self.ff_node) if self.ff_node != self.site_node else (self.site_node,)
+        if p.site_node is None or p.ff_node is None:
+            return
+        if (self.held_by_other(self.site_holder, p.site_node, p)
+                or self.held_by_other(self.lot_at_site, p.site_node, p)):
+            blocked.add(p.index)
+            return
+        nodes = (p.site_node, p.ff_node) if p.ff_node != p.site_node else (p.site_node,)
         if any(self.offline(n) for n in nodes):
             return
-        if self.lot_interval is None:
-            ff = self.nodes[self.ff_node].capacity.fill_finish_capacity_per_day.value
-            self.lot_interval = max(self.twin.drug_substance_run_days, self.lot_size() / ff)
-        key = f"lot:{len(self.lots) + 1}"
-        self.running[key] = {"nodes": nodes, "node": None, "remaining": self.lot_interval, "resumed_at": day,
-                             "version": 0, "paused_since": None}
-        self.push(day + self.lot_interval, "activity_finish", activity=key, version=0)
+        if p.lot_interval is None:
+            ff = self.nodes[p.ff_node].capacity.fill_finish_capacity_per_day.value
+            p.lot_interval = max(self.twin.drug_substance_run_days, self.lot_size(p) / ff)
+        key = f"lot:{len(p.lots) + 1}"
+        self.running[(p.index, key)] = {"programme": p.index, "nodes": nodes, "node": None,
+                                        "remaining": p.lot_interval, "resumed_at": day, "version": 0,
+                                        "paused_since": None}
+        self.lot_at_site[p.site_node] = p.index
+        self.push(day + p.lot_interval, "activity_finish", programme=p.index, activity=key, version=0)
 
-    def finish(self, day, aid, version):
-        run = self.running.get(aid)
+    def finish(self, day, index, aid, version):
+        run = self.running.get((index, aid))
         if run is None or run["version"] != version or run["paused_since"] is not None:
             return False
-        del self.running[aid]
+        del self.running[(index, aid)]
+        p = self.programmes[index]
         if aid.startswith("lot:"):
-            self.record_lot(day)
+            self.lot_at_site.pop(p.site_node, None)
+            self.record_lot(p, day)
             return True
-        self.finished[aid] = day
-        self.records[aid]["finish_day"] = day
-        self.log(day, "activity_finish", aid)
-        if aid == self.first_lot_activity and self.twin.lots_modelled and self.site_node and self.ff_node:
-            self.record_lot(day)
+        p.finished[aid] = day
+        p.records[aid]["finish_day"] = day
+        self.log(day, "activity_finish", p.prefix + aid)
+        # The set-up campaign releases its site (fill-finish node) once its last such step is done.
+        if aid in self.site_activities and all(a in p.finished for a in self.site_activities):
+            self.site_holder.pop(p.site_node, None)
+        if aid in self.ff_activities and all(a in p.finished for a in self.ff_activities):
+            self.ff_holder.pop(p.ff_node, None)
+        if aid == self.first_lot_activity and self.twin.lots_modelled and p.site_node and p.ff_node:
+            self.record_lot(p, day)
         return True
+
+    def subject(self, key: Tuple[int, str]) -> str:
+        return self.programmes[key[0]].prefix + key[1]
 
     def shock(self, day, node_id):
         self.offline_count[node_id] += 1
         self.log(day, "shock", node_id, "offline")
         if self.offline_count[node_id] != 1:
             return
-        for aid, run in sorted(self.running.items()):
+        for key, run in sorted(self.running.items()):
             if node_id in run["nodes"] and run["paused_since"] is None:
                 run["remaining"] -= day - run["resumed_at"]
                 run["paused_since"] = day
                 run["version"] += 1
-                self.log(day, "activity_paused", aid, f"{run['remaining']:.2f} d remaining")
+                self.log(day, "activity_paused", self.subject(key), f"{run['remaining']:.2f} d remaining")
 
     def recovery(self, day, node_id):
         self.offline_count[node_id] = max(0, self.offline_count[node_id] - 1)
         self.log(day, "recovery", node_id, "online" if not self.offline(node_id) else "still offline")
         if self.offline(node_id):
             return
-        for aid, run in sorted(self.running.items()):
+        for key, run in sorted(self.running.items()):
             if (node_id in run["nodes"] and run["paused_since"] is not None
                     and not any(self.offline(n) for n in run["nodes"])):
-                if aid in self.records:
-                    self.records[aid]["paused_days"] += day - run["paused_since"]
+                records = self.programmes[key[0]].records
+                if key[1] in records:
+                    records[key[1]]["paused_days"] += day - run["paused_since"]
                 run["paused_since"] = None
                 run["resumed_at"] = day
-                self.log(day, "activity_resumed", aid)
-                self.push(day + run["remaining"], "activity_finish", activity=aid, version=run["version"])
+                self.log(day, "activity_resumed", self.subject(key))
+                self.push(day + run["remaining"], "activity_finish", programme=key[0], activity=key[1],
+                          version=run["version"])
 
     def status_update(self, day, node_id):
         if self.offline(node_id):
@@ -481,13 +669,13 @@ class _Run:
         self.observations.append(Observation(**obs))
 
     # -- main loop -------------------------------------------------------------
-    def run(self) -> Timeline:
+    def run(self) -> "_Run":
         while self.queue:
             day, _, _, kind, payload = heapq.heappop(self.queue)
             if day > self.twin.until_day:
                 break
             if kind == "activity_finish":
-                if not self.finish(day, payload["activity"], payload["version"]):
+                if not self.finish(day, payload["programme"], payload["activity"], payload["version"]):
                     continue
             elif kind == "shock":
                 self.shock(day, payload["node"])
@@ -509,46 +697,99 @@ class _Run:
             # site that goes down that day does not start anything.
             if not self.queue or self.queue[0][0] > day:
                 self.try_start(day)
-        return self.timeline()
+        return self
 
-    def timeline(self) -> Timeline:
+    def blockers(self, p: _Programme) -> List[str]:
         blockers = []
         for aid in self.order:
-            if aid in self.finished:
+            if aid in p.finished:
                 continue
             activity = self.activities[aid]
-            if aid in self.running:
-                run = self.running[aid]
+            if (p.index, aid) in self.running:
+                run = self.running[(p.index, aid)]
                 state = "paused" if run["paused_since"] is not None else "in progress"
                 where = "fill-finish node" if self.ff_bound(activity) else "site"
                 blockers.append(f"{aid}: {state} at horizon" + (f" ({where} {run['node']})" if run["node"] else ""))
-            elif all(d in self.finished for d in activity.depends_on):
+            elif all(d in p.finished for d in activity.depends_on):
                 if self.site_bound(activity):
-                    reason = (f"no eligible site for {self.platform.value}" if self.site_node is None
-                              else f"waiting for site {self.site_node} (offline)")
+                    if p.site_node is None and not p.site_choice_failed:
+                        reason = (f"waiting for a drug-substance site for {p.platform.value} (contention: all "
+                                  f"{len(self.eligible_sites(p))} eligible held by other programmes)")
+                    elif p.site_node is None:
+                        reason = f"no eligible site for {p.platform.value}"
+                    elif self.held_by_other(self.lot_at_site, p.site_node, p):
+                        reason = (f"waiting for site {p.site_node} (contention: running programme "
+                                  f"P{self.lot_at_site[p.site_node] + 1}'s lot)")
+                    else:
+                        reason = f"waiting for site {p.site_node} (offline)"
                 elif self.ff_bound(activity):
-                    reason = (f"no eligible fill-finish node for {self.platform.value}" if self.ff_node is None
-                              else f"waiting for fill-finish node {self.ff_node} (offline)")
+                    if p.ff_node is None and not p.ff_choice_failed:
+                        reason = (f"waiting for a fill-finish node for {p.platform.value} (contention: all "
+                                  f"{len(self.eligible_fill_finish(p))} eligible held by other programmes)")
+                    elif p.ff_node is None:
+                        reason = f"no eligible fill-finish node for {p.platform.value}"
+                    else:
+                        reason = f"waiting for fill-finish node {p.ff_node} (offline)"
                 elif aid in self.gated and not self.sequence_released:
                     reason = "waiting for the pathogen sequence"
                 else:
                     reason = "not started"
                 blockers.append(f"{aid}: {reason}")
-        milestones = {name: self.finished.get(target) for name, target in sorted(self.graph.milestones.items())}
+        if p.lot_since is not None:
+            others = sorted({h for h in (self.site_holder.get(p.site_node), self.lot_at_site.get(p.site_node))
+                             if h is not None and h != p.index})
+            blockers.append(f"follow-on lots: waiting for site {p.site_node} (contention: held by programme "
+                            + ", ".join(f"P{h + 1}" for h in others) + ")")
+        return blockers
+
+    def wait_days(self, total: float, since: Optional[float]) -> float:
+        return total + (self.twin.until_day - since if since is not None else 0.0)
+
+    def timeline(self) -> Timeline:
+        p = self.programmes[0]
+        milestones = {name: p.finished.get(target) for name, target in sorted(self.graph.milestones.items())}
         return Timeline(
             scenario_id=self.scenario.scenario_id,
             seed=self.streams.base_seed,
             replicate=self.streams.replicate,
             until_day=self.twin.until_day,
-            selected_platform=self.platform,
-            site_node=self.site_node,
-            fill_finish_node=self.ff_node,
+            selected_platform=p.platform,
+            site_node=p.site_node,
+            fill_finish_node=p.ff_node,
             lots_modelled=self.twin.lots_modelled,
-            lot_interval_days=self.lot_interval,
-            lots=[LotRecord(**lot) for lot in self.lots],
+            lot_interval_days=p.lot_interval,
+            lots=[LotRecord(**lot) for lot in p.lots],
             milestones=milestones,
-            activities={a: ActivityRecord(**r) for a, r in self.records.items()},
-            blockers=blockers,
+            activities={a: ActivityRecord(**r) for a, r in p.records.items()},
+            blockers=self.blockers(p),
+            gap_incidents=[GapIncident(**g) for g in self.gaps],
+            observations=self.observations,
+            events=self.events,
+        )
+
+    def network_timeline(self) -> "NetworkTimeline":
+        programmes = []
+        for p in self.programmes:
+            programmes.append(ProgrammeTimeline(
+                programme=p.index + 1,
+                selected_platform=p.platform,
+                site_node=p.site_node,
+                fill_finish_node=p.ff_node,
+                lot_interval_days=p.lot_interval,
+                lots=[LotRecord(**lot) for lot in p.lots],
+                milestones={name: p.finished.get(target) for name, target in sorted(self.graph.milestones.items())},
+                activities={a: ActivityRecord(**r) for a, r in p.records.items()},
+                blockers=self.blockers(p),
+                contention_wait_days=self.wait_days(p.setup_wait, p.setup_since),
+                lot_contention_wait_days=self.wait_days(p.lot_wait, p.lot_since),
+            ))
+        return NetworkTimeline(
+            scenario_id=self.scenario.scenario_id,
+            seed=self.streams.base_seed,
+            replicate=self.streams.replicate,
+            until_day=self.twin.until_day,
+            lots_modelled=self.twin.lots_modelled,
+            programmes=programmes,
             gap_incidents=[GapIncident(**g) for g in self.gaps],
             observations=self.observations,
             events=self.events,
@@ -570,7 +811,34 @@ def simulate_response(
     missing = sorted(set(n.id for n in nodes) - set(draws))
     if missing:
         raise ValueError(f"missing parameter draws for {missing}")
-    return _Run(scenario, nodes, draws, graph, twin, att, streams, extra_shocks, observe_planner).run()
+    return _Run(scenario, nodes, draws, graph, twin, att, streams, extra_shocks, observe_planner).run().timeline()
+
+
+def simulate_programmes(
+    scenario: OutbreakScenario,
+    nodes: Sequence[VirtualPartner],
+    draws: Mapping[str, PartnerParameterDraw],
+    graph: ActivityGraph,
+    twin: TwinConfig,
+    att: AttestationConfig,
+    streams: RandomStreams,
+    programmes: int = 2,
+    platforms: Optional[Sequence[ProductionPlatform]] = None,
+    extra_shocks: Sequence[OfflineWindow] = (),
+    observe_planner: bool = True,
+) -> NetworkTimeline:
+    """Run ``programmes`` programmes, in fixed priority order, competing for the same nodes.
+
+    Each programme runs ``graph`` on its own platform (see ``programme_platforms``).
+    With one programme the result carries exactly the run ``simulate_response`` gives.
+    """
+    if not 1 <= programmes <= MAX_PROGRAMMES:
+        raise ValueError(f"programmes must be between 1 and {MAX_PROGRAMMES}")
+    missing = sorted(set(n.id for n in nodes) - set(draws))
+    if missing:
+        raise ValueError(f"missing parameter draws for {missing}")
+    return _Run(scenario, nodes, draws, graph, twin, att, streams, extra_shocks, observe_planner,
+                programmes=programmes, platforms=platforms).run().network_timeline()
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -586,7 +854,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                         default=["regional_mrna_dcvm=2", "established_dcvm_highvolume=1", "paper_records_site=1",
                                  "physics_informed_site=1", "reluctant_sharer=1"])
     parser.add_argument("--json", action="store_true", help="print the full timeline as JSON")
+    parser.add_argument("--programmes", type=int, default=1,
+                        help=f"programmes competing for the same nodes (1 to {MAX_PROGRAMMES}; default 1)")
     args = parser.parse_args(argv)
+    if not 1 <= args.programmes <= MAX_PROGRAMMES:
+        parser.error(f"--programmes must be between 1 and {MAX_PROGRAMMES}")
 
     population = {k: int(v) for k, _, v in (item.partition("=") for item in args.population)}
     streams = RandomStreams(args.seed, args.replicate)
@@ -594,6 +866,27 @@ def main(argv: Sequence[str] | None = None) -> int:
     draws = {n.id: sample_parameters(n, streams) for n in nodes}
     scenario, _truth = generate_scenario(load_axes(), args.seed, args.replicate, [n.id for n in nodes])
     twin = load_twin_config()
+    if args.programmes > 1:
+        network = simulate_programmes(scenario, nodes, draws, load_graph(twin.graph), twin, load_config(), streams,
+                                      programmes=args.programmes)
+        if args.json:
+            print(network.model_dump_json(indent=2))
+            return 0
+        print(f"SIMULATED response, synthetic nodes only. {scenario.label}")
+        print(f"  {args.programmes} programmes competing for the same nodes, in priority order")
+        for prog in network.programmes:
+            first = prog.milestones.get("days_to_first_gmp_lot")
+            print(f"  P{prog.programme}: platform {prog.selected_platform.value}, site {prog.site_node or '-'}, "
+                  f"fill-finish {prog.fill_finish_node or '-'}, first GMP lot "
+                  f"{'not reached' if first is None else f'{first:.1f} d'}, contention wait "
+                  f"{prog.contention_wait_days:.1f} d")
+            doses = network.doses_by_day(100, prog.programme)
+            if doses is not None:
+                print(f"    illustrative doses released by day 100: {doses:g}")
+            for blocker in prog.blockers:
+                print(f"    BLOCKED {blocker}")
+        print("Illustrative only: not a forecast, not real capacity, no authorization.")
+        return 0
     timeline = simulate_response(scenario, nodes, draws, load_graph(twin.graph), twin, load_config(), streams)
     if args.json:
         print(timeline.model_dump_json(indent=2))
