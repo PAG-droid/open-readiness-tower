@@ -69,6 +69,7 @@ repository root; a test checks that each one exists.
 | Monte-Carlo runner | `simulation/monte_carlo/run_mc.py`, `simulation/fixtures/monte_carlo/` | [walkthrough step 5](docs/walkthrough.md#5-distributions-not-single-numbers) |
 | Simulation register | `simulation/register/register.json`, `simulation/register/check.py` | [walkthrough step 5](docs/walkthrough.md#5-distributions-not-single-numbers) |
 | Sensitivity analysis | `simulation/monte_carlo/sensitivity.py` | [architecture](docs/architecture.md#current-prototype) |
+| Calibration data contract and backtest harness | `simulation/calibration/contract.py`, `simulation/calibration/backtest.py`, `simulation/fixtures/calibration/` | [calibration contract](docs/calibration-contract.md) |
 | Evidence record and the hard rule | `services/evidence_record/ledger.py` | [walkthrough step 6](docs/walkthrough.md#6-the-hard-rule) |
 | Operating states | `packages/fsm_engine/open_readiness_fsm/operating_state.py`, `simulation/twin/operating_states.py`, `simulation/fixtures/operating_policy.json` | [walkthrough step 2](docs/walkthrough.md#2-operating-states) |
 | Rule-based behaviour policies | `simulation/behaviour/policy.py`, `simulation/behaviour/validator.py`, `simulation/behaviour/negotiation.py`, `simulation/fixtures/behaviour_policy.json` | [architecture](docs/architecture.md#current-prototype) |
@@ -120,7 +121,11 @@ of them, and reviewers check the rest.
   ```
 
   `--write` adds new entries as `uncalibrated` and resets a changed entry to
-  `uncalibrated`; a calibration never survives a change of value. Explain the
+  `uncalibrated`; a calibration never survives a change of value. Only
+  `check.py --calibrate RECORD.json` marks an entry `calibrated_against_pilot`,
+  under a validated calibration record
+  ([calibration contract](docs/calibration-contract.md)); never set it by hand,
+  and never commit a calibration built from real partner data. Explain the
   new value's source in the pull request. The Monte-Carlo runner refuses to
   start while the register is out of date.
 - **Keep runs deterministic.** Draw every random value from a named stream

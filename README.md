@@ -243,6 +243,7 @@ services/connector_contract/    Partner connector contract models and conformanc
 apps/control-dashboard/         Local exercise dashboard, decision queue and views
 simulation/agents/              Nine deterministic agent groups over simulation MCP
 simulation/behaviour/           Rule-based and replay-only LLM partner behaviour policies
+simulation/calibration/         Calibration data contract and synthetic backtest harness
 simulation/commitment_change/   100-day commitment-change demonstration
 simulation/day0/                Mock Day-0 exercise, rubric scoring and after-action review
 simulation/examples/            Standalone synthetic example scripts
