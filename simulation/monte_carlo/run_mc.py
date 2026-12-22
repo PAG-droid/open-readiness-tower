@@ -60,6 +60,13 @@ Design choices:
   programmes, total doses and total waits. Comparisons between arms with the
   same K add paired per-programme differences. With K = 1 nothing is added, so
   existing reports keep their bytes. Convergence still tracks programme 1.
+- Allocation policy (an arm's ``allocation_policy``, or ``--allocation-policy``
+  for every arm): who binds a contested node first. The default
+  ``fixed_priority`` adds nothing to the report; another policy is recorded on
+  the arm, and ``mission_priority`` also records its registered weights under
+  ``config.allocation`` (and needs them in the register). Durations and draws
+  do not depend on the policy, so runs under different policies share common
+  random numbers; ``compare_policies.py`` compares them.
 
 Doses by day 100 come from the network model's lots (illustrative doses; zero
 when the first lot comes after day 100). They are reported as ``not_modelled``
@@ -124,11 +131,16 @@ from simulation.register.check import (  # noqa: E402
 from simulation.scenarios.generator import axes_digest, generate_scenario, load_axes  # noqa: E402
 from simulation.twin.attestation import AttestationConfig, attests, load_config  # noqa: E402
 from simulation.twin.des import (  # noqa: E402
+    ALLOCATION_POLICIES,
+    DEFAULT_ALLOCATION_POLICY,
     MAX_PROGRAMMES,
     STATUS_RANK,
+    AllocationConfig,
+    AllocationPolicy,
     NetworkTimeline,
     TwinConfig,
     choose_platform,
+    load_allocation_config,
     load_graph,
     load_twin_config,
     simulate_programmes,
@@ -164,6 +176,9 @@ class ArmConfig(BaseModel):
     programmes: int = Field(default=1, ge=1, le=MAX_PROGRAMMES)
     # One platform per programme; None: forced platform, or the ranked candidates.
     programme_platforms: Optional[List[ProductionPlatform]] = None
+    # Who binds a contested site or fill-finish node first when several programmes
+    # compete (simulation/twin/des.py ALLOCATION_POLICIES); a governance choice.
+    allocation_policy: AllocationPolicy = DEFAULT_ALLOCATION_POLICY
 
     @model_validator(mode="after")
     def _platforms(self) -> "ArmConfig":
@@ -335,8 +350,9 @@ def run_replicate(arm: ArmConfig, replicate: int, ctx: dict, stratum: Optional[d
     if arm.programmes > 1:
         network = simulate_programmes(scenario, site_nodes, draws, ctx["graph"], ctx["twin"], ctx["att"], streams,
                                       programmes=arm.programmes, platforms=arm.programme_platforms,
-                                      observe_planner=ctx["observe_planner"])
-        timeline = network.programmes[0]  # top-level fields describe programme 1, the first to bind
+                                      observe_planner=ctx["observe_planner"],
+                                      allocation_policy=arm.allocation_policy, allocation=ctx["allocation"])
+        timeline = network.programmes[0]  # top-level fields describe programme 1 (first to bind under fixed_priority)
     else:
         timeline = simulate_response(scenario, site_nodes, draws, ctx["graph"], ctx["twin"], ctx["att"], streams,
                                      observe_planner=ctx["observe_planner"])
@@ -409,7 +425,8 @@ def replicate_weights(rows: Sequence[dict], strata: Dict[str, dict]) -> List[flo
 
 
 def summarise_arm(rows: Sequence[dict], weights: Sequence[float], horizon: int, window: int,
-                  milestones: Sequence[str], gates_sites: bool = False) -> dict:
+                  milestones: Sequence[str], gates_sites: bool = False,
+                  allocation_policy: str = DEFAULT_ALLOCATION_POLICY) -> dict:
     out = {m: metrics.duration_summary([r["milestones"][m] for r in rows], weights, horizon, window) for m in milestones}
     doses = [r.get("doses_by_day_100") for r in rows]
     if any(d is None for d in doses):
@@ -475,7 +492,7 @@ def summarise_arm(rows: Sequence[dict], weights: Sequence[float], horizon: int, 
             "fill-finish capacity for the network model and the static critical path")
         reach["sites_gated_out"] = metrics.count_summary([r["sites_gated_out"] for r in rows], weights)
     if rows and "programmes" in rows[0]:  # several programmes; absent otherwise, so old reports keep their bytes
-        out["programmes"] = summarise_programmes(rows, weights, horizon, window, milestones)
+        out["programmes"] = summarise_programmes(rows, weights, horizon, window, milestones, allocation_policy)
         if "definition" in out["doses_by_day_100"]:
             out["doses_by_day_100"]["definition"] = out["doses_by_day_100"]["definition"].replace(
                 "Single programme, no contention, yield or lot failure",
@@ -497,8 +514,17 @@ def _primary(milestones: Sequence[str]) -> str:
     return PRIMARY_MILESTONE if PRIMARY_MILESTONE in milestones else sorted(milestones)[0]
 
 
+def programmes_definition(allocation_policy: str = DEFAULT_ALLOCATION_POLICY) -> str:
+    """The programmes block's definition; unchanged text under the default policy, so old reports keep their bytes."""
+    if allocation_policy == DEFAULT_ALLOCATION_POLICY:
+        return PROGRAMMES_DEFINITION
+    return PROGRAMMES_DEFINITION.replace(
+        "several programmes, in fixed priority order,",
+        f"several programmes, binding contested nodes under the {allocation_policy} allocation policy,")
+
+
 def summarise_programmes(rows: Sequence[dict], weights: Sequence[float], horizon: int, window: int,
-                         milestones: Sequence[str]) -> dict:
+                         milestones: Sequence[str], allocation_policy: str = DEFAULT_ALLOCATION_POLICY) -> dict:
     """Per-programme and aggregate metrics of a multi-programme arm."""
     count = len(rows[0]["programmes"])
     primary = _primary(milestones)
@@ -544,7 +570,7 @@ def summarise_programmes(rows: Sequence[dict], weights: Sequence[float], horizon
         aggregate["doses_by_day_100_total"] = dict(
             metrics.quantity_summary([math.fsum(p["doses_by_day_100"] for p in r["programmes"]) for r in rows],
                                      weights), unit="illustrative_dose")
-    return {"label": metrics.LABEL, "count": count, "definition": PROGRAMMES_DEFINITION,
+    return {"label": metrics.LABEL, "count": count, "definition": programmes_definition(allocation_policy),
             "per_programme": per, "aggregate": aggregate}
 
 
@@ -590,7 +616,8 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
                    register: Optional[Register] = None, check_register: bool = True,
                    ledger: Optional[EvidenceLedger] = None, run_id: Optional[str] = None,
                    behaviour: Optional[BehaviourConfig] = None,
-                   behaviour_policy: Optional[object] = None) -> Tuple[dict, dict]:
+                   behaviour_policy: Optional[object] = None,
+                   allocation: Optional[AllocationConfig] = None) -> Tuple[dict, dict]:
     """Return ``(report, timing)``. ``report`` is deterministic in its inputs.
 
     Unless ``check_register`` is false (sensitivity variants only), every
@@ -615,7 +642,11 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
     missing = [a for a in used_archetypes if a not in library]
     if missing:
         raise ValueError(f"unknown archetypes: {missing}")
-    params = collect_parameters(axes, {a: library[a] for a in used_archetypes}, graph, twin, att, behaviour)
+    # The allocation-policy inputs are used, and so must be registered, only when an arm reads them.
+    uses_allocation = any(a.allocation_policy == "mission_priority" for a in arms)
+    allocation = (allocation or load_allocation_config()) if uses_allocation else None
+    params = collect_parameters(axes, {a: library[a] for a in used_archetypes}, graph, twin, att, behaviour,
+                                allocation=allocation)
     if check_register:
         register = register or load_register()
         require_registered(register, params)
@@ -639,7 +670,7 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
         "base_seed": base_seed, "axes": axes, "twin": twin, "att": att,
         "graph": graph, "archetypes": library, "observe_planner": observe_planner,
         "window_days": DEFAULT_WINDOW_DAYS, "behaviour": behaviour,
-        "policy": policy,
+        "policy": policy, "allocation": allocation,
     }
     strata_list = build_strata(axes) if sampling == "stratified" else []
     strata = {s["key"]: s for s in strata_list}
@@ -689,6 +720,8 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
         "arms": [arm_record(a, behaviour) for a in arms],
         "rows": rows,
     }
+    if allocation is not None:  # only when an arm reads it, so other reports keep their bytes
+        raw["allocation"] = json.loads(allocation.model_dump_json())
     report = assemble_report(raw)
     if ledger is not None:
         write_run(ledger, raw, report, run_id or uuid.uuid4().hex)
@@ -721,6 +754,8 @@ def arm_record(arm: ArmConfig, behaviour: BehaviourConfig) -> dict:
         record["programmes"] = arm.programmes
         if arm.programme_platforms is not None:
             record["programme_platforms"] = [p.value for p in arm.programme_platforms]
+    if arm.allocation_policy != DEFAULT_ALLOCATION_POLICY:  # likewise written only for a non-default policy
+        record["allocation_policy"] = arm.allocation_policy
     return record
 
 
@@ -746,7 +781,8 @@ def assemble_report(raw: dict) -> dict:
             arm, label=metrics.LABEL,
             metrics={k: dict(v, confidence=confidence)
                      for k, v in summarise_arm(rows[arm["name"]], w, horizon, window, milestones,
-                                               arm.get("negotiation_gates_sites", False)).items()},
+                                               arm.get("negotiation_gates_sites", False),
+                                               arm.get("allocation_policy", DEFAULT_ALLOCATION_POLICY)).items()},
             replicates=[dict(r, weight=metrics.rnd(wi, 8)) for r, wi in zip(rows[arm["name"]], w)],
         ))
     comparisons = []
@@ -769,7 +805,7 @@ def assemble_report(raw: dict) -> dict:
                 and len(base_rows[0]["programmes"]) == len(other_rows[0]["programmes"])):
             comparison["programmes"] = compare_programmes(base_rows, other_rows, w, milestones)
         comparisons.append(comparison)
-    return {
+    report = {
         "label": metrics.LABEL,
         "provenance": "simulated",
         "rests_on_synthetic_nodes": True,
@@ -792,6 +828,9 @@ def assemble_report(raw: dict) -> dict:
         "arms": arm_reports,
         "comparisons": comparisons,
     }
+    if "allocation" in raw:  # mission_priority weights, recorded only when an arm used them
+        report["config"]["allocation"] = raw["allocation"]
+    return report
 
 
 # -- evidence record ---------------------------------------------------------------
@@ -889,6 +928,8 @@ def render_html(report: dict) -> str:
     for arm in report["arms"]:
         m = arm["metrics"]
         gated = ", sites gated by the negotiation" if arm.get("negotiation_gates_sites") else ""
+        if arm.get("allocation_policy"):
+            gated += f", allocation policy {arm['allocation_policy']}"
         parts.append(f"<h2>{html.escape(arm['name'])} <small>{arm['node_count']} synthetic nodes{gated}</small></h2>")
         milestone_rows = []
         for name in sorted(k for k in m if k.startswith("days_to_")):
@@ -970,6 +1011,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--programmes", type=int,
                         help=f"run every arm with this many competing programmes (1 to {MAX_PROGRAMMES}); "
                              "default: each arm's own setting (1 unless the arm file says otherwise)")
+    parser.add_argument("--allocation-policy", choices=ALLOCATION_POLICIES,
+                        help="run every arm under this allocation policy (who binds a contested node first); "
+                             "default: each arm's own setting (fixed_priority unless the arm file says otherwise)")
     args = parser.parse_args(argv)
     if args.programmes is not None and not 1 <= args.programmes <= MAX_PROGRAMMES:
         parser.error(f"--programmes must be between 1 and {MAX_PROGRAMMES}")
@@ -987,6 +1031,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.programmes is not None:
             arms = [ArmConfig.model_validate(dict(a.model_dump(), programmes=args.programmes,
                                                   programme_platforms=None)) for a in arms]
+        if args.allocation_policy is not None:
+            arms = [a.model_copy(update={"allocation_policy": args.allocation_policy}) for a in arms]
         register = load_register(args.register) if args.register else None
         if args.ledger:
             args.ledger.parent.mkdir(parents=True, exist_ok=True)
@@ -1016,6 +1062,8 @@ def main(argv: Sequence[str] | None = None) -> int:
               f"share within {cfg['window_days']} d {d['fraction_within_window']}, {t['mean_seconds'] * 1000:.1f} ms/replicate")
         reach = arm["metrics"]["reachable_capacity_fraction"]
         gated = f", sites gated out mean {reach['sites_gated_out']['mean']}" if arm.get("negotiation_gates_sites") else ""
+        if arm.get("allocation_policy"):
+            gated += f", allocation policy {arm['allocation_policy']}"
         print(f"    reachable capacity mean {reach['mean']}{gated}")
         doses = arm["metrics"]["doses_by_day_100"]
         if "status" not in doses:
