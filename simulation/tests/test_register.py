@@ -80,15 +80,16 @@ def test_rewrite_resets_calibration_of_a_changed_value():
     params = default_parameters()
     pid = "axes.network.offline_count"
     base = load_register()
-    entries = [e.model_copy(update={"calibration": "calibrated_against_pilot", "calibration_reference": "pilot run 1"})
+    entries = [e.model_copy(update={"calibration": "expert_reviewed", "calibration_reference": "review 1"})
                if e.id == pid else e for e in base.entries]
     calibrated = Register(note=base.note, entries=entries)
     same = updated_register(calibrated, params, "n")
-    assert same.by_id()[pid].calibration == "calibrated_against_pilot"
+    assert same.by_id()[pid].calibration == "expert_reviewed"
     changed = dict(params)
     changed[pid] = params[pid].model_copy(update={"value": {"dist": "poisson", "lambda": 2.5}})
     fresh = updated_register(calibrated, changed, "n").by_id()[pid]
     assert fresh.calibration == "uncalibrated" and fresh.calibration_reference is None
+    # calibrated_against_pilot (which needs a calibration record) is covered in test_calibration.py
 
 
 def test_calibrated_entries_need_a_reference():

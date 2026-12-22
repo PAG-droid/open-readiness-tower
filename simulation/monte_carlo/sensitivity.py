@@ -12,9 +12,12 @@ swing of exactly zero.
 
 Rows are ranked by the swing in weighted p50 days-to-first-GMP-lot (tornado
 order). Each row carries its register calibration status and a confidence
-flag: ``drives_low_confidence`` when an uncalibrated parameter moves the p50 by
-at least ``--influence-days``. An output resting on such a parameter is
-low-confidence by construction (design Part VI sections 6.4 and 7.3 item 3).
+flag: ``drives_low_confidence`` when a parameter not calibrated against pilot
+summaries moves the p50 by at least ``--influence-days``. An output resting on
+such a parameter is low-confidence by construction (design Part VI sections 6.4
+and 7.3 item 3); it stops being ``low`` only when every influential parameter
+is ``calibrated_against_pilot`` (``docs/calibration-contract.md``). The drivers,
+in tornado order, are the order in which to calibrate.
 Scalar probabilities, weight tables and structural settings are registered but
 not varied here. Everything is synthetic and simulated.
 """
@@ -107,6 +110,36 @@ def pinned_inputs(pid: str, value: float, axes: ScenarioAxes, archetypes: Dict[s
     return axes, archetypes, graph
 
 
+def confidence_flag(swing: Optional[float], calibration: str, influence_days: float) -> str:
+    """Row flag. Only ``calibrated_against_pilot`` (a register entry with a validated calibration record)
+    clears ``drives_low_confidence``; an expert review is not a calibration against data."""
+    if swing == 0:
+        return "no_measurable_effect"
+    if swing is None or swing >= influence_days:
+        return "influential" if calibration == "calibrated_against_pilot" else "drives_low_confidence"
+    return "minor"
+
+
+def output_confidence(rows: Sequence[dict], milestone: str, influence_days: float) -> dict:
+    """``low`` while any influential parameter is not calibrated against pilot summaries. The drivers,
+    in tornado order, are the calibration priority: calibrate the first one first."""
+    drivers = [r["parameter"] for r in rows if r["confidence_flag"] == "drives_low_confidence"]
+    calibrated = [r["parameter"] for r in rows if r["confidence_flag"] == "influential"]
+    if drivers:
+        return {"level": "low",
+                "reason": f"{milestone} moves by at least {influence_days} d under {len(drivers)} uncalibrated "
+                          "parameter(s)",
+                "drivers": drivers}
+    if calibrated:
+        return {"level": "influential_parameters_calibrated",
+                "reason": f"every parameter moving {milestone} by at least {influence_days} d is calibrated "
+                          "against pilot summaries; the validation protocol (design VI 7.3) still applies",
+                "drivers": []}
+    return {"level": "not_assessed",
+            "reason": "no uncalibrated parameter moved the p50 beyond the influence threshold",
+            "drivers": []}
+
+
 def _summary(report: dict, milestone: str) -> dict:
     d = report["arms"][0]["metrics"][milestone]
     return {"p50": d["p50"], "p90": d["p90"], "fraction_within_window": d["fraction_within_window"]}
@@ -154,12 +187,7 @@ def run_sensitivity(arm: ArmConfig, base_seed: int, n: int, *, only: Sequence[st
             results[tag] = _summary(report, milestone)
         swing = _swing(base["p50"], results["low"]["p50"], results["high"]["p50"])
         calibration = entries[param.id].calibration
-        if swing == 0:
-            flag = "no_measurable_effect"
-        elif swing is None or swing >= influence_days:
-            flag = "drives_low_confidence" if calibration == "uncalibrated" else "influential"
-        else:
-            flag = "minor"
+        flag = confidence_flag(swing, calibration, influence_days)
         rows.append({
             "parameter": param.id,
             "calibration": calibration,
@@ -171,7 +199,6 @@ def run_sensitivity(arm: ArmConfig, base_seed: int, n: int, *, only: Sequence[st
             "confidence_flag": flag,
         })
     rows.sort(key=lambda r: (-(math.inf if r["p50_swing_days"] is None else r["p50_swing_days"]), r["parameter"]))
-    drivers = [r["parameter"] for r in rows if r["confidence_flag"] == "drives_low_confidence"]
     not_varied = sorted(p.id for p in params.values() if p.distribution is None)
     return {
         "label": metrics.LABEL,
@@ -185,12 +212,7 @@ def run_sensitivity(arm: ArmConfig, base_seed: int, n: int, *, only: Sequence[st
         "influence_days": influence_days,
         "register_sha256": register.sha256(),
         "baseline": base,
-        "output_confidence": {
-            "level": "low" if drivers else "not_assessed",
-            "reason": (f"{milestone} moves by at least {influence_days} d under {len(drivers)} uncalibrated parameter(s)"
-                       if drivers else "no uncalibrated parameter moved the p50 beyond the influence threshold"),
-            "drivers": drivers,
-        },
+        "output_confidence": output_confidence(rows, milestone, influence_days),
         "tornado": rows,
         "not_varied": {"reason": "registered but not a distribution (weights, probabilities, structure)",
                        "parameters": not_varied},

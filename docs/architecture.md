@@ -247,6 +247,22 @@ results exchanged instead of proprietary source documents.
   not read shows a swing of exactly zero. Rows are ranked into a tornado, and an
   uncalibrated parameter that moves the p50 by at least two days is flagged as
   driving low confidence.
+- A calibration data contract (`simulation/calibration/contract.py`, see
+  [calibration contract](calibration-contract.md)) fixes what a pilot partner
+  would share to calibrate a registered parameter: an attested, signed summary
+  of one defined process at one site over one period (sample size of at least
+  five, mean, standard deviation, quantiles; never raw records or extremes),
+  mapped to register parameter ids. A register entry may be
+  `calibrated_against_pilot` only with a validated calibration record (summary
+  sets by digest, method, date, fitted distribution, value before and after, a
+  passing held-out backtest); a changed value or a removed record reverts it
+  to `uncalibrated`. Sensitivity output stays `low` until every influential
+  parameter is calibrated against pilot summaries. A backtest harness
+  (`simulation/calibration/backtest.py`) fits a registered family to synthetic
+  summaries from a hidden truth and checks held-out summaries without
+  refitting; a correctly specified synthetic case passes and a misspecified
+  one fails. No real calibration data exists, and every register entry stays
+  `uncalibrated`.
 - An append-only evidence record (`services/evidence_record/ledger.py`,
   SQLite; see [evidence-record schema and guarantees](evidence-record.md)) holds runs, replicates, evidence, proposals, transitions and refused
   verification attempts, each with a provenance (`operational`, `synthetic` or

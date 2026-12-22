@@ -23,6 +23,14 @@ A run is refused when a parameter it uses is missing, stale, or pinned (pinned
 values exist only inside sensitivity runs). Every entry today is
 ``uncalibrated``: the values are illustrative planning assumptions, not
 measurements.
+
+Calibration workflow (``docs/calibration-contract.md``): an entry may say
+``calibrated_against_pilot`` only with a valid ``calibration_record``
+(``simulation/calibration/contract.py``) whose ``value_after`` is the entry's
+current value and whose held-out backtest passed. ``--calibrate RECORD.json``
+applies one record to the current fixtures. A changed value, or a record
+removed or invalidated by hand, reverts the entry to ``uncalibrated`` on the
+next ``--write``; a plain check refuses to load such a register.
 """
 
 from __future__ import annotations
@@ -37,11 +45,12 @@ from typing import Dict, Iterable, Iterator, List, Literal, Mapping, Optional, S
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "packages/schemas")]
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator  # noqa: E402
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_serializer, model_validator  # noqa: E402
 
 from open_readiness_schemas.outbreak import ScenarioAxes  # noqa: E402
 from open_readiness_schemas.partners import PartnerArchetype  # noqa: E402
 from services.constraint_solver.critical_path import ActivityGraph  # noqa: E402
+from simulation.calibration.contract import CalibrationRecord  # noqa: E402
 
 DEFAULT_REGISTER = ROOT / "simulation/register/register.json"
 META_KEYS = {"schema_version", "synthetic_only", "assumptions_note", "note", "archetype", "calibration"}
@@ -71,12 +80,32 @@ class RegisterEntry(BaseModel):
     calibration: Calibration = "uncalibrated"
     calibration_reference: Optional[str] = None
     value_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    calibration_record: Optional[CalibrationRecord] = None
 
     @model_validator(mode="after")
     def _reference(self) -> "RegisterEntry":
-        if self.calibration != "uncalibrated" and not (self.calibration_reference or "").strip():
+        record = self.calibration_record
+        if self.calibration == "calibrated_against_pilot":
+            if record is None:
+                raise ValueError(f"{self.id}: calibrated_against_pilot needs a calibration_record")
+            if record.parameter_id != self.id:
+                raise ValueError(f"{self.id}: calibration_record is for {record.parameter_id}")
+            if value_digest(record.value_after) != self.value_sha256:
+                raise ValueError(f"{self.id}: calibration_record.value_after is not the registered value")
+        elif record is not None:
+            raise ValueError(f"{self.id}: a calibration_record belongs only to a calibrated_against_pilot entry")
+        if self.calibration == "expert_reviewed" and not (self.calibration_reference or "").strip():
             raise ValueError(f"{self.id}: a calibrated entry needs a calibration_reference")
         return self
+
+    @model_serializer(mode="wrap")
+    def _omit_empty_record(self, handler):
+        # Uncalibrated entries serialise exactly as before the field existed, so the register's bytes
+        # (and its digest in run reports) do not change until something is actually calibrated.
+        data = handler(self)
+        if data.get("calibration_record") is None:
+            data.pop("calibration_record", None)
+        return data
 
 
 class Register(BaseModel):
@@ -133,6 +162,22 @@ def value_digest(value: object) -> str:
 
 def load_register(path: Path = DEFAULT_REGISTER) -> Register:
     return Register.model_validate_json(Path(path).read_text(encoding="utf-8"))
+
+
+def load_register_reverting(path: Path = DEFAULT_REGISTER) -> Tuple[Register, List[str]]:
+    """Load a register, reverting to ``uncalibrated`` any entry whose calibration no longer validates
+    (record removed, edited, or not matching the registered value). Returns the register and those ids."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    reverted = []
+    for raw in data.get("entries", []):
+        if raw.get("calibration") == "calibrated_against_pilot" or raw.get("calibration_record") is not None:
+            try:
+                RegisterEntry.model_validate(raw)
+            except ValidationError:
+                raw.update({"calibration": "uncalibrated", "calibration_reference": None})
+                raw.pop("calibration_record", None)
+                reverted.append(str(raw.get("id")))
+    return Register.model_validate(data), sorted(reverted)
 
 
 # -- parameter collection ------------------------------------------------------------
@@ -265,9 +310,37 @@ def updated_register(register: Optional[Register], params: Mapping[str, Paramete
             entries[pid] = RegisterEntry(id=pid, kind=param.kind, source=DEFAULT_SOURCE[param.kind],
                                          value_sha256=param.value_sha256)
         elif prior.value_sha256 != param.value_sha256:
-            entries[pid] = prior.model_copy(update={"value_sha256": param.value_sha256,
-                                                    "calibration": "uncalibrated", "calibration_reference": None})
+            entries[pid] = RegisterEntry(id=pid, kind=prior.kind, source=prior.source,
+                                         value_sha256=param.value_sha256)
     return Register(note=register.note if register else note, entries=[entries[k] for k in sorted(entries)])
+
+
+def calibrate(register: Register, params: Mapping[str, Parameter], record: CalibrationRecord) -> Register:
+    """Mark one entry ``calibrated_against_pilot`` under ``record``.
+
+    Refused unless the parameter is in use and registered, the register is current for it, and the
+    record's ``value_after`` is the value the fixtures now hold (change the fixture to the fitted value,
+    ``--write``, then calibrate). The record's own validators require a passing held-out backtest.
+    """
+    pid = record.parameter_id
+    entries = register.by_id()
+    if pid not in params:
+        raise RegisterError(f"{pid} is not a parameter of these fixtures")
+    if pid not in entries:
+        raise RegisterError(f"{pid} is not registered; run --write first")
+    current = params[pid]
+    if entries[pid].value_sha256 != current.value_sha256:
+        raise RegisterError(f"{pid} changed since registered; run --write first")
+    if value_digest(record.value_after) != current.value_sha256:
+        raise RegisterError(f"{pid}: the record's value_after is not the fixture's current value")
+    entries[pid] = entries[pid].model_copy(update={"calibration": "calibrated_against_pilot",
+                                                   "calibration_record": record})
+    entries[pid] = RegisterEntry.model_validate(entries[pid].model_dump())
+    return Register(note=register.note, entries=[entries[k] for k in sorted(entries)])
+
+
+def write_register(register: Register, path: Path) -> None:
+    Path(path).write_bytes((json.dumps(json.loads(register.model_dump_json()), indent=2) + "\n").encode("utf-8"))
 
 
 def default_parameters() -> Dict[str, Parameter]:
@@ -295,13 +368,30 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check or update the simulation register")
     parser.add_argument("--register", type=Path, default=DEFAULT_REGISTER)
     parser.add_argument("--write", action="store_true", help="add missing entries and refresh changed ones")
+    parser.add_argument("--calibrate", type=Path, metavar="RECORD_JSON",
+                        help="mark one entry calibrated_against_pilot under a calibration record")
     args = parser.parse_args(argv)
     params = default_parameters()
-    existing = load_register(args.register) if args.register.exists() else None
     if args.write:
+        existing, reverted = load_register_reverting(args.register) if args.register.exists() else (None, [])
         register = updated_register(existing, params, NOTE)
-        args.register.write_text(json.dumps(json.loads(register.model_dump_json()), indent=2) + "\n", encoding="utf-8")
+        write_register(register, args.register)
+        if reverted:
+            print("calibration reverted to uncalibrated (record missing or invalid): " + ", ".join(reverted))
         print(f"wrote {len(register.entries)} entries to {args.register}")
+        return 0
+    existing = load_register(args.register) if args.register.exists() else None
+    if args.calibrate:
+        if existing is None:
+            parser.error(f"no register at {args.register}; run with --write")
+        try:
+            record = CalibrationRecord.model_validate_json(args.calibrate.read_text(encoding="utf-8"))
+            register = calibrate(existing, params, record)
+        except (ValueError, RegisterError) as exc:
+            print(f"calibration refused: {exc}", file=sys.stderr)
+            return 1
+        write_register(register, args.register)
+        print(f"{record.parameter_id}: calibrated_against_pilot ({record.method}, {record.calibrated_on})")
         return 0
     if existing is None:
         parser.error(f"no register at {args.register}; run with --write")
