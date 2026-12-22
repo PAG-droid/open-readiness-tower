@@ -14,6 +14,18 @@
   `simulation/day0/compare_triage.py` compares the policies for seed 7 and the
   three scripted players, with an optional constructed stress burst. The
   dashboard queue shows pending proposals per role beside the envelope. Published
+- Define a calibration data contract with a register workflow and a backtest
+  harness (`docs/calibration-contract.md`, `simulation/calibration/`). A pilot
+  partner would share attested, signed summaries of a defined process (sample
+  size, mean, sd, quantiles; never raw records), mapped to register parameter
+  ids. A register entry becomes `calibrated_against_pilot` only with a
+  validated calibration record (`check.py --calibrate`); a changed value or a
+  removed record reverts it to `uncalibrated`. Sensitivity confidence stays
+  `low` until every influential parameter is calibrated against pilot data.
+  `python simulation/calibration/backtest.py` fits registered families to
+  synthetic summaries and checks held-out summaries without refitting: one
+  synthetic case passes, one with a misspecified family fails. No real
+  calibration data exists; the register stays uncalibrated and published
   artefacts are unchanged.
 - Add a scenario content policy (`docs/scenario-content-policy.md`, design
   Part VI open question 5): scenarios carry only coarse archetype labels,

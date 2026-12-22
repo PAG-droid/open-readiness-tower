@@ -1,0 +1,51 @@
+{
+  "synthetic_only": true,
+  "note": "Synthetic backtest cases for the calibration harness (design Part VI section 7.3 item 2). Each hidden truth is an invented distribution used only to generate synthetic 'pilot' summary sets; it is not a measurement of any real site, process or partner. These are test fixtures for the method, not model inputs, so they are not entries of the simulation register.",
+  "base_seed": 11,
+  "calibrated_on": "2026-01-20",
+  "simulator_draws": 20000,
+  "band": {
+    "relative": 0.15,
+    "statistics": ["mean", "p10", "p50", "p90"],
+    "note": "A simulated statistic passes when it is within 15 percent of the held-out statistic. A methodological choice for this demonstration, not a validated acceptance criterion."
+  },
+  "process": {
+    "process_id": "process_setup_ratio",
+    "description": "Duration of one process-setup run at the site divided by the reference activity graph's process_setup duration_days (graph reference_100d_sampled).",
+    "start_event": "process setup run opened",
+    "end_event": "process setup run closed",
+    "unit": "ratio_to_reference"
+  },
+  "fit_periods": [
+    {"start": "2024-01-01", "end": "2024-06-30"},
+    {"start": "2024-07-01", "end": "2024-12-31"}
+  ],
+  "held_out_periods": [
+    {"start": "2025-01-01", "end": "2025-06-30"},
+    {"start": "2025-07-01", "end": "2025-12-31"}
+  ],
+  "observations_per_set": 120,
+  "cases": [
+    {
+      "case_id": "pass_lognormal_regional",
+      "description": "The registered family (lognormal) is right; only its parameters are off. The fit should reproduce the held-out summaries.",
+      "parameter_id": "archetype.regional_mrna_dcvm.capability.tech_transfer_speed",
+      "site_id": "synthetic_pilot_site_a",
+      "expected": "pass",
+      "hidden_truth": {"dist": "lognormal", "mu": 0.15, "sigma": 0.25}
+    },
+    {
+      "case_id": "fail_misspecified_family_established",
+      "description": "The truth is bimodal (most runs fast, a quarter needing a slow re-qualification), which no lognormal can represent. The fit matches the median but misses the tails, so it should fail the held-out check.",
+      "parameter_id": "archetype.established_dcvm_highvolume.capability.tech_transfer_speed",
+      "site_id": "synthetic_pilot_site_b",
+      "expected": "fail",
+      "hidden_truth": {
+        "mixture": [
+          {"weight": 0.75, "dist": {"dist": "lognormal", "mu": -0.1, "sigma": 0.12}},
+          {"weight": 0.25, "dist": {"dist": "lognormal", "mu": 1.0, "sigma": 0.15}}
+        ]
+      }
+    }
+  ]
+}
