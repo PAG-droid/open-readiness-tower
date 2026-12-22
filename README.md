@@ -223,19 +223,34 @@ offline version. Expected allocated counts are **2 → 1 → 2 → 2** at days 0
 
 ## Repository layout
 
+See [CONTRIBUTING.md#where-things-live](CONTRIBUTING.md#where-things-live) for the detailed component-to-doc map.
+
 ```text
-.github/                      CI, ownership, issue and pull request templates
-AGENTS.md                     Shared instructions for coding assistants
-CONTRIBUTING.md               Contributor workflow
-packages/schemas/             Pydantic data contracts
-packages/fsm_engine/          Six-state action engine
-services/constraint_solver/  OR-Tools capacity allocator
-services/agent_runtime/      Bounded synthetic ingestion and event processing
-simulation/fixtures/         Synthetic input data
-simulation/timeline_emitter/ Replay runner
-simulation/commitment_change/ 100-day commitment-change demonstration
+.github/                        CI, ownership, issue and pull request templates
+AGENTS.md                       Shared instructions for coding assistants
+CONTRIBUTING.md                 Contributor workflow and detailed code map
+packages/schemas/               Pydantic data contracts and simulation random streams
+packages/fsm_engine/            Six-state action engine and operating-state machine
+services/constraint_solver/     OR-Tools capacity allocator and critical-path analysis
+services/agent_runtime/         Bounded synthetic ingestion and event processing
+services/evidence_record/       Append-only SQLite evidence ledger and hard rule
+apps/control-dashboard/         Local exercise dashboard, decision queue and views
+simulation/agents/              Nine deterministic agent groups over simulation MCP
+simulation/behaviour/           Rule-based and replay-only LLM partner behaviour policies
+simulation/commitment_change/   100-day commitment-change demonstration
+simulation/day0/                Mock Day-0 exercise, rubric scoring and after-action review
+simulation/examples/            Standalone synthetic example scripts
+simulation/fixtures/            Synthetic input data and archetype fixtures
+simulation/mcp_server/          Simulation-mode MCP server (read and propose only)
+simulation/monte_carlo/         Stratified Monte-Carlo runner, replay and sensitivity
+simulation/query/               Standalone "how many days?" query page builder
 simulation/readiness_benchmark/ Strict planning benchmark and report generator
-docs/                        Architecture, specifications, and decisions
+simulation/register/            Simulation parameter register and drift checker
+simulation/scenarios/           Synthetic outbreak scenario generator
+simulation/tests/               Simulation-layer regression and consistency tests
+simulation/timeline_emitter/    Phase 1 outbreak replay runner
+simulation/twin/                Virtual-partner federation, attestation, DES and operating states
+docs/                           Architecture, specifications, walkthrough and decisions
 ```
 
 ## Collaboration
