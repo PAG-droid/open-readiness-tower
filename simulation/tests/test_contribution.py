@@ -106,3 +106,17 @@ def test_cli_rejects_oversized_input(tmp_path):
     with pytest.raises(SystemExit) as exc:
         main([str(path), "--output", str(tmp_path / "out")])
     assert exc.value.code == 2 and not (tmp_path / "out").exists()
+
+
+def test_contributed_cold_storage_temperature_excursion():
+    path = FIXTURES.parent / "contributed" / "cold_storage_temperature_excursion.json"
+    proposal = Proposal.model_validate_json(path.read_text(encoding="utf-8"))
+    _, result = evaluate(proposal)
+    assert result["expectation_matches"] is True
+    assert result["observed_allocated"] == 1
+    assert result["result"]["allocations"] == {"program_alpha": "slot_alpha"}
+    beta_backup = next(
+        a for a in result["result"]["assessments"]
+        if a["candidate_id"] == "program_beta" and a["slot_id"] == "slot_backup"
+    )
+    assert "COLD_TEMPERATURE_MISMATCH" in {r["code"] for r in beta_backup["reasons"]}
