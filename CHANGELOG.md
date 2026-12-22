@@ -26,7 +26,11 @@
   - a data dictionary for the planner fixtures (`docs/data-dictionary.md`, #74);
   - a sensitivity note comparing the first-lot and EUA-dossier milestones (`docs/sensitivity.md`, #75);
   - a freshness-only Day-0 player showing that checking freshness alone still fails (#71);
-  - an operating-states step in the newcomer tour and walkthrough (#69).
+  - an operating-states step in the newcomer tour and walkthrough (#69);
+  - solver tests for compatibility, capacity and unavailable slot statuses (#72);
+  - a test that every simulation fixture declares itself synthetic (#66);
+  - two contributed scenarios: a cold-storage temperature excursion (#76) and an
+    incomplete equipment-identity mapping (#77).
 - docs: close the two-week contribution challenge and record its results and
   retrospective.
 - Bind fill-finish to synthetic nodes and model lots and doses by day 100 in
