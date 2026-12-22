@@ -48,8 +48,22 @@ Critical-path activities from an ``ActivityGraph`` run over the clock:
   lots on a freed site; lots on a shared site alternate, fewest lots first.
   Follow-on lots share fill-finish nodes (filling a lot is a fraction of the
   interval). Programme 1 draws durations from the original streams, later ones
-  from ``programme:<n>:duration:<activity>``. Priority breaks same-day ties
-  only: a programme ready earlier binds earlier.
+  from ``programme:<n>:duration:<activity>``.
+- Who binds a contested node first is an explicit *allocation policy*
+  (``allocation_policy``; see ``ALLOCATION_POLICIES``), applied whenever
+  several programmes request a site or fill-finish node at the same moment,
+  including programmes already waiting when a held node frees:
+  ``fixed_priority`` (the default and the original rule: programme number),
+  ``first_ready`` (earliest request first, then programme number),
+  ``mission_priority`` (highest registered illustrative weight in
+  ``simulation/fixtures/allocation_policy.json``, then earliest request, then
+  programme number), ``fewest_options`` (fewest free eligible nodes, then
+  fewest eligible nodes, then earliest request, then programme number) and
+  ``most_delayed`` (most set-up contention days already lost, then earliest
+  request, then programme number). A programme ready earlier still binds
+  earlier when nobody else is asking. The policy changes binding order only:
+  no pre-emption, no reservation, and follow-on lot alternation is the same
+  under every policy.
 - The response clock starts at Day 0 (arrival), but work waits for the
   pathogen's sequence. Root activities named in the twin config's
   ``sequence_gated_activities`` are released by a ``sequence_available`` event
@@ -94,6 +108,7 @@ from services.constraint_solver.critical_path import Activity, ActivityGraph  # 
 from simulation.twin.attestation import AttestationConfig, AttestedState, assess, attests  # noqa: E402
 
 DEFAULT_TWIN_CONFIG = ROOT / "simulation/fixtures/twin_config.json"
+DEFAULT_ALLOCATION_CONFIG = ROOT / "simulation/fixtures/allocation_policy.json"
 GRAPHS_DIR = ROOT / "simulation/fixtures/activity_graphs"
 
 PRIORITY = {"activity_finish": 0, "recovery": 1, "shock": 2, "arrival": 3, "sequence_available": 4, "status_update": 5,
@@ -101,9 +116,49 @@ PRIORITY = {"activity_finish": 0, "recovery": 1, "shock": 2, "arrival": 3, "sequ
 STATUS_RANK = {"AVAILABLE": 0, "UNKNOWN": 1, "UNAVAILABLE": 2}
 MAX_PROGRAMMES = 5
 
+# Rules deciding which programme binds a contested drug-substance site or
+# fill-finish node first. A governance choice, not a modelling fact; see
+# docs/allocation-policies.md.
+AllocationPolicy = Literal["fixed_priority", "first_ready", "mission_priority", "fewest_options", "most_delayed"]
+ALLOCATION_POLICIES: Tuple[str, ...] = ("fixed_priority", "first_ready", "mission_priority", "fewest_options",
+                                        "most_delayed")
+DEFAULT_ALLOCATION_POLICY = "fixed_priority"
+
 
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class AllocationConfig(_Strict):
+    """Illustrative inputs of the allocation policies. Only ``mission_priority`` reads them.
+
+    ``mission_priority_weights`` gives each programme number (``"1"`` to
+    ``"5"``) an illustrative priority weight. Only the order of the weights
+    matters (higher binds first); they are not shares of capacity.
+    """
+
+    schema_version: Literal[1] = 1
+    synthetic_only: Literal[True] = True
+    assumptions_note: str = Field(min_length=1)
+    mission_priority_weights: Dict[str, float]
+
+    @model_validator(mode="after")
+    def _weights(self) -> "AllocationConfig":
+        expected = {str(i) for i in range(1, MAX_PROGRAMMES + 1)}
+        if set(self.mission_priority_weights) != expected:
+            raise ValueError(f"mission_priority_weights needs one weight per programme {sorted(expected)}")
+        for key, value in self.mission_priority_weights.items():
+            if not (0 < value <= 100) or value != value:
+                raise ValueError(f"mission priority weight of programme {key} must be in (0, 100]")
+        return self
+
+    def weight(self, programme: int) -> float:
+        """Weight of a 1-based programme number."""
+        return self.mission_priority_weights[str(programme)]
+
+
+def load_allocation_config(path: Path = DEFAULT_ALLOCATION_CONFIG) -> AllocationConfig:
+    return AllocationConfig.model_validate_json(Path(path).read_text(encoding="utf-8"))
 
 
 class TwinConfig(_Strict):
@@ -221,7 +276,7 @@ class Timeline(_Strict):
 class ProgrammeTimeline(_Strict):
     """One programme's run when several programmes compete for the same synthetic nodes."""
 
-    programme: int = Field(ge=1)  # 1-based priority: programme 1 binds first
+    programme: int = Field(ge=1)  # 1-based; under fixed_priority programme 1 binds first
     selected_platform: ProductionPlatform
     site_node: Optional[str]
     fill_finish_node: Optional[str] = None
@@ -320,11 +375,19 @@ class _Programme:
         self.setup_since: Optional[float] = None
         self.lot_wait = 0.0
         self.lot_since: Optional[float] = None
+        # Day its pending site or fill-finish request became ready (allocation policies only).
+        self.request_since: Optional[float] = None
 
 
 class _Run:
     def __init__(self, scenario, nodes, draws, graph, twin, att, streams, extra_shocks, observe_planner,
-                 programmes=1, platforms=None):
+                 programmes=1, platforms=None, allocation_policy=DEFAULT_ALLOCATION_POLICY, allocation=None):
+        if allocation_policy not in ALLOCATION_POLICIES:
+            raise ValueError(f"unknown allocation policy {allocation_policy!r}; choose from {list(ALLOCATION_POLICIES)}")
+        if allocation_policy == "mission_priority" and allocation is None:
+            raise ValueError("the mission_priority policy needs an AllocationConfig with mission_priority_weights")
+        self.allocation_policy = allocation_policy
+        self.allocation = allocation
         self.scenario, self.graph, self.twin, self.att = scenario, graph, twin, att
         self.nodes = {n.id: n for n in nodes}
         self.draws = draws
@@ -481,10 +544,67 @@ class _Run:
             factor *= shocks.get(category, 1.0)
         return base * factor
 
+    # -- allocation policy -----------------------------------------------------
+    def pending_request(self, p: _Programme) -> Optional[str]:
+        """``"site"`` or ``"fill_finish"`` when p has a ready step needing a node it has not bound yet."""
+        for aid in self.order:
+            if aid in p.finished or (p.index, aid) in self.running:
+                continue
+            activity = self.activities[aid]
+            if any(d not in p.finished for d in activity.depends_on):
+                continue
+            if aid in self.gated and not self.sequence_released:
+                continue
+            if self.site_bound(activity) and p.site_node is None and not p.site_choice_failed:
+                return "site"
+            if self.ff_bound(activity) and p.ff_node is None and not p.ff_choice_failed:
+                return "fill_finish"
+        return None
+
+    def free_options(self, p: _Programme, kind: str) -> Tuple[int, int]:
+        """(free, eligible) nodes of ``kind`` for p; free means not held by another programme's set-up work."""
+        if kind == "site":
+            eligible, holders = self.eligible_sites(p), self.site_holder
+        else:
+            eligible, holders = self.eligible_fill_finish(p), self.ff_holder
+        return sum(1 for n in eligible if not self.held_by_other(holders, n, p)), len(eligible)
+
+    def binding_order(self, day) -> List[_Programme]:
+        """Order in which programmes may bind nodes this round, under the allocation policy.
+
+        ``fixed_priority`` keeps programme order (the original rule). The others
+        rank programmes with a pending request; programmes without one keep
+        programme order behind them (they bind nothing this round).
+        """
+        if len(self.programmes) == 1 or self.allocation_policy == "fixed_priority":
+            return self.programmes
+        inf = float("inf")
+        keys = {}
+        for p in self.programmes:
+            kind = self.pending_request(p)
+            if kind is None:
+                p.request_since = None
+                keys[p.index] = (1, inf, inf, inf, inf, p.index)
+                continue
+            if p.request_since is None:
+                p.request_since = day
+            since = p.request_since
+            if self.allocation_policy == "first_ready":
+                keys[p.index] = (0, since, 0, 0, 0, p.index)
+            elif self.allocation_policy == "mission_priority":
+                keys[p.index] = (0, -self.allocation.weight(p.index + 1), since, 0, 0, p.index)
+            elif self.allocation_policy == "fewest_options":
+                free, eligible = self.free_options(p, kind)
+                keys[p.index] = (0, free, eligible, since, 0, p.index)
+            else:  # most_delayed: contention days already lost, closed waits plus the open one
+                delay = p.setup_wait + (day - p.setup_since if p.setup_since is not None else 0.0)
+                keys[p.index] = (0, -delay, since, 0, 0, p.index)
+        return sorted(self.programmes, key=lambda q: keys[q.index])
+
     # -- activity engine -----------------------------------------------------
     def try_start(self, day):
         setup_blocked, lot_blocked = set(), set()
-        for p in self.programmes:
+        for p in self.binding_order(day):
             for aid in self.order:
                 if aid in p.finished or (p.index, aid) in self.running:
                     continue
@@ -826,19 +946,28 @@ def simulate_programmes(
     platforms: Optional[Sequence[ProductionPlatform]] = None,
     extra_shocks: Sequence[OfflineWindow] = (),
     observe_planner: bool = True,
+    allocation_policy: str = DEFAULT_ALLOCATION_POLICY,
+    allocation: Optional[AllocationConfig] = None,
 ) -> NetworkTimeline:
-    """Run ``programmes`` programmes, in fixed priority order, competing for the same nodes.
+    """Run ``programmes`` programmes competing for the same nodes.
 
     Each programme runs ``graph`` on its own platform (see ``programme_platforms``).
-    With one programme the result carries exactly the run ``simulate_response`` gives.
+    ``allocation_policy`` decides who binds a contested node first (see
+    ``ALLOCATION_POLICIES``); ``mission_priority`` reads its weights from
+    ``allocation`` (default: ``simulation/fixtures/allocation_policy.json``).
+    With one programme the result carries exactly the run ``simulate_response``
+    gives, under every policy.
     """
     if not 1 <= programmes <= MAX_PROGRAMMES:
         raise ValueError(f"programmes must be between 1 and {MAX_PROGRAMMES}")
     missing = sorted(set(n.id for n in nodes) - set(draws))
     if missing:
         raise ValueError(f"missing parameter draws for {missing}")
+    if allocation_policy == "mission_priority" and allocation is None:
+        allocation = load_allocation_config()
     return _Run(scenario, nodes, draws, graph, twin, att, streams, extra_shocks, observe_planner,
-                programmes=programmes, platforms=platforms).run().network_timeline()
+                programmes=programmes, platforms=platforms, allocation_policy=allocation_policy,
+                allocation=allocation).run().network_timeline()
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -856,6 +985,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="print the full timeline as JSON")
     parser.add_argument("--programmes", type=int, default=1,
                         help=f"programmes competing for the same nodes (1 to {MAX_PROGRAMMES}; default 1)")
+    parser.add_argument("--allocation-policy", choices=ALLOCATION_POLICIES, default=DEFAULT_ALLOCATION_POLICY,
+                        help="who binds a contested node first, with several programmes (default fixed_priority)")
     args = parser.parse_args(argv)
     if not 1 <= args.programmes <= MAX_PROGRAMMES:
         parser.error(f"--programmes must be between 1 and {MAX_PROGRAMMES}")
@@ -868,12 +999,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     twin = load_twin_config()
     if args.programmes > 1:
         network = simulate_programmes(scenario, nodes, draws, load_graph(twin.graph), twin, load_config(), streams,
-                                      programmes=args.programmes)
+                                      programmes=args.programmes, allocation_policy=args.allocation_policy)
         if args.json:
             print(network.model_dump_json(indent=2))
             return 0
         print(f"SIMULATED response, synthetic nodes only. {scenario.label}")
-        print(f"  {args.programmes} programmes competing for the same nodes, in priority order")
+        if args.allocation_policy == DEFAULT_ALLOCATION_POLICY:
+            print(f"  {args.programmes} programmes competing for the same nodes, in priority order")
+        else:
+            print(f"  {args.programmes} programmes competing for the same nodes, allocation policy "
+                  f"{args.allocation_policy}")
         for prog in network.programmes:
             first = prog.milestones.get("days_to_first_gmp_lot")
             print(f"  P{prog.programme}: platform {prog.selected_platform.value}, site {prog.site_node or '-'}, "

@@ -20,6 +20,7 @@ SYNTHETIC_ONLY_FILES = {
     "attestation_config.json",
     "behaviour_policy.json",
     "operating_policy.json",
+    "allocation_policy.json",
 }
 ARCHETYPE_DIR = "archetypes"
 

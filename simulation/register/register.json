@@ -4,6 +4,14 @@
   "note": "Simulation register (design Part VI section 7.4). One entry per modelling assumption, with its source, calibration status and the SHA-256 of its value. Every value is an illustrative, uncalibrated planning assumption over synthetic data; none is a measurement.",
   "entries": [
     {
+      "id": "allocation.mission_priority_weights",
+      "kind": "allocation_policy",
+      "source": "Illustrative input of a site-allocation policy between competing programmes (a governance choice; docs/allocation-policies.md). Not a recommendation or a property of any real programme.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "55abb253ffde116777839446c8b73dda246b0682edba3539ecf92aa630afb609"
+    },
+    {
       "id": "archetype.cmo_fillfinish.behaviour.negotiation_style",
       "kind": "partner_archetype",
       "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",

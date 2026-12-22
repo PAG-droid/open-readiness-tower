@@ -16,6 +16,17 @@
   a deliberately non-conforming stub fails every check. Preparation for
   implementation plan step 5; real connectors stay a gated private track, and
   responses are not yet signed.
+- Make site allocation between competing programmes an explicit, comparable
+  policy (`allocation_policy` on `simulate_programmes`, `des.py`, Monte-Carlo
+  arms and `run_mc.py`): `fixed_priority` (default, the previous rule),
+  `first_ready`, `mission_priority` (registered illustrative weights in
+  `simulation/fixtures/allocation_policy.json`), `fewest_options` and
+  `most_delayed`. Default outputs are byte-identical. New
+  `simulation/monte_carlo/compare_policies.py` runs the same replicates per
+  policy; on the 3-arm fixtures (K = 3, seed 7, 280 replicates) the rule moves
+  delay between programmes but changes the share within 100 days by at most
+  0.2 points and total doses by about 0.2 %. Framing for decision-makers in
+  [allocation policies](docs/allocation-policies.md).
 - Let several programmes compete for sites in the network model (opt-in;
   `simulate_programmes`, `des.py --programmes K`, the Monte-Carlo arm field
   `programmes` or `run_mc.py --programmes K`). Each programme runs the
