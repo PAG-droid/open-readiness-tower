@@ -1,5 +1,6 @@
 """Reference partner-side connector: passes the conformance suite and agrees with the simulation server."""
 
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import re
@@ -11,6 +12,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "packages/schemas"), str(ROOT / "packages/fsm_engine")]
 
+from mcp.server.fastmcp import FastMCP  # noqa: E402
 from mcp.shared.memory import create_connected_server_and_client_session as connect  # noqa: E402
 
 from services.connector_contract.conformance import check_command, check_server  # noqa: E402
@@ -18,8 +20,14 @@ from services.connector_contract.models import CONTRACT_TOOLS, parse_response  #
 from simulation.mcp_server.server import SimulationSession  # noqa: E402
 from simulation.mcp_server.server import build_server as build_sim_server  # noqa: E402
 from simulation.partner_connector.server import PartnerSite, build_server  # noqa: E402
+from simulation.partner_connector.server import main as partner_main  # noqa: E402
+from simulation.twin.signing_keys import SyntheticKeyring, key_id, synthetic_registry  # noqa: E402
 
 SERVER = ROOT / "simulation/partner_connector/server.py"
+
+
+def registry(seed=7):
+    return synthetic_registry(seed, [n.id for n in SimulationSession(seed).nodes])
 
 
 def call(server, calls):
@@ -37,13 +45,83 @@ def call(server, calls):
 @pytest.mark.parametrize("seed, site", [(7, None), (7, "VP-02"), (7, "VP-03"), (7, "VP-01"), (11, None)])
 def test_reference_connector_conforms(seed, site):
     report = check_server(lambda: build_server(PartnerSite(seed, site)), expect_provenance="simulated",
-                          target=f"seed {seed} site {site}")
+                          target=f"seed {seed} site {site}", registry=registry(seed))
     assert report.passed, report.render()
 
 
-def test_reference_connector_conforms_over_stdio():
-    report = check_command(["python", str(SERVER), "--seed", "7"], cwd=ROOT, expect_provenance="simulated")
+def test_reference_connector_conforms_over_stdio(tmp_path):
+    keys = tmp_path / "keys.json"
+    assert partner_main(["--seed", "7", "--export-key-registry", str(keys)]) == 0
+    from services.connector_contract.signatures import KeyRegistry
+    loaded = KeyRegistry.from_json(keys.read_text(encoding="utf-8"))
+    assert loaded.records() == registry().records()
+    report = check_command(["python", str(SERVER), "--seed", "7"], cwd=ROOT, expect_provenance="simulated",
+                           registry=loaded)
     assert report.passed, report.render()
+
+
+def _failed(report, check="signatures"):
+    by_name = {c.name: c for c in report.checks}
+    assert not by_name[check].passed, report.render()
+    return " ".join(by_name[check].messages)
+
+
+def test_signature_checks_fail_without_a_registry():
+    report = check_server(lambda: build_server(PartnerSite(7)))
+    assert "no key registry given" in _failed(report)
+
+
+def test_a_wrong_key_fails_the_signature_check():
+    wrong = lambda: build_server(PartnerSite(7, "VP-05", keyring=SyntheticKeyring(99, "VP-05")))  # noqa: E731
+    assert "does not match" in _failed(check_server(wrong, registry=registry()))
+
+
+def test_a_revoked_key_fails_the_signature_check():
+    revoked = registry()
+    revoked.revoke(key_id("VP-05", 0), datetime(2030, 1, 1, tzinfo=timezone.utc), "synthetic compromise drill")
+    report = check_server(lambda: build_server(PartnerSite(7, "VP-05")), registry=revoked)
+    assert "revoked" in _failed(report)
+
+
+def test_an_expired_attestation_fails_when_verified_later():
+    late = datetime(2030, 12, 1, tzinfo=timezone.utc)
+    report = check_server(lambda: build_server(PartnerSite(7, "VP-05")), registry=registry(), verify_at=late)
+    assert "expired" in _failed(report)
+
+
+def test_a_tampered_payload_fails_the_signature_check():
+    def tampered():
+        site = PartnerSite(7, "VP-05")
+        server = FastMCP("tampered")
+        server.tool(name="describe_connector", description="describe")(site.describe)
+        server.tool(name="get_capacity_presence", description="capacity")(site.capacity_presence)
+        server.tool(name="request_records", description="refuse")(site.request_records)
+
+        def get_attested_status(as_of: str) -> dict:
+            """Signed by the right key, then altered in transit."""
+            out = site.attested_status(as_of)
+            if out["kind"] == "attested_status":
+                out = dict(out, site_status="AVAILABLE" if out["site_status"] != "AVAILABLE" else "UNKNOWN")
+                for r in out["resources"]:
+                    if r["evidence"]:
+                        r["evidence"] = dict(r["evidence"], valid_until="2030-12-31T00:00:00Z")
+            return out
+        server.tool(name="get_attested_status", description="status")(get_attested_status)
+        return server
+
+    messages = _failed(check_server(tampered, registry=registry()))
+    assert "response signature: signature does not match" in messages
+    assert "evidence signature: signature does not match" in messages
+
+
+def test_rotation_keeps_the_reference_connector_conforming():
+    switch = [datetime(2030, 2, 1, tzinfo=timezone.utc)]
+    rotated = synthetic_registry(7, ["VP-05"], rotations={"VP-05": switch})
+    report = check_server(lambda: build_server(PartnerSite(7, "VP-05", keyring=SyntheticKeyring(7, "VP-05", switch))),
+                          registry=rotated)
+    assert report.passed, report.render()
+    stale_signer = lambda: build_server(PartnerSite(7, "VP-05"))  # noqa: E731  (never rotated its key)
+    assert "not active" in _failed(check_server(stale_signer, registry=rotated))
 
 
 def test_default_site_is_the_first_attesting_drug_substance_site():

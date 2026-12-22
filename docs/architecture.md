@@ -255,7 +255,12 @@ results exchanged instead of proprietary source documents.
   The hard rule is enforced in code: the live readiness metric reads only
   operational rows and raises if handed any other, and a verification guard on
   the action state machine lets an action reach VERIFIED only when both its
-  proposal and its evidence are operational; refused attempts are recorded.
+  proposal and its evidence are operational and that evidence carries an
+  Ed25519-signed attestation that verifies against the ledger's key registry
+  (key registered to the signing site, active when the evidence was observed,
+  not revoked, evidence still valid); refused attempts are recorded. A
+  signature shows that a registered key signed the statement, not that the
+  fact is true, and the only keys here are synthetic.
   Operational rows are disabled unless explicitly enabled, which this
   repository does only in tests, so here no action is ever verified. The
   Monte-Carlo runner can append a run (`--ledger`), and
@@ -362,7 +367,7 @@ results exchanged instead of proprietary source documents.
   attributed to one of the nine agent groups. It never returns sampled partner
   parameters or the hidden scenario truth, and no tool can move an action
   beyond PROPOSED.
-- A partner connector contract (version 0.1.0, see
+- A partner connector contract (version 0.2.0, see
   [connector contract](connector-contract.md)) fixes what one partner site's
   adapter exposes: four read-only MCP tools (`describe_connector`,
   `get_attested_status`, `get_capacity_presence` and `request_records`, which
@@ -373,9 +378,19 @@ results exchanged instead of proprietary source documents.
   (`services/connector_contract/conformance.py`) checks any MCP server command
   against it; a reference connector backed by one synthetic virtual partner
   (`simulation/partner_connector/server.py`) passes, and its attested status
-  equals the simulation server's view of the same node. No real connector,
-  authentication or transport security is implemented, and responses are not
-  signed; a conforming connector is well-formed, not proven truthful.
+  equals the simulation server's view of the same node. Attested status is
+  signed: each synthetic site has a deterministic synthetic Ed25519 key derived
+  from the seed (`simulation/twin/signing_keys.py`, never a real key); the
+  attested-status adapter's evidence and every connector response carry a
+  signature over a canonical payload; and a control-layer key registry with
+  rotation and revocation (`services/connector_contract/signatures.py`)
+  verifies them. The conformance suite fails a tampered payload, a wrong,
+  unknown or revoked key and (with `--verify-at`) an expired attestation. The
+  planner's `Evidence` and the simulation server's federation view are
+  unchanged and carry no signature. No real connector, partner-held key, key
+  distribution, authentication or transport security is implemented; a
+  conforming, correctly signed connector is well-formed and attributable to a
+  registered key, not proven truthful.
 - Nine agent groups (`simulation/agents/`) call that server as MCP clients:
   threat intelligence, vaccine and platform readiness, CMC and quality,
   manufacturing and supply, clinical readiness, regulatory and ethics, financing
@@ -446,8 +461,10 @@ check cross-slot facility collisions, routing, or cold-chain constraints. The ne
 strict planner selects fixed reservations with equipment and cold-storage checks;
 flexible scheduling, transit, formulation, and a general dependency graph remain
 unimplemented. Integration of that planner into the Redis runtime is future work. The state
-machine does not authenticate actors, independently verify evidence, enforce
-allocation checks at approval, or persist its audit log. Placeholder evidence
+machine does not authenticate actors, enforce allocation checks at approval, or
+persist its audit log. The evidence record's verification guard checks signed
+attestations, but only against synthetic keys derived from public seeds, so
+nothing here independently verifies real evidence. Placeholder evidence
 strings in fixtures are not cryptographic proofs.
 
 Federated vault connectors, commitment decay, general agent execution, production

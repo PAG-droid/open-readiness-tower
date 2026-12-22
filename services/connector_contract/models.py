@@ -15,8 +15,11 @@ Tool                      Response payload (``kind``)
 
 Every payload is closed (``extra="forbid"``), carries the contract version,
 the answering site's id and a provenance label, and uses timezone-aware UTC
-timestamps. Nothing here authenticates a connector or proves that what it
-attests is true; see the "Out of scope" section of the contract document.
+timestamps. Since contract 0.2.0 every evidence reference and every attested
+status is signed (``services/connector_contract/signatures.py``). A valid
+signature shows that a registered, unrevoked key signed the payload; nothing
+here authenticates a transport or proves that what a site attests is true. See
+the "Out of scope" section of the contract document.
 """
 
 from __future__ import annotations
@@ -28,8 +31,9 @@ from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, TypeAdapter, model_validator
 
 from open_readiness_schemas.models import ProductionPlatform
+from services.connector_contract.signatures import Signature
 
-CONTRACT_VERSION = "0.1.0"
+CONTRACT_VERSION = "0.2.0"
 CONTRACT_TOOLS = ("describe_connector", "get_attested_status", "get_capacity_presence", "request_records")
 
 #: Categories a connector must refuse with ``never_shared``, whoever asks.
@@ -135,11 +139,15 @@ class ConnectorDescriptor(Envelope):
 
 
 class EvidenceRef(_Payload):
-    """A pointer to evidence that stays on site: its digest and validity, never its content."""
+    """A pointer to evidence that stays on site: its digest and validity, never its content.
+
+    ``signature`` signs ``evidence_statement(site_id, digest, observed_at, valid_until)``, made when the
+    evidence was observed, with the key the site had active then."""
 
     digest: Sha256Hex
     observed_at: UtcDatetime
     valid_until: UtcDatetime
+    signature: Signature
 
     @model_validator(mode="after")
     def _ordered(self):
@@ -171,8 +179,8 @@ class AttestedSlot(_Payload):
         return self
 
 
-class AttestedStatus(Envelope):
-    """The site's attested status of its own resources at ``as_of``. ``evidence: null`` means none attested."""
+class AttestedStatusBody(Envelope):
+    """The unsigned body of an attested status (what the response signature covers)."""
 
     kind: Literal["attested_status"]
     as_of: UtcDatetime
@@ -192,6 +200,15 @@ class AttestedStatus(Envelope):
             if item.evidence is not None and item.evidence.observed_at > self.as_of:
                 raise ValueError("evidence cannot be observed after the as_of time it is attested for")
         return self
+
+
+class AttestedStatus(AttestedStatusBody):
+    """The site's attested status of its own resources at ``as_of``. ``evidence: null`` means none attested.
+
+    ``signature`` signs the canonical response without its ``signature`` field, with the key active at
+    ``as_of``."""
+
+    signature: Signature
 
 
 class CapacityQuantity(_Payload):
@@ -278,7 +295,7 @@ def evidence_age_days(evidence: EvidenceRef, as_of: datetime) -> float:
 
 __all__ = [
     "ALLOWED_KINDS", "CONTRACT_TOOLS", "CONTRACT_VERSION", "FORBIDDEN_FIELD_NAMES", "NEVER_SHARED_CATEGORIES",
-    "AttestedResource", "AttestedSlot", "AttestedStatus", "CapacityLine", "CapacityPresence", "CapacityQuantity",
+    "AttestedResource", "AttestedSlot", "AttestedStatus", "AttestedStatusBody", "CapacityLine", "CapacityPresence", "CapacityQuantity",
     "ConnectorDescriptor", "Envelope", "EvidenceRef", "Refusal", "TimeWindow",
     "evidence_age_days", "forbidden_content", "parse_response", "parse_utc",
 ]

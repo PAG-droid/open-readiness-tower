@@ -179,3 +179,23 @@ def test_cli_prints_a_labelled_simulated_view():
     assert result.returncode == 0, result.stderr
     assert result.stdout.startswith("SIMULATED readiness view, synthetic nodes only.")
     assert "not real capacity" in result.stdout
+
+
+def test_adapter_evidence_carries_a_verifying_signature_and_is_otherwise_unchanged(world, cfg):
+    from services.connector_contract.signatures import verify_evidence
+    from simulation.twin.attestation import evidence_attestation, node_evidence
+    from simulation.twin.signing_keys import SyntheticKeyring, synthetic_registry
+
+    nodes, draws, scenario = world
+    node = next(n for n in nodes if n.archetype == "regional_mrna_dcvm")
+    evidence = node_evidence(node, draws[node.id], scenario, 10, cfg)
+    (reactor,), _ = attested_status(node, draws[node.id], scenario, 10, cfg)
+    assert reactor.evidence == evidence  # the planner's Evidence keeps its digest and has no signature field
+    signed = evidence_attestation(node.id, evidence, SyntheticKeyring(2030, node.id))
+    assert signed == evidence_attestation(node.id, evidence, SyntheticKeyring(2030, node.id))  # deterministic
+    assert signed["statement"]["digest"] == evidence.digest and signed["statement"]["site_id"] == node.id
+    registry = synthetic_registry(2030, [n.id for n in nodes])
+    assert verify_evidence(signed["statement"], signed["signature"], registry, evidence.observed_at) == []
+    assert evidence_attestation(node.id, None, SyntheticKeyring(2030, node.id)) is None
+    with pytest.raises(ValueError, match="keyring"):
+        evidence_attestation(node.id, evidence, SyntheticKeyring(2030, "VP-99"))

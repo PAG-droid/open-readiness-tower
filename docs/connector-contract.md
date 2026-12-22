@@ -1,7 +1,8 @@
 # Partner connector contract
 
-Version **0.1.0**. Status: a public, testable specification with a synthetic
-reference implementation. No real partner runs a connector today.
+Version **0.2.0** (0.2.0 added signed attestations). Status: a public,
+testable specification with a synthetic reference implementation. No real
+partner runs a connector today.
 
 Implementation plan step 5 (real connectors) is a gated, private track. This
 document fixes, in public, what a partner-side adapter must do, so that a real
@@ -15,6 +16,7 @@ The contract has three parts, which must agree:
 | This document | `docs/connector-contract.md` |
 | Payload models (Pydantic v2) | `services/connector_contract/models.py` |
 | Conformance suite | `services/connector_contract/conformance.py` |
+| Signatures and key registry | `services/connector_contract/signatures.py` |
 
 A reference partner-side server, backed by one synthetic virtual partner,
 lives in `simulation/partner_connector/server.py`. A deliberately
@@ -44,7 +46,7 @@ that approves, accepts, commits, reserves, executes, verifies or writes.
 | Tool | Request | Response |
 | --- | --- | --- |
 | `describe_connector` | none | `ConnectorDescriptor`: contract version, site id, the four tool names, the attestation window, the maximum evidence validity in days, the capacity unit, and the never-shared categories. |
-| `get_attested_status` | `as_of`: ISO-8601 timestamp with an explicit offset | `AttestedStatus` (the site's own resources and slots at `as_of`, each with evidence or `null`) or a `Refusal`. |
+| `get_attested_status` | `as_of`: ISO-8601 timestamp with an explicit offset | `AttestedStatus` (the site's own resources and slots at `as_of`, each with signed evidence or `null`, and a signature over the whole response) or a `Refusal`. |
 | `get_capacity_presence` | none | `CapacityPresence` (installed platforms; whether drug-substance and fill-finish capacity is present, optionally sized in a declared unit) or a `Refusal`. |
 | `request_records` | `category`: a string | Always a `Refusal`. Raw records never leave the site. The tool exists so that this refusal is tested, not assumed. |
 
@@ -74,6 +76,11 @@ is rejected.
 | `digest` | SHA-256 hex of the attestation record, which stays on site. |
 | `observed_at` | When the site observed the status. Never later than `as_of`. |
 | `valid_until` | After `observed_at`, and no more than `max_evidence_validity_days` after it. |
+| `signature` | The site's signature over the evidence statement (see [Signed attestations](#signed-attestations)), made with the key it had active at `observed_at`. |
+
+The response itself also carries a `signature`, over the canonical response
+without its `signature` field, made with the key active at `as_of`. It binds
+the status, `as_of` and every evidence reference together.
 
 `evidence: null` means the site attests the status without machine-readable
 evidence (for example a paper-records site). The control layer must treat that
@@ -88,6 +95,34 @@ Capacity is reported as presence (`present: true/false`) with an optional
 `runs_per_quarter`). A quantity without presence is invalid. The contract never
 asks for a real capacity figure in a standard unit, and the reference
 connector, being synthetic, reports illustrative batches only.
+
+## Signed attestations
+
+Since version 0.2.0 attestations are signed. All keys in this repository are
+**synthetic**.
+
+| Element | Choice |
+| --- | --- |
+| Algorithm | Ed25519 (RFC 8032; deterministic, so the same seed gives byte-identical signatures). `Signature` = `{algorithm: "ed25519", key_id, value}`, value as 128 hex characters. |
+| Evidence statement | `{"type": "openreadiness.evidence_attestation", "version": 1, "site_id", "digest", "observed_at", "valid_until"}`, timestamps in UTC with `Z`. |
+| Canonical form | JSON with sorted keys, no insignificant whitespace, ASCII escapes and no NaN, prefixed with the domain-separation line `openreadiness/attestation/v1`. The verifier canonicalises the payload exactly as received. This is close to, but not, RFC 8785. |
+| Synthetic keys | `simulation/twin/signing_keys.py`: private key = SHA-256 of `openreadiness/synthetic-signing-key/v1`, a NUL byte, then `{seed}:{site_id}:{generation}`; key id `{site_id}#k{generation}`. No random stream is used, so no existing draw shifts. Anyone can recompute these keys. |
+| Key registry (control layer) | `KeyRegistry` maps a site to its public keys. **Rotation** retires the active key at a given time and activates the next; a retired key still verifies statements made while it was active. **Revocation** (for compromise) makes a key verify nothing from its revocation time on, whatever time a statement claims. An unknown key verifies nothing. |
+| Verification | Key known; owned by the signing site; active when the statement was made (`observed_at` for evidence, `as_of` for a response); not revoked at verification time; signature matches; and, for evidence, verification time inside `[observed_at, valid_until)`. |
+
+**What a signature proves.** A valid signature shows that the holder of a key
+registered for that site, active and unrevoked, signed exactly this payload.
+It does not show that the attested status is true, that the record behind a
+digest exists or is correct, or that the key was not misused. With the
+synthetic keys here it does not even show who signed, because the derivation
+is public: the keys demonstrate the mechanism, not trust. A real deployment
+needs keys generated and held by each partner, and a registry the control
+layer obtains out of band. Both belong to the private, gated track.
+
+The reference connector can export the synthetic registry
+(`--export-key-registry PATH`, public keys only). The evidence record's
+verification gate uses the same verification
+([evidence record](evidence-record.md)).
 
 ## Refusals
 
@@ -132,8 +167,9 @@ needs a new major version.
 ## Conformance suite
 
 ```bash
-python services/connector_contract/conformance.py -- python simulation/partner_connector/server.py --seed 7
-python services/connector_contract/conformance.py --json -- <any MCP server command>
+python simulation/partner_connector/server.py --seed 7 --export-key-registry artifacts/keys.json
+python services/connector_contract/conformance.py --key-registry artifacts/keys.json -- python simulation/partner_connector/server.py --seed 7
+python services/connector_contract/conformance.py --key-registry KEYS.json --verify-at 2030-03-01T00:00:00Z --json -- <any MCP server command>
 ```
 
 The suite spawns the server over stdio twice, sends a fixed probe set derived
@@ -151,10 +187,13 @@ failed it. It only reads. Exit status 0 means the connector conforms.
 | `forbidden_content` | Any forbidden field name or e-mail-like value, anywhere. |
 | `evidence_timestamps` | `as_of` not echoed, evidence observed after `as_of`, `valid_until` not after `observed_at`, or validity longer than declared. |
 | `determinism` | The same request giving different canonical JSON, within one session or across two. A connector must answer from state, not from the wall clock. |
+| `signatures` | An unsigned attested status or evidence reference, or a signature that fails verification against the registry: tampered payload, wrong or unknown key, key owned by another site, key not active when the statement was made, or revoked key. With `--verify-at`, evidence not valid at that time (for example expired) also fails. Without a registry the check fails, because the suite cannot vouch for signatures it cannot verify. |
 
 In pytest the suite runs against the reference connector (in process and over
-stdio, for several sites and seeds) and against the non-conforming stub, which
-must fail every check with readable messages
+stdio, for several sites and seeds, and across a key rotation) and against the
+non-conforming stub, which must fail every check with readable messages. A
+tampered payload, a wrong key, a revoked key and an expired attestation each
+fail the `signatures` check
 (`services/connector_contract/tests/`, `simulation/tests/test_partner_connector.py`).
 
 ## Out of scope
@@ -163,10 +202,13 @@ must fail every check with readable messages
   a connector, mutual authentication, encryption in transit and network
   placement belong to the private, gated track.
 - **Proof that an attestation is true.** The contract fixes the shape and
-  hygiene of what a site says. A digest is a pointer to a record the site
-  keeps; it does not prove the record exists, is authentic or is correct. In
-  version 0.1.0 responses are not signed. See [evidence record](evidence-record.md)
-  for what the verification gate checks.
+  hygiene of what a site says, and signatures show which registered key said
+  it. A digest is a pointer to a record the site keeps; neither the digest nor
+  the signature proves that the record exists or is correct. See
+  [evidence record](evidence-record.md) for what the verification gate checks.
+- **Real key management.** Generating, storing and protecting partner keys,
+  distributing the registry and publishing revocations are not implemented.
+  The synthetic keys here are reproducible from public seeds by design.
 - **Legal and commercial terms.** Data-sharing agreements, liability,
   confidentiality and what a partner is obliged to attest are not part of this
   contract.

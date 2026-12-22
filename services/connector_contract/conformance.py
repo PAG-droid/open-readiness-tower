@@ -1,7 +1,9 @@
 """Conformance suite for the partner connector contract, runnable against any MCP server command.
 
-    python services/connector_contract/conformance.py -- python simulation/partner_connector/server.py --seed 7
-    python services/connector_contract/conformance.py --json -- <any MCP server command>
+    python simulation/partner_connector/server.py --seed 7 --export-key-registry artifacts/keys.json
+    python services/connector_contract/conformance.py --key-registry artifacts/keys.json -- \
+        python simulation/partner_connector/server.py --seed 7
+    python services/connector_contract/conformance.py --key-registry KEYS.json --json -- <any MCP server command>
 
 The suite connects as an MCP client over stdio (twice, to check determinism
 across processes), sends a fixed set of probes and reports each check with
@@ -25,13 +27,19 @@ Checks (see ``docs/connector-contract.md``):
   after it is observed, and valid no longer than the declared maximum.
 - ``determinism``: the same request gives byte-identical canonical JSON, within
   one session and across two.
+- ``signatures``: every attested status and every evidence reference is signed,
+  and each signature verifies against the control layer's key registry: key
+  known, owned by the site, active when the statement was made, not revoked,
+  and matching the payload. With ``--verify-at`` each evidence attestation must
+  also be valid at that time. Without a registry the check fails: a suite that
+  cannot verify signatures cannot vouch for them.
 """
 
 from __future__ import annotations
 
 import argparse
 from contextlib import asynccontextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta
 import json
 import os
 from pathlib import Path
@@ -58,9 +66,15 @@ from services.connector_contract.models import (  # noqa: E402
     parse_response,
     parse_utc,
 )
+from services.connector_contract.signatures import (  # noqa: E402
+    KeyRegistry,
+    evidence_statement,
+    verify_evidence,
+    verify_signature,
+)
 
 CHECKS = ("tool_surface", "schema", "provenance", "refusals", "forbidden_content", "evidence_timestamps",
-          "determinism")
+          "determinism", "signatures")
 LABEL_FIELDS = ("contract_version", "site_id", "provenance", "rests_on_synthetic_nodes")
 FORBIDDEN_TOOL_WORDS = ("approve", "accept", "commit", "verify", "execute", "write", "delete", "update", "reserve")
 
@@ -185,7 +199,8 @@ def _evidence_items(payload: Any) -> List[Tuple[str, Dict[str, Any]]]:
 
 
 def evaluate(first: Dict[str, Any], second: Optional[Dict[str, Any]], expect_provenance: Optional[str],
-             target: str) -> ConformanceReport:
+             target: str, registry: Optional[KeyRegistry] = None,
+             verify_at: Optional[datetime] = None) -> ConformanceReport:
     results: Dict[str, List[Finding]] = {name: [] for name in CHECKS}
 
     # tool_surface
@@ -231,6 +246,7 @@ def evaluate(first: Dict[str, Any], second: Optional[Dict[str, Any]], expect_pro
         results["forbidden_content"] += [(where, m) for m in forbidden_content(payload)]
         if name == "get_attested_status":
             results["evidence_timestamps"] += [(where, m) for m in _timestamp_problems(payload, args, descriptor)]
+            results["signatures"] += [(where, m) for m in _signature_problems(payload, descriptor, registry, verify_at)]
         try:
             model = parse_response(name, payload)
         except (ValidationError, ValueError) as exc:
@@ -304,6 +320,38 @@ def evaluate(first: Dict[str, Any], second: Optional[Dict[str, Any]], expect_pro
     return _report(results, target)
 
 
+def _signature_problems(payload: Any, descriptor: ConnectorDescriptor, registry: Optional[KeyRegistry],
+                        verify_at: Optional[datetime]) -> List[str]:
+    """Signature checks on the raw payload, exactly as received."""
+    if not isinstance(payload, dict) or payload.get("kind") != "attested_status":
+        return []
+    if registry is None:
+        return ["no key registry given, so signatures cannot be verified (pass --key-registry)"]
+    as_of = parse_response_time(payload.get("as_of"))
+    if as_of is None:
+        return ["cannot verify a response without a valid as_of"]
+    at = verify_at or as_of
+    problems = []
+    body = {k: v for k, v in payload.items() if k != "signature"}
+    if "signature" not in payload:
+        problems.append("attested status is not signed")
+    else:
+        problems += [f"response signature: {r}" for r in verify_signature(
+            body, payload["signature"], registry, signer=descriptor.site_id, made_at=as_of, at=at)]
+    for label, e in _evidence_items(payload):
+        if "signature" not in e:
+            problems.append(f"{label}: evidence is not signed")
+            continue
+        observed, valid = parse_response_time(e.get("observed_at")), parse_response_time(e.get("valid_until"))
+        if observed is None or valid is None or not isinstance(e.get("digest"), str):
+            problems.append(f"{label}: evidence cannot be verified without a digest and valid timestamps")
+            continue
+        statement = evidence_statement(descriptor.site_id, e["digest"], observed, valid)
+        problems += [f"{label} evidence signature: {r}" for r in verify_evidence(
+            statement, e["signature"], registry, at, check_window=verify_at is not None)]
+    return problems
+
+
 def _timestamp_problems(payload: Any, args: Dict[str, Any], descriptor: ConnectorDescriptor) -> List[str]:
     """Evidence timestamp sanity on the raw payload, so it is reported even when the schema check fails."""
     if not isinstance(payload, dict) or payload.get("kind") != "attested_status":
@@ -354,13 +402,15 @@ def _report(results: Dict[str, List[Finding]], target: str) -> ConformanceReport
 
 
 async def run_conformance(open_session: OpenSession, *, expect_provenance: Optional[str] = None,
-                          target: str = "", sessions: int = 2) -> ConformanceReport:
+                          target: str = "", sessions: int = 2, registry: Optional[KeyRegistry] = None,
+                          verify_at: Optional[datetime] = None) -> ConformanceReport:
     """Run the suite. ``open_session()`` must yield a fresh, initialised ``ClientSession`` each time."""
     transcripts = []
     for _ in range(max(1, sessions)):
         async with open_session() as client:
             transcripts.append(await _session_transcript(client))
-    return evaluate(transcripts[0], transcripts[1] if len(transcripts) > 1 else None, expect_provenance, target)
+    return evaluate(transcripts[0], transcripts[1] if len(transcripts) > 1 else None, expect_provenance, target,
+                    registry, verify_at)
 
 
 def stdio_opener(command: Sequence[str], cwd: Optional[Path] = None, server_log: bool = False) -> OpenSession:
@@ -396,16 +446,19 @@ def in_memory_opener(build_server: Callable[[], Any]) -> OpenSession:
 
 
 def check_command(command: Sequence[str], *, cwd: Optional[Path] = None, expect_provenance: Optional[str] = None,
-                  server_log: bool = False) -> ConformanceReport:
+                  server_log: bool = False, registry: Optional[KeyRegistry] = None,
+                  verify_at: Optional[datetime] = None) -> ConformanceReport:
     opener = stdio_opener(command, cwd, server_log)
     return anyio.run(lambda: run_conformance(opener, expect_provenance=expect_provenance,
-                                             target=" ".join(command)))
+                                             target=" ".join(command), registry=registry, verify_at=verify_at))
 
 
 def check_server(build_server: Callable[[], Any], *, expect_provenance: Optional[str] = None,
-                 target: str = "in-process server") -> ConformanceReport:
+                 target: str = "in-process server", registry: Optional[KeyRegistry] = None,
+                 verify_at: Optional[datetime] = None) -> ConformanceReport:
     opener = in_memory_opener(build_server)
-    return anyio.run(lambda: run_conformance(opener, expect_provenance=expect_provenance, target=target))
+    return anyio.run(lambda: run_conformance(opener, expect_provenance=expect_provenance, target=target,
+                                             registry=registry, verify_at=verify_at))
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -415,12 +468,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--expect-provenance", choices=("simulated", "synthetic", "partner_attested"))
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
     parser.add_argument("--server-log", action="store_true", help="show the server's stderr")
+    parser.add_argument("--key-registry", type=Path, metavar="PATH",
+                        help="the control layer's key registry (JSON) to verify signatures against")
+    parser.add_argument("--verify-at", type=parse_utc, metavar="ISO_TIME",
+                        help="also require every evidence attestation to be valid at this time")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not command:
         parser.error("give the MCP server command after --")
-    report = check_command(command, expect_provenance=args.expect_provenance, server_log=args.server_log)
+    registry = KeyRegistry.from_json(args.key_registry.read_text(encoding="utf-8")) if args.key_registry else None
+    report = check_command(command, expect_provenance=args.expect_provenance, server_log=args.server_log,
+                           registry=registry, verify_at=args.verify_at)
     print(report.model_dump_json(indent=2) if args.json else report.render())
     return 0 if report.passed else 1
 

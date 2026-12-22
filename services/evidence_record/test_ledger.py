@@ -11,12 +11,14 @@ sys.path[:0] = [str(ROOT), str(ROOT / "packages/schemas"), str(ROOT / "packages/
 
 from open_readiness_fsm.engine import ActionStateMachine  # noqa: E402
 from open_readiness_schemas.models import ActionRecord, ActionState  # noqa: E402
+from services.connector_contract.signatures import evidence_statement  # noqa: E402
 from services.evidence_record.ledger import (  # noqa: E402
     EvidenceLedger,
     SimulatedEvidenceError,
     VerificationRefused,
     readiness_metric,
 )
+from simulation.twin.signing_keys import SyntheticKeyring, key_id, synthetic_registry  # noqa: E402
 
 STEPS = [ActionState.APPROVED, ActionState.ACCEPTED, ActionState.EXECUTING, ActionState.COMPLETED]
 
@@ -35,6 +37,21 @@ def _action(i: int, domain: str = "CMC") -> ActionRecord:
                         assigned_human_owner="synthetic_officer", executing_partner_id="VP-01")
 
 
+# SYNTHETIC keys for tests only: derived from a public seed, never real.
+OBSERVED = datetime(2029, 12, 1)
+VALID_UNTIL = datetime(2030, 3, 1)
+
+
+def _registry():
+    return synthetic_registry(7, ["VP-01", "VP-02"])
+
+
+def _attestation(digest: str, site: str = "VP-01", seed: int = 7, observed=OBSERVED, valid_until=VALID_UNTIL):
+    statement = evidence_statement(site, digest, observed, valid_until)
+    signature = SyntheticKeyring(seed, site).sign(statement, observed)
+    return {"statement": statement, "signature": json.loads(signature.model_dump_json())}
+
+
 def _drive(ledger: EvidenceLedger, action: ActionRecord, provenance: str, scenario_id, evidence: str) -> None:
     fsm = ActionStateMachine(action, clock=Clock(), verification_guard=ledger.verification_guard,
                              on_transition=ledger.transition_recorder(provenance, scenario_id))
@@ -44,10 +61,12 @@ def _drive(ledger: EvidenceLedger, action: ActionRecord, provenance: str, scenar
 
 
 def test_thousand_simulated_verification_attempts_leave_the_metric_unchanged(tmp_path):
-    ledger = EvidenceLedger(tmp_path / "evidence.sqlite", allow_operational=True)
+    ledger = EvidenceLedger(tmp_path / "evidence.sqlite", allow_operational=True, clock=Clock(),
+                            key_registry=_registry())
     real = _action(0)
     ledger.record_proposal(real, "operational")
-    ledger.record_evidence("e" * 64, "operational", "independent verification record")
+    ledger.record_evidence("e" * 64, "operational", "independent verification record",
+                           attestation=_attestation("e" * 64))
     _drive(ledger, real, "operational", None, "e" * 64)
     before = ledger.readiness_metric()
     assert before.verified_actions == 1
@@ -59,7 +78,9 @@ def test_thousand_simulated_verification_attempts_leave_the_metric_unchanged(tmp
             scenario = f"SCN-test-{i:04d}"
             ledger.record_proposal(action, "simulated", scenario)
             evidence = f"{i:064x}"
-            ledger.record_evidence(evidence, "simulated", "simulated lot release", scenario)
+            # simulated evidence may be signed too; it still never counts
+            ledger.record_evidence(evidence, "simulated", "simulated lot release", scenario,
+                                   attestation=_attestation(evidence) if i % 100 == 0 else None)
             with pytest.raises(VerificationRefused, match="provenance is simulated"):
                 _drive(ledger, action, "simulated", scenario, evidence)
             assert action.state == ActionState.COMPLETED and action.evidence_hashes == []
@@ -139,3 +160,55 @@ def test_refused_transition_has_no_side_effects():
     with pytest.raises(VerificationRefused):
         fsm.transition_to(ActionState.VERIFIED, "a", "v", evidence_hash="b" * 64)
     assert action.state == ActionState.COMPLETED and action.updated_at == stamp and fsm.audit_log == log
+
+
+def _operational_ledger(**kwargs):
+    ledger = EvidenceLedger(allow_operational=True, clock=Clock(), **kwargs)
+    action = _action(10)
+    ledger.record_proposal(action, "operational")
+    return ledger, action
+
+
+@pytest.mark.parametrize("make_attestation, registry, message", [
+    (lambda d: None, _registry, "no signed attestation"),
+    (lambda d: _attestation(d), lambda: None, "no key registry"),
+    (lambda d: dict(_attestation(d), statement=dict(_attestation(d)["statement"], valid_until="2031-01-01T00:00:00Z")),
+     _registry, "signature does not match"),  # tampered payload
+    (lambda d: _attestation(d, seed=99), _registry, "signature does not match"),  # wrong key
+    (lambda d: _attestation(d, site="VP-02"), lambda: synthetic_registry(7, ["VP-01"]), "not in the key registry"),
+    (lambda d: _attestation(d, valid_until=datetime(2029, 12, 31)), _registry, "expired"),
+    (lambda d: _attestation("f" * 64), _registry, "does not cover this evidence hash"),
+])
+def test_operational_evidence_needs_a_verifying_signature(make_attestation, registry, message):
+    ledger, action = _operational_ledger(key_registry=registry())
+    digest = "d" * 64
+    ledger.record_evidence(digest, "operational", "record", attestation=make_attestation(digest))
+    with pytest.raises(VerificationRefused, match=message):
+        _drive(ledger, action, "operational", None, digest)
+    assert action.state == ActionState.COMPLETED and ledger.readiness_metric().verified_actions == 0
+    assert ledger.rows("refused_verification")[-1].body["action_id"] == action.action_id
+
+
+def test_a_revoked_key_fails_and_a_retired_key_still_verifies_what_it_signed_while_active():
+    registry = _registry()
+    registry.revoke(key_id("VP-01", 0), datetime(2029, 12, 15), "synthetic compromise drill")
+    ledger, action = _operational_ledger(key_registry=registry)
+    ledger.record_evidence("d" * 64, "operational", "record", attestation=_attestation("d" * 64))
+    with pytest.raises(VerificationRefused, match="revoked"):
+        _drive(ledger, action, "operational", None, "d" * 64)
+
+    rotated = synthetic_registry(7, ["VP-01"], rotations={"VP-01": [datetime(2029, 12, 20)]})
+    ledger, action = _operational_ledger(key_registry=rotated)
+    ledger.record_evidence("d" * 64, "operational", "record", attestation=_attestation("d" * 64))  # gen-0 key
+    _drive(ledger, action, "operational", None, "d" * 64)
+    assert ledger.readiness_metric().verified_actions == 1
+
+
+def test_a_signed_simulated_action_is_still_refused():
+    ledger = EvidenceLedger(allow_operational=True, clock=Clock(), key_registry=_registry())
+    action = _action(11)
+    ledger.record_proposal(action, "simulated", "SCN-s")
+    ledger.record_evidence("d" * 64, "simulated", "simulated", "SCN-s", attestation=_attestation("d" * 64))
+    with pytest.raises(VerificationRefused, match="provenance is simulated"):
+        _drive(ledger, action, "simulated", "SCN-s", "d" * 64)
+    assert ledger.readiness_metric().verified_actions == 0

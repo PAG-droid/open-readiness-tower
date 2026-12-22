@@ -123,6 +123,27 @@ def _evidence_observed(
     )
 
 
+def evidence_attestation(node_id: str, evidence: Evidence | None, keyring) -> Dict | None:
+    """The adapter's evidence as a signed attestation, ``{"statement": ..., "signature": ...}``.
+
+    The statement binds the site, the evidence digest and its validity window
+    (``services.connector_contract.signatures.evidence_statement``); ``keyring``
+    (a ``simulation.twin.signing_keys.SyntheticKeyring``) signs it with the key
+    the site had active when the evidence was observed. The planner's
+    ``Evidence`` itself is unchanged and the planner does not check signatures;
+    the evidence record's verification gate does.
+    """
+    if evidence is None:
+        return None
+    if keyring.site_id != node_id:
+        raise ValueError("keyring does not belong to this node")
+    from services.connector_contract.signatures import evidence_statement
+
+    statement = evidence_statement(node_id, evidence.digest, evidence.observed_at, evidence.valid_until)
+    signature = keyring.sign(statement, evidence.observed_at)
+    return {"statement": statement, "signature": json.loads(signature.model_dump_json())}
+
+
 def attested_status(
     node: VirtualPartner,
     draw: PartnerParameterDraw,

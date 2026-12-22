@@ -21,8 +21,10 @@ from services.connector_contract.models import (  # noqa: E402
     parse_response,
 )
 
-LABELS = {"contract_version": "0.1.0", "site_id": "VP-05", "provenance": "simulated", "rests_on_synthetic_nodes": True}
-EVIDENCE = {"digest": "a" * 64, "observed_at": "2030-01-01T00:00:00Z", "valid_until": "2030-02-15T00:00:00Z"}
+LABELS = {"contract_version": "0.2.0", "site_id": "VP-05", "provenance": "simulated", "rests_on_synthetic_nodes": True}
+SIGNATURE = {"algorithm": "ed25519", "key_id": "VP-05#k0", "value": "0" * 128}  # shape only; not verified here
+EVIDENCE = {"digest": "a" * 64, "observed_at": "2030-01-01T00:00:00Z", "valid_until": "2030-02-15T00:00:00Z",
+            "signature": SIGNATURE}
 
 
 def _status(**overrides):
@@ -31,7 +33,8 @@ def _status(**overrides):
                             "evidence": EVIDENCE}],
                 slots=[{"slot_id": "VP-05_slot", "resource_id": "VP-05_reactor", "platforms": ["MRNA"],
                         "start": "2030-01-10T00:00:00Z", "end": "2030-01-24T00:00:00Z", "status": "AVAILABLE",
-                        "evidence": EVIDENCE}])
+                        "evidence": EVIDENCE}],
+                signature=SIGNATURE)
     body.update(overrides)
     return body
 
@@ -49,6 +52,7 @@ def test_a_valid_attested_status_parses_and_normalises_to_utc():
     ({"contract_version": "1.0.0"}, "not compatible"),
     ({"site_status": "MAYBE"}, "site_status"),
     ({"batch_records": []}, "Extra inputs"),
+    ({"signature": None}, "signature"),
 ])
 def test_invalid_attested_status_is_rejected(change, message):
     with pytest.raises(ValidationError, match=message):
