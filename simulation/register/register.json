@@ -1740,6 +1740,14 @@
       "value_sha256": "a7b990bc9bf7b1d4c988f117daa09ac3bc40534652110305aef6afc41e263ac0"
     },
     {
+      "id": "decision_load.decision_delay",
+      "kind": "decision_delay_assumption",
+      "source": "Illustrative assumption for costing late or deferred decisions in the mock Day-0 exercise (docs/decision-load.md). Not a measured escalation time or a property of any real response.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "87715d00b10b65fe8d1d478c655d101be870d78e9149642e5f812ce5cb391067"
+    },
+    {
       "id": "decision_load.envelope",
       "kind": "decision_load_policy",
       "source": "Illustrative human decision-load envelope or triage-policy setting for the mock Day-0 exercise (a governance choice; docs/decision-load.md). Not a measured human limit.",

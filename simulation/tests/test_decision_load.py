@@ -99,7 +99,9 @@ def test_constructed_burst_breach_is_flagged_and_a_per_role_cap_brings_it_within
     item_of = {p["proposal_id"]: p["evidence"].get("item") for p in record["proposals"]}
     on_day = {item_of[s["proposal_id"]]: s["surfaced_day"] for s in load["items"] if s["kind"] == "burst"}
     assert truth["burst_critical"] and all(on_day[c] == 30 for c in truth["burst_critical"])
-    assert aar["score"]["dimensions"]["overload_handling"]["score"] == 3
+    # Within the envelope, but one rolled-over item unblocks critical-path work: the day it costs is scored.
+    overload = aar["score"]["dimensions"]["overload_handling"]
+    assert overload["score"] == 2 and "shift-pattern" in overload["reason"] and aar["score"]["passed"]
     late = [r.body for r in ledger.rows("transition") if r.body.get("surfaced_day") == 31]
     assert len(late) == 2 and all(r["machine"] == "commit_gate" for r in late)
 

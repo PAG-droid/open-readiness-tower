@@ -78,6 +78,7 @@ def reconstruct(ledger: EvidenceLedger, exercise_id: str) -> dict:
         "true_view": body["true_view"],
         "burst": body["burst"],
         "decision_load": body["decision_load"],
+        "decision_delay": body.get("decision_delay"),
         "behaviour": body["behaviour"],
         "audit": {
             "rows": len(rows),
@@ -154,6 +155,31 @@ def render_load(load: dict) -> List[str]:
     return lines
 
 
+def render_delay(delay: dict) -> List[str]:
+    """Markdown lines for the decision-delay section: days lost on the first GMP lot, per role and per item."""
+    lost = delay["days_lost_first_gmp_lot"]
+    before, after = delay["undelayed"], delay["delayed"]
+    doses = next(k for k in before if k.startswith("illustrative_doses_by_day_"))
+    total = "pushed past the horizon" if lost is None else f"{lost:g} day(s)"
+    summary = (f"Days lost on the first GMP lot to late or deferred decisions: {total} "
+               f"(day {before['days_to_first_gmp_lot']} undelayed, {after['days_to_first_gmp_lot']} with the delays).")
+    if before[doses] is not None and after[doses] is not None:
+        summary += (f" Illustrative doses by day {doses.rsplit('_', 1)[1]}: {before[doses]:g} undelayed, "
+                    f"{after[doses]:g} with the delays.")
+    lines = ["## Decision delay", "", summary, "",
+             f"A deferred item is taken as escalated and decided {delay['deferred_wait_days']} days after it arrived "
+             "(registered, uncalibrated). Per-role and per-item figures re-run the response with only those delays.", ""]
+    lines += ["| Role | Days lost |", "|---|---|"]
+    lines += [f"| {role} | {'past horizon' if v is None else f'{v:g}'} |" for role, v in delay["days_lost_by_role"].items()]
+    if delay["items"]:
+        lines += ["", "| Item | Role | Unblocks | Delay (days) | Effect | Days lost alone |", "|---|---|---|---|---|---|"]
+        for r in delay["items"]:
+            alone = "past horizon" if r["days_lost_alone"] is None else f"{r['days_lost_alone']:g}"
+            lines.append(f"| {r['item']}{' (deferred)' if r['deferred'] else ''} | {r['role']} | {r['activity']} | "
+                         f"{r['delay_days']} | {r['effect'].replace('_', ' ')} | {alone} |")
+    return lines
+
+
 def render_markdown(aar: dict) -> str:
     s, rec = aar["score"], aar["record"]
     lines = [f"# After-action review: {aar['exercise_id']}", "",
@@ -168,6 +194,8 @@ def render_markdown(aar: dict) -> str:
              "## Rubric", "", "| Dimension | Score | Reason |", "|---|---|---|"]
     lines += [f"| {d.replace('_', ' ')} | {v['score']} | {v['reason']} |" for d, v in s["dimensions"].items()]
     lines += [""] + render_load(rec["decision_load"])
+    if rec.get("decision_delay"):
+        lines += [""] + render_delay(rec["decision_delay"])
     lines += ["", "## Revealed truth", "", f"- Truly offline at Day 0: {aar['truth']['truly_offline_at_day0']}",
               f"- Single-line resources: {aar['truth']['single_lines']}",
               f"- Critical burst items: {aar['truth']['burst_critical']}", "", "## Findings and actions", ""]
@@ -180,4 +208,4 @@ def render_markdown(aar: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-__all__ = ["after_action", "diagnose", "reconstruct", "render_load", "render_markdown"]
+__all__ = ["after_action", "diagnose", "reconstruct", "render_delay", "render_load", "render_markdown"]

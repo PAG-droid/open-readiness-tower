@@ -27,6 +27,9 @@ envelope. Three steps, all deterministic and synthetic:
    deferred items, queue length at the end of the day, the peak decisions per
    role per day, and every breach of the envelope ceiling.
 
+What a delayed or deferred decision costs in simulated days is computed in
+``simulation/day0/decision_delay.py``.
+
 The envelope ``max_decisions_per_role_per_day`` is a governance choice, not a
 measured human limit. All values live in ``simulation/fixtures/day0/decision_load.json``
 and are registered (``decision_load.*``) as uncalibrated.
@@ -73,6 +76,12 @@ class BatchLowPriority(_Strict):
     min_batch_size: int = Field(ge=2, le=50)
 
 
+class DecisionDelay(_Strict):
+    """How a deferred, never-decided item is treated when its delay is costed (``decision_delay.py``)."""
+
+    deferred_wait_days: int = Field(ge=0, le=180)
+
+
 class DecisionLoadConfig(_Strict):
     schema_version: Literal[1] = 1
     synthetic_only: Literal[True] = True
@@ -82,6 +91,7 @@ class DecisionLoadConfig(_Strict):
     priority_cap: PriorityCap
     per_role_daily_cap: PerRoleDailyCap
     batch_low_priority: BatchLowPriority
+    decision_delay: DecisionDelay
 
 
 class _StressBurst(_Strict):

@@ -71,6 +71,14 @@ class BurstItem(_Strict):
     truth_relevant: bool
     # Agent group whose lead is accountable for the decision; None falls back to the exercise director.
     group: Optional[str] = Field(default=None, pattern=r"^[a-z_]+$")
+    # Activity of the activity graph this decision unblocks (simulation/day0/decision_delay.py); None: no work waits.
+    unblocks: Optional[str] = Field(default=None, pattern=r"^[a-z_]+$")
+
+    @model_validator(mode="after")
+    def _relevant_if_blocking(self) -> "BurstItem":
+        if self.unblocks and not self.truth_relevant:
+            raise ValueError(f"burst item {self.item} unblocks {self.unblocks} but is marked not relevant")
+        return self
 
 
 TriagePolicy = Literal["priority_cap", "per_role_daily_cap", "batch_low_priority"]

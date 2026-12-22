@@ -13,7 +13,8 @@ Each modelling input is split into parameters with stable ids:
 - ``behaviour.<path>``: sharing-ladder policy thresholds, negotiation envelope and agreement window.
 - ``operating_policy.<field>``: the illustrative operating-state policy.
 - ``allocation.<field>``: inputs of the site-allocation policies between programmes (mission weights).
-- ``decision_load.<field>``: the mock Day-0 decision-load envelope and triage-policy settings.
+- ``decision_load.<field>``: the mock Day-0 decision-load envelope and triage-policy settings, and
+  ``decision_load.decision_delay``: the assumption that costs a deferred decision in simulated days.
 
 A register entry stores the SHA-256 of the parameter's canonical JSON value, so
 editing a value makes it unregistered until the register is updated on purpose.
@@ -57,7 +58,8 @@ DEFAULT_REGISTER = ROOT / "simulation/register/register.json"
 META_KEYS = {"schema_version", "synthetic_only", "assumptions_note", "note", "archetype", "calibration"}
 
 Kind = Literal["scenario_axis", "partner_archetype", "activity_graph", "twin_config", "attestation_config",
-               "behaviour_policy", "operating_policy", "allocation_policy", "decision_load_policy"]
+               "behaviour_policy", "operating_policy", "allocation_policy", "decision_load_policy",
+               "decision_delay_assumption"]
 Calibration = Literal["uncalibrated", "expert_reviewed", "calibrated_against_pilot"]
 
 DEFAULT_SOURCE = {
@@ -70,6 +72,7 @@ DEFAULT_SOURCE = {
     "operating_policy": "Illustrative operating-state policy (design Part II.5; Part VI sections 1.4, 6.5). Not a real escalation procedure.",
     "allocation_policy": "Illustrative input of a site-allocation policy between competing programmes (a governance choice; docs/allocation-policies.md). Not a recommendation or a property of any real programme.",
     "decision_load_policy": "Illustrative human decision-load envelope or triage-policy setting for the mock Day-0 exercise (a governance choice; docs/decision-load.md). Not a measured human limit.",
+    "decision_delay_assumption": "Illustrative assumption for costing late or deferred decisions in the mock Day-0 exercise (docs/decision-load.md). Not a measured escalation time or a property of any real response.",
 }
 
 
@@ -243,7 +246,8 @@ def collect_parameters(
             add("allocation." + ".".join(path), "allocation_policy", value)
     if decision_load is not None:
         for path, value in _leaves(_dump(decision_load), ()):
-            add("decision_load." + ".".join(path), "decision_load_policy", value)
+            kind: Kind = "decision_delay_assumption" if path[0] == "decision_delay" else "decision_load_policy"
+            add("decision_load." + ".".join(path), kind, value)
     return dict(sorted(params.items()))
 
 

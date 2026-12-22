@@ -75,13 +75,19 @@ Critical-path activities from an ``ActivityGraph`` run over the clock:
   day completes first, and new work starts only after all of a day's events,
   so nothing starts on a site that goes down that day, and a gated activity
   released that day starts that same day.
+- Activity holds (``activity_holds``, opt-in; empty by default and in every
+  Monte-Carlo run): an activity named there cannot start before its hold day,
+  even when its predecessors are done. A ``hold_release`` event on that day
+  re-runs the start check. The mock Day-0 exercise uses this to push back work
+  whose unblocking decision triage delayed (``simulation/day0/decision_delay.py``).
+  Without holds no event is added and the run is unchanged.
 - The run stops at the first event after ``until_day``.
 
 Weekly observations call the existing planner on the attested states over a
 rolling 100-day window, so runs may extend past day 100 while every plan keeps
 the 100-day reference window. Everything here is simulated, rests on synthetic
 nodes, and authorizes nothing. Not yet modelled: lot failures, human decision
-points, re-binding to another site or fill-finish node, pre-emption or
+points beyond the opt-in activity holds, re-binding to another site or fill-finish node, pre-emption or
 reservation between programmes, and per-line capacity within a site.
 """
 
@@ -112,7 +118,7 @@ DEFAULT_ALLOCATION_CONFIG = ROOT / "simulation/fixtures/allocation_policy.json"
 GRAPHS_DIR = ROOT / "simulation/fixtures/activity_graphs"
 
 PRIORITY = {"activity_finish": 0, "recovery": 1, "shock": 2, "arrival": 3, "sequence_available": 4, "status_update": 5,
-            "observation": 6}
+            "observation": 6, "hold_release": 7}
 STATUS_RANK = {"AVAILABLE": 0, "UNKNOWN": 1, "UNAVAILABLE": 2}
 MAX_PROGRAMMES = 5
 
@@ -381,7 +387,8 @@ class _Programme:
 
 class _Run:
     def __init__(self, scenario, nodes, draws, graph, twin, att, streams, extra_shocks, observe_planner,
-                 programmes=1, platforms=None, allocation_policy=DEFAULT_ALLOCATION_POLICY, allocation=None):
+                 programmes=1, platforms=None, allocation_policy=DEFAULT_ALLOCATION_POLICY, allocation=None,
+                 activity_holds=None):
         if allocation_policy not in ALLOCATION_POLICIES:
             raise ValueError(f"unknown allocation policy {allocation_policy!r}; choose from {list(ALLOCATION_POLICIES)}")
         if allocation_policy == "mission_priority" and allocation is None:
@@ -410,6 +417,12 @@ class _Run:
                 raise ValueError(f"sequence-gated activity {aid} must have no predecessors")
         self.gated = set(twin.sequence_gated_activities)
         self.sequence_released = False
+        # Activity -> earliest start day (decision holds); empty means no hold and no extra event.
+        self.holds: Dict[str, float] = {}
+        for aid, day in sorted((activity_holds or {}).items()):
+            if aid not in self.activities:
+                raise ValueError(f"held activity {aid} is not in graph {graph.graph_id}")
+            self.holds[aid] = float(day)
         multi = programmes > 1
         self.programmes = [_Programme(i, p, multi, self.order)
                            for i, p in enumerate(programme_platforms(scenario, nodes, programmes, platforms))]
@@ -445,6 +458,8 @@ class _Run:
         self.push(scenario.pathogen.sequence_available_day, "sequence_available")
         for day in range(0, twin.until_day + 1, twin.observation_interval_days):
             self.push(day, "observation")
+        for aid, day in sorted(self.holds.items()):
+            self.push(day, "hold_release", activity=aid)
 
     # -- queue ---------------------------------------------------------------
     def push(self, day, kind, **payload):
@@ -613,6 +628,8 @@ class _Run:
                     continue
                 if aid in self.gated and not self.sequence_released:
                     continue  # pending: the pathogen's sequence is not yet available
+                if self.holds.get(aid, day) > day:
+                    continue  # pending: held until the decision that unblocks it is made
                 node_id, scale_node = None, None
                 if self.site_bound(activity):
                     node_id = scale_node = self.bind_site(p, day)
@@ -808,6 +825,8 @@ class _Run:
                 self.log(day, "sequence_available", self.scenario.scenario_id, "sequence-gated work may start")
             elif kind == "status_update":
                 self.status_update(day, payload["node"])
+            elif kind == "hold_release":
+                self.log(day, "hold_release", payload["activity"], "decision hold lifted")
             elif kind == "observation":
                 self.check_gaps(day)
                 self.observe(day)
@@ -831,7 +850,9 @@ class _Run:
                 where = "fill-finish node" if self.ff_bound(activity) else "site"
                 blockers.append(f"{aid}: {state} at horizon" + (f" ({where} {run['node']})" if run["node"] else ""))
             elif all(d in p.finished for d in activity.depends_on):
-                if self.site_bound(activity):
+                if self.holds.get(aid, 0.0) > self.twin.until_day:
+                    reason = f"held until day {self.holds[aid]:g} by a delayed decision"
+                elif self.site_bound(activity):
                     if p.site_node is None and not p.site_choice_failed:
                         reason = (f"waiting for a drug-substance site for {p.platform.value} (contention: all "
                                   f"{len(self.eligible_sites(p))} eligible held by other programmes)")
@@ -926,12 +947,18 @@ def simulate_response(
     streams: RandomStreams,
     extra_shocks: Sequence[OfflineWindow] = (),
     observe_planner: bool = True,
+    activity_holds: Optional[Mapping[str, float]] = None,
 ) -> Timeline:
-    """Run one simulated response. ``extra_shocks`` are injects beyond the scenario's schedule."""
+    """Run one simulated response. ``extra_shocks`` are injects beyond the scenario's schedule.
+
+    ``activity_holds`` maps an activity to the earliest day it may start (a decision hold); None or
+    empty leaves the run exactly as before.
+    """
     missing = sorted(set(n.id for n in nodes) - set(draws))
     if missing:
         raise ValueError(f"missing parameter draws for {missing}")
-    return _Run(scenario, nodes, draws, graph, twin, att, streams, extra_shocks, observe_planner).run().timeline()
+    return _Run(scenario, nodes, draws, graph, twin, att, streams, extra_shocks, observe_planner,
+                activity_holds=activity_holds).run().timeline()
 
 
 def simulate_programmes(
