@@ -28,9 +28,9 @@ Each issue explains the problem, relevant files, acceptance criteria, and checks
 Comment with your intended approach so contributors can coordinate. If someone
 is already working on a task, ask how to collaborate or choose another issue.
 
-The first starter issues (#6, #8, #9, #22, #23, #24) cover the planner, the
-action state machine and the readiness benchmark. Starter issues for the
-simulation layer are #56 to #63; each is described in full in
+The earlier starter issues still open (#6, #22, #23, #24) cover the planner
+and the readiness benchmark. Open starter issues for the
+simulation layer are listed, and described in full, in
 [docs/starter-issues-simulation.md](docs/starter-issues-simulation.md).
 
 Try the [synthetic demo](docs/demo.md) to understand current behavior. Use

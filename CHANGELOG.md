@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- First outside contributions, by @abubokkor-cse (thank you):
+  - a test that the MCP documentation lists exactly the server's tools (#68);
+  - tests that rejected action transitions leave state and audit data unchanged (#73);
+  - an up-to-date README repository layout, with a test that its paths exist (#67);
+  - an evidence-record schema page (`docs/evidence-record.md`, #70);
+  - a data dictionary for the planner fixtures (`docs/data-dictionary.md`, #74);
+  - a sensitivity note comparing the first-lot and EUA-dossier milestones (`docs/sensitivity.md`, #75);
+  - a freshness-only Day-0 player showing that checking freshness alone still fails (#71);
+  - an operating-states step in the newcomer tour and walkthrough (#69).
 - docs: close the two-week contribution challenge and record its results and
   retrospective.
 - Bind fill-finish to synthetic nodes and model lots and doses by day 100 in

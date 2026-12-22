@@ -10,7 +10,7 @@
 - [Ten-minute walkthrough of the simulation layer](walkthrough.md)
 - [Evidence record schema and guarantees](evidence-record.md)
 - [Sensitivity analysis: first GMP lot vs. EUA dossier](sensitivity.md)
-- [Starter tasks on the simulation layer (issues #56-#63)](starter-issues-simulation.md)
+- [Open starter tasks on the simulation layer](starter-issues-simulation.md)
 - [Architecture and implementation status](architecture.md)
 - [Synthetic fixture data dictionary](data-dictionary.md)
 - [Project overview and setup](../README.md)
