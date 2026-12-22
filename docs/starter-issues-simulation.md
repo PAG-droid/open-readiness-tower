@@ -1,9 +1,8 @@
-# Starter tasks on the simulation layer (drafts)
+# Starter tasks on the simulation layer
 
-> **Maintainer note.** These are drafts for the maintainer to review and post
-> as GitHub issues. None has been posted yet, and none has an owner. When one is
-> posted, add its issue number to its heading and remove the task from this file
-> once it is closed.
+> **Posted.** Each task below is an open GitHub issue (#56 to #63), linked in
+> its heading. Comment on the issue before you start. When an issue closes, the
+> maintainer removes its task from this file.
 
 Each task is small, uses synthetic data only, and can be checked by a command.
 Before starting, run the tour (`python simulation/tour.py`), read
@@ -17,7 +16,7 @@ python -m pytest -q
 
 ---
 
-## 1. Add a "freshness-only" scripted player to the Day-0 exercise
+## 1. Add a "freshness-only" scripted player to the Day-0 exercise ([#56](https://github.com/PAG-droid/open-readiness-tower/issues/56))
 
 **Suggested labels:** `good first issue`
 
@@ -55,7 +54,7 @@ python simulation/tour.py
 
 ---
 
-## 2. Document the evidence-record schema
+## 2. Document the evidence-record schema ([#57](https://github.com/PAG-droid/open-readiness-tower/issues/57))
 
 **Suggested labels:** `good first issue`, `documentation`
 
@@ -88,7 +87,7 @@ python -m pytest -q services/evidence_record simulation/tests/test_docs_consiste
 
 ---
 
-## 3. Add a tour step for the operating states
+## 3. Add a tour step for the operating states ([#58](https://github.com/PAG-droid/open-readiness-tower/issues/58))
 
 **Suggested labels:** `good first issue`
 
@@ -123,7 +122,7 @@ python -m pytest -q simulation/tests/test_tour.py simulation/tests/test_operatin
 
 ---
 
-## 4. Check that the MCP documentation lists exactly the server's tools
+## 4. Check that the MCP documentation lists exactly the server's tools ([#59](https://github.com/PAG-droid/open-readiness-tower/issues/59))
 
 **Suggested labels:** `good first issue`, `documentation`
 
@@ -154,7 +153,7 @@ python -m pytest -q simulation/tests/test_mcp_server.py
 
 ---
 
-## 5. Bring the README repository layout up to date
+## 5. Bring the README repository layout up to date ([#60](https://github.com/PAG-droid/open-readiness-tower/issues/60))
 
 **Suggested labels:** `good first issue`, `documentation`
 
@@ -188,7 +187,7 @@ python -m pytest -q simulation/tests/test_docs_consistency.py
 
 ---
 
-## 6. Test that every simulation fixture declares itself synthetic
+## 6. Test that every simulation fixture declares itself synthetic ([#61](https://github.com/PAG-droid/open-readiness-tower/issues/61))
 
 **Suggested labels:** `good first issue`
 
@@ -219,7 +218,7 @@ python -m pytest -q simulation/tests/test_fixture_markers.py
 
 ---
 
-## 7. Write a short sensitivity note comparing the two milestones
+## 7. Write a short sensitivity note comparing the two milestones ([#62](https://github.com/PAG-droid/open-readiness-tower/issues/62))
 
 **Suggested labels:** `help wanted`, `documentation`
 
@@ -258,7 +257,7 @@ byte-identical (determinism).
 
 ---
 
-## 8. Add a ninth virtual-partner archetype, with register entries
+## 8. Add a ninth virtual-partner archetype, with register entries ([#63](https://github.com/PAG-droid/open-readiness-tower/issues/63))
 
 **Suggested labels:** `help wanted`
 
