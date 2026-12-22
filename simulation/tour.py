@@ -31,6 +31,15 @@ def step_scenario() -> str:
     return f"{scenario.label}; the hidden truth (platform fit) is kept apart for scoring"
 
 
+def step_operating_states() -> str:
+    from simulation.scenarios.generator import generate_scenario, load_axes, synthetic_node_ids
+    from simulation.twin.operating_states import load_policy, plan_from_scenario
+    scenario, _truth = generate_scenario(load_axes(), 7, 0, synthetic_node_ids(6))
+    transitions = plan_from_scenario(scenario, load_policy())
+    summary = "; ".join(f"{t.day:g}: {t.from_state.value} -> {t.to_state.value}" for t in transitions)
+    return f"{summary} (authorisers are synthetic ids, not human authorisations)"
+
+
 def step_federation() -> str:
     from open_readiness_schemas.partners import FederationSpec
     from open_readiness_schemas.simulation import RandomStreams
@@ -124,6 +133,7 @@ def step_query() -> str:
 
 STEPS: List[Tuple[str, str, Callable[[], str]]] = [
     ("Scenario generator", "python simulation/scenarios/generator.py --seed 7 --nodes 6", step_scenario),
+    ("Operating states", "python -m pytest -q simulation/tests/test_operating_states.py", step_operating_states),
     ("Virtual partners", "python simulation/twin/federation.py --seed 7 --population regional_mrna_dcvm=2 cmo_fillfinish=1", step_federation),
     ("Network model (true vs attested)", "python simulation/twin/des.py --seed 7", step_network_model),
     ("Monte-Carlo over scenarios", "python simulation/monte_carlo/run_mc.py --n 280 --base-seed 7 --arm simulation/fixtures/monte_carlo/arm_4_nodes.json", step_monte_carlo),
