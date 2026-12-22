@@ -235,6 +235,11 @@ def test_reachable_capacity_counts_only_agreements_within_the_window():
     assert wide["validator_overrides"] == 0
     down = reachable_capacity(partners, draws, ids, CONFIG.default_envelope, POLICY, 1000)
     assert down["reachable_capacity_fraction"] <= wide["reachable_capacity_fraction"]
+    # The fill-finish-only node negotiates too; its result shows only in the fill-finish fields.
+    assert "VP-07" not in wide["joined_nodes"]
+    assert set(wide["joined_nodes"]) <= set(wide["fill_finish_joined_nodes"])
+    assert set(wide["fill_finish_joined_nodes"]) - set(wide["joined_nodes"]) <= {"VP-07"}
+    assert 0.0 <= narrow["fill_finish_reachable_fraction"] <= wide["fill_finish_reachable_fraction"] <= 1.0
 
 
 def test_behaviour_fixture_is_registered():

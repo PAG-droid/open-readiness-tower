@@ -13,11 +13,13 @@ conditions ask for that the envelope allows and it has not yet offered. The
 loop stops early when nothing new can be offered and the partner did not
 climb, since another identical round would get the same answer.
 
-``reachable_capacity`` runs one negotiation per node with drug-substance
-capacity and returns the share of illustrative capacity that joined within the
-agreement window, with the ids of the nodes that joined. On its own it does not
+``reachable_capacity`` runs one negotiation per node with drug-substance or
+fill-finish capacity and returns the share of illustrative drug-substance
+capacity that joined within the agreement window, with the ids of the nodes
+that joined (and the fill-finish counterparts). On its own it does not
 restrict which sites the network model may use; a Monte-Carlo arm with
-``negotiation_gates_sites`` uses ``joined_nodes`` to do so. Everything is synthetic and deterministic; nothing here is a real
+``negotiation_gates_sites`` uses ``joined_nodes`` and
+``fill_finish_joined_nodes`` to do so. Everything is synthetic and deterministic; nothing here is a real
 negotiation or a commitment.
 """
 
@@ -154,26 +156,41 @@ def negotiate(partner: VirtualPartner, draw: PartnerParameterDraw, envelope: Neg
 def reachable_capacity(nodes: Sequence[VirtualPartner], draws: Mapping[str, PartnerParameterDraw],
                        disrupted: Iterable[str], envelope: NegotiationEnvelope, policy: BehaviourPolicy,
                        agreement_window_days: float) -> dict:
-    """Negotiate with every node that has drug-substance capacity; summarise for one replicate.
+    """Negotiate with every node that has drug-substance or fill-finish capacity; summarise for one replicate.
 
-    ``reachable_capacity_fraction`` is the joined nodes' illustrative capacity
-    over the total, counting only agreements reached within the window.
+    ``reachable_capacity_fraction`` is the joined nodes' illustrative
+    drug-substance capacity over the total, counting only agreements reached
+    within the window; ``joined_nodes`` lists those drug-substance nodes. The
+    same agreement covers a node's fill-finish capacity:
+    ``fill_finish_reachable_fraction`` and ``fill_finish_joined_nodes`` are the
+    fill-finish counterparts (fill-finish-only nodes negotiate too).
     """
     down = set(disrupted)
     total = reached = 0.0
     considered = joined_in_window = overrides = 0
     unmet: set = set()
     joined_nodes: List[str] = []
+    ff_total = ff_reached = 0.0
+    ff_joined: List[str] = []
     for node in sorted(nodes, key=lambda n: n.id):
         capacity = node.capacity.drug_substance_capacity_per_run
+        ff = node.capacity.fill_finish_capacity_per_day
+        if capacity is None and ff is None:
+            continue
+        outcome = negotiate(node, draws[node.id], envelope, policy, under_disruption=node.id in down)
+        overrides += len(outcome.overrides)
+        unmet.update(outcome.conditions_unmet)
+        in_window = outcome.joined and outcome.time_to_agreement_days <= agreement_window_days + 1e-9
+        if ff is not None:
+            ff_total += ff.value
+            if in_window:
+                ff_reached += ff.value
+                ff_joined.append(node.id)
         if capacity is None:
             continue
         considered += 1
         total += capacity.value
-        outcome = negotiate(node, draws[node.id], envelope, policy, under_disruption=node.id in down)
-        overrides += len(outcome.overrides)
-        unmet.update(outcome.conditions_unmet)
-        if outcome.joined and outcome.time_to_agreement_days <= agreement_window_days + 1e-9:
+        if in_window:
             joined_in_window += 1
             reached += capacity.value
             joined_nodes.append(node.id)
@@ -183,6 +200,8 @@ def reachable_capacity(nodes: Sequence[VirtualPartner], draws: Mapping[str, Part
         "nodes_with_capacity": considered,
         "nodes_joined_in_window": joined_in_window,
         "joined_nodes": joined_nodes,
+        "fill_finish_reachable_fraction": round(ff_reached / ff_total, 6) if ff_total > 0 else None,
+        "fill_finish_joined_nodes": ff_joined,
         "validator_overrides": overrides,
         "conditions_unmet": sorted(unmet),
     }

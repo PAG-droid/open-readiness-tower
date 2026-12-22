@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "synthetic_only": true,
-  "assumptions_note": "Illustrative network-model assumptions. Attestation and observation cadences, horizon and resource bindings are modelling choices, not properties of any real network.",
+  "assumptions_note": "Illustrative network-model assumptions. Attestation and observation cadences, horizon, resource bindings, the drug-substance run length and the conversion from illustrative batches to illustrative doses are modelling choices, not properties of any real network or product.",
   "graph": "reference_100d_sampled",
   "site_resources": [
     "mrna_site_a",
@@ -14,6 +14,11 @@
   "sequence_gated_activities": [
     "seq_available"
   ],
+  "fill_finish_resources": [
+    "fill_finish_capacity"
+  ],
+  "drug_substance_run_days": 14,
+  "doses_per_illustrative_batch": 1000,
   "until_day": 180,
   "attestation_interval_days": 7,
   "observation_interval_days": 7

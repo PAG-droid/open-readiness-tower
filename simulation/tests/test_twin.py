@@ -218,6 +218,130 @@ def test_inputs_are_validated(deterministic_twin):
             run(scenario, nodes, draws, streams, deterministic_twin.model_copy(update={"sequence_gated_activities": gated}))
 
 
+# -- fill-finish binding, lots and doses -------------------------------------------
+def with_capacity(nodes, ids, **fields):
+    """Copy of ``nodes`` with capacity fields replaced on ``ids`` (synthetic test edits)."""
+    from open_readiness_schemas.partners import IllustrativeQuantity
+    def q(v):
+        return None if v is None else IllustrativeQuantity(value=v)
+    return [n.model_copy(update={"capacity": n.capacity.model_copy(update={k: q(v) for k, v in fields.items()})})
+            if n.id in ids else n for n in nodes]
+
+
+def single_fill_finish_world():
+    """One mRNA site without fill-finish, plus one fill-finish-only CMO (VP-01)."""
+    streams = RandomStreams(11)
+    nodes = compose_federation(FederationSpec(population={"regional_mrna_dcvm": 1, "cmo_fillfinish": 1}),
+                               load_archetypes(), streams)
+    draws = {n.id: sample_parameters(n, streams).model_copy(update={"tech_transfer_speed": 1.0,
+                                                                    "attestation_latency_days": 2.0})
+             for n in nodes}
+    cmo = next(n.id for n in nodes if n.archetype == "cmo_fillfinish")
+    site = next(n.id for n in nodes if n.archetype == "regional_mrna_dcvm")
+    nodes = with_capacity(nodes, {site}, fill_finish_capacity_per_day=None)
+    _, _, _, scenario = build()
+    scenario = scenario.model_copy(update={"scenario_id": scenario.scenario_id + "-ff"})
+    return streams, nodes, draws, scenario, site, cmo
+
+
+def test_fill_finish_step_needs_an_online_fill_finish_node(deterministic_twin):
+    streams, nodes, draws, scenario, site, cmo = single_fill_finish_world()
+    online = run(scenario, nodes, draws, streams, deterministic_twin, observe_planner=False)
+    assert online.site_node == site and online.fill_finish_node == cmo
+    assert online.milestones["days_to_first_gmp_lot"] == 67.0 and online.lots[0].release_day == 67.0
+    assert online.activities["gmp_lot_released"].node == cmo
+
+    down = scenario.model_copy(update={"network_state": NetworkState(
+        offline_schedule=[OfflineWindow(node=cmo, from_day=0, to_day=None)])})
+    t = run(down, nodes, draws, RandomStreams(11), deterministic_twin, observe_planner=False)
+    assert t.milestones == {"days_to_eua_dossier": None, "days_to_first_gmp_lot": None}
+    assert t.fill_finish_node == cmo and t.lots == [] and t.doses_by_day(100) == 0.0
+    assert f"gmp_lot_released: waiting for fill-finish node {cmo} (offline)" in t.blockers
+    assert t.activities["analytical_release"].finish_day == 61.0  # everything upstream still ran
+
+
+def test_fill_finish_outage_pauses_the_step_and_no_node_is_reported(deterministic_twin):
+    streams, nodes, draws, scenario, site, cmo = single_fill_finish_world()
+    t = run(scenario, nodes, draws, streams, deterministic_twin, observe_planner=False,
+            extra_shocks=[OfflineWindow(node=cmo, from_day=63, to_day=70)])
+    assert t.activities["gmp_lot_released"].paused_days == 7
+    assert t.milestones["days_to_first_gmp_lot"] == 74.0
+    none = with_capacity(nodes, {cmo}, fill_finish_capacity_per_day=None)
+    t = run(scenario, none, draws, RandomStreams(11), deterministic_twin, observe_planner=False)
+    assert t.fill_finish_node is None and t.milestones["days_to_first_gmp_lot"] is None
+    assert "gmp_lot_released: no eligible fill-finish node for MRNA" in t.blockers
+
+
+def test_fill_finish_node_is_chosen_on_attested_status_then_id(deterministic_twin):
+    _, nodes, _, _ = build()
+    a, b = mrna_ids(nodes)
+    streams, nodes, draws, scenario = build(latency=2.0, fits={a: 0.2, b: 0.9})  # drug substance at b
+    t = run(scenario, nodes, draws, streams, deterministic_twin, observe_planner=False)
+    assert t.site_node == b and t.fill_finish_node == a  # fill-finish ignores fit: status, then id
+    late = scenario.model_copy(update={"network_state": NetworkState(
+        offline_schedule=[OfflineWindow(node=a, from_day=50, to_day=None)])})
+    t = run(late, nodes, draws, RandomStreams(11), deterministic_twin, observe_planner=False)
+    assert t.fill_finish_node == b  # a attested UNAVAILABLE by the time the step is ready
+    assert t.milestones["days_to_first_gmp_lot"] == 67.0
+
+
+def test_lots_follow_the_drug_substance_cadence_and_count_doses_by_day_100(deterministic_twin):
+    streams, nodes, draws, scenario = build()
+    t = run(scenario, nodes, draws, streams, deterministic_twin, observe_planner=False)
+    assert deterministic_twin.drug_substance_run_days == 14 and deterministic_twin.doses_per_illustrative_batch == 1000
+    assert t.lot_interval_days == 14 and [lot.release_day for lot in t.lots][:3] == [67.0, 81.0, 95.0]
+    assert all(lot.illustrative_batches == 1.0 for lot in t.lots)  # regional site: 1 illustrative batch per run
+    assert t.doses_by_day(100) == 3000.0 and t.doses_by_day(66) == 0.0
+    assert max(lot.release_day for lot in t.lots) <= deterministic_twin.until_day
+
+
+def test_fill_finish_can_be_the_bottleneck(deterministic_twin):
+    streams, nodes, draws, scenario = build()
+    slow = with_capacity(nodes, set(mrna_ids(nodes)), fill_finish_capacity_per_day=0.05)  # 20 d per batch
+    t = run(scenario, slow, draws, streams, deterministic_twin, observe_planner=False)
+    assert t.lot_interval_days == pytest.approx(20.0)
+    assert t.doses_by_day(100) == 2000.0  # lots on days 67 and 87
+
+
+def test_lots_pause_while_the_fill_finish_node_is_down(deterministic_twin):
+    streams, nodes, draws, scenario = build()
+    ff = run(scenario, nodes, draws, streams, deterministic_twin, observe_planner=False).fill_finish_node
+    t = run(scenario, nodes, draws, RandomStreams(11), deterministic_twin, observe_planner=False,
+            extra_shocks=[OfflineWindow(node=ff, from_day=70, to_day=80)])
+    assert [lot.release_day for lot in t.lots][:3] == [67.0, 91.0, 105.0]
+    assert t.doses_by_day(100) == 2000.0
+
+
+def test_doses_by_day_100_are_zero_when_the_first_lot_comes_later(deterministic_twin):
+    streams, nodes, draws, scenario = build()
+    t = run(with_sequence_day(scenario, 40), nodes, draws, streams, deterministic_twin, observe_planner=False)
+    assert t.milestones["days_to_first_gmp_lot"] == 107.0
+    assert t.lots and t.doses_by_day(100) == 0.0  # lots exist, none by day 100
+
+
+def test_doses_by_day_100_increase_with_drug_substance_capacity(deterministic_twin):
+    streams, nodes, draws, scenario = build()
+    base = run(scenario, nodes, draws, streams, deterministic_twin, observe_planner=False)
+    bigger = with_capacity(nodes, set(mrna_ids(nodes)), drug_substance_capacity_per_run=2.0)
+    more = run(scenario, bigger, draws, RandomStreams(11), deterministic_twin, observe_planner=False)
+    assert more.milestones == base.milestones and more.site_node == base.site_node
+    assert more.doses_by_day(100) > base.doses_by_day(100) > 0
+    assert more.doses_by_day(100) == 2 * base.doses_by_day(100)  # same cadence (14 d run still the bottleneck)
+
+
+def test_lot_settings_are_validated(deterministic_twin):
+    with pytest.raises(ValidationError):
+        TwinConfig.model_validate({**deterministic_twin.model_dump(), "doses_per_illustrative_batch": None})
+    with pytest.raises(ValidationError):
+        TwinConfig.model_validate({**deterministic_twin.model_dump(), "fill_finish_resources": []})
+    without = TwinConfig.model_validate({**deterministic_twin.model_dump(), "fill_finish_resources": [],
+                                         "drug_substance_run_days": None, "doses_per_illustrative_batch": None})
+    streams, nodes, draws, scenario = build()
+    t = run(scenario, nodes, draws, streams, without, observe_planner=False)
+    assert t.milestones["days_to_first_gmp_lot"] == 67.0  # unbound fill-finish, as before
+    assert t.fill_finish_node is None and t.lots == [] and t.doses_by_day(100) is None
+
+
 def test_cli_prints_a_labelled_simulated_response():
     result = subprocess.run([sys.executable, str(ROOT / "simulation/twin/des.py"), "--seed", "7"],
                             text=True, capture_output=True, timeout=180)

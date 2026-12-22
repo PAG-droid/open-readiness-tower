@@ -80,14 +80,24 @@ def test_larger_arm_keeps_the_smaller_arms_nodes_and_draws():
     assert [n.id for n in large] == [f"VP-{i:02d}" for i in range(1, 25)]
 
 
-def test_all_eight_metrics_present_and_unmodelled_ones_are_not_zero(two_arm_report):
+def test_all_eight_metrics_present(two_arm_report):
     report, _ = two_arm_report
     m = report["arms"][0]["metrics"]
     assert {"days_to_first_gmp_lot", "days_to_eua_dossier", "doses_by_day_100", "bottleneck_frequency",
             "spof_frequency", "blocking_count", "true_attested_gap_incidents",
             "reachable_capacity_fraction"} <= set(m)
-    assert m["doses_by_day_100"]["status"] == "not_modelled"
-    assert set(m["doses_by_day_100"]) == {"label", "status", "reason", "confidence"}
+    for arm in report["arms"]:
+        doses = arm["metrics"]["doses_by_day_100"]
+        assert "status" not in doses and doses["unit"] == "illustrative_dose" and doses["window_day"] == 100
+        assert 0.0 <= doses["p10"] <= doses["p50"] <= doses["p90"] <= doses["max"]
+        assert 0.0 <= doses["share_zero"] <= 1.0 and doses["replicates"] == 56
+        for row in arm["replicates"]:
+            first = row["milestones"]["days_to_first_gmp_lot"]
+            if first is None or first > 100:  # no lot by day 100: zero, never missing
+                assert row["doses_by_day_100"] == 0.0 and row["lots_by_day_100"] == 0
+            else:
+                assert row["doses_by_day_100"] > 0 and row["lots_by_day_100"] >= 1
+    assert report["comparisons"][0]["doses_by_day_100"]["unit"] == "illustrative_dose"
     for arm in report["arms"]:
         reach = arm["metrics"]["reachable_capacity_fraction"]
         assert "status" not in reach
@@ -240,13 +250,17 @@ def test_gate_sites_keeps_every_node_and_strips_only_non_joiners():
 
     nodes = compose_arm(LARGE, load_archetypes(), RandomStreams(11, 0))
     with_capacity = [n.id for n in nodes if n.capacity.drug_substance_capacity_per_run is not None]
+    with_ff = [n.id for n in nodes if n.capacity.fill_finish_capacity_per_day is not None]
+    assert set(with_ff) - set(with_capacity)  # the fixture has a fill-finish-only node (the CMO)
     joined = with_capacity[::2]
-    gated, out = gate_sites(nodes, {"joined_nodes": joined})
+    ff_joined = [n for n in with_ff if n in joined]  # the CMO did not join
+    gated, out = gate_sites(nodes, {"joined_nodes": joined, "fill_finish_joined_nodes": ff_joined})
     assert [n.id for n in gated] == [n.id for n in nodes]
-    assert out == sorted(set(with_capacity) - set(joined))
+    assert out == sorted((set(with_capacity) - set(joined)) | (set(with_ff) - set(ff_joined)))
     for before, after in zip(nodes, gated):
         if before.id in out:
             assert after.capacity.drug_substance_capacity_per_run is None
+            assert after.capacity.fill_finish_capacity_per_day is None  # both capacities go
             assert after.capacity.platforms_installed == before.capacity.platforms_installed
         else:
             assert after == before
@@ -262,20 +276,57 @@ def test_gated_arm_never_binds_a_node_that_did_not_join(gated_run):
     for row in gated["replicates"]:
         neg = row["negotiation"]
         joined = set(neg["joined_nodes"])
-        assert row["sites_gated_out"] == neg["nodes_with_capacity"] - neg["nodes_joined_in_window"]
+        ff_joined = set(neg["fill_finish_joined_nodes"])
+        # Drug-substance non-joiners plus fill-finish-only non-joiners (the CMO, when it did not join).
+        ff_only_out = {"VP-01"} - ff_joined
+        assert row["sites_gated_out"] == neg["nodes_with_capacity"] - neg["nodes_joined_in_window"] + len(ff_only_out)
         assert row["sites_gated_out"] == len(row["gated_out_nodes"])
-        assert not set(row["gated_out_nodes"]) & joined
+        assert not set(row["gated_out_nodes"]) & (joined | ff_joined)
         some_gated_out += bool(row["gated_out_nodes"])
         assert row["site_node"] is None or row["site_node"] in joined
+        assert row["fill_finish_node"] is None or row["fill_finish_node"] in ff_joined
         assert row["site_node"] not in row["gated_out_nodes"]
         assert not set(row["site_slots"].values()) & set(row["gated_out_nodes"])
     assert some_gated_out > 0  # the fixture exercises the gate
+    # The fill-finish-only CMO (VP-01) is negotiated with too: it is either joined or gated out.
+    assert all("VP-01" in r["negotiation"]["fill_finish_joined_nodes"] or "VP-01" in r["gated_out_nodes"]
+               for r in gated["replicates"])
     summary = gated["metrics"]["reachable_capacity_fraction"]["sites_gated_out"]
     assert summary["max"] == max(r["sites_gated_out"] for r in gated["replicates"])
     assert "sites_gated_out" not in large["metrics"]["reachable_capacity_fraction"]
     # The negotiation itself does not change with the gate: same replicates, same outcome.
     assert [r["negotiation"] for r in gated["replicates"]] == [r["negotiation"] for r in large["replicates"]]
     assert [r["scenario_id"] for r in gated["replicates"]] == [r["scenario_id"] for r in large["replicates"]]
+
+
+def test_gate_removes_fill_finish_capacity_from_the_network_model():
+    from open_readiness_schemas.outbreak import NetworkState
+    from simulation.monte_carlo.run_mc import gate_sites
+    from simulation.twin.attestation import load_config
+    from simulation.twin.des import load_graph, load_twin_config, simulate_response
+
+    streams = RandomStreams(11, 0)
+    nodes = compose_arm(SMALL, load_archetypes(), streams)
+    draws = {n.id: sample_parameters(n, streams) for n in nodes}
+    scenario, _ = generate_scenario(load_axes(), 11, 0, [n.id for n in nodes])
+    scenario = scenario.model_copy(update={"network_state": NetworkState(), "material_shocks": []})
+    twin = load_twin_config()
+    ds = [n.id for n in nodes if n.capacity.drug_substance_capacity_per_run is not None]
+    ff = [n.id for n in nodes if n.capacity.fill_finish_capacity_per_day is not None]
+
+    def timeline(negotiation):
+        gated, _ = gate_sites(nodes, negotiation)
+        return simulate_response(scenario, gated, draws, load_graph(twin.graph), twin, load_config(),
+                                 RandomStreams(11, 0), observe_planner=False)
+
+    everyone = timeline({"joined_nodes": ds, "fill_finish_joined_nodes": ff})
+    assert everyone.fill_finish_node == "VP-01"  # the CMO: attested available, lowest id
+    no_cmo = timeline({"joined_nodes": ds, "fill_finish_joined_nodes": [n for n in ff if n != "VP-01"]})
+    assert no_cmo.fill_finish_node not in (None, "VP-01")
+    nobody = timeline({"joined_nodes": ds, "fill_finish_joined_nodes": []})
+    assert nobody.fill_finish_node is None and nobody.milestones["days_to_first_gmp_lot"] is None
+    assert nobody.doses_by_day(100) == 0.0
+    assert any(b.startswith("gmp_lot_released: no eligible fill-finish node") for b in nobody.blockers)
 
 
 def test_gated_arm_differs_from_ungated_under_common_random_numbers():

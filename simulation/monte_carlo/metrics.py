@@ -144,6 +144,38 @@ def fraction_summary(values: Sequence[Optional[float]], weights: Sequence[float]
     return out
 
 
+def quantity_summary(values: Sequence[float], weights: Sequence[float]) -> dict:
+    """Weighted mean, quantiles and zero share of a non-negative per-replicate quantity (no censoring)."""
+    pairs = [(float(v), w) for v, w in zip(values, weights)]
+    if not pairs:
+        raise ValueError("no values")
+    total = math.fsum(w for _, w in pairs)
+    out: dict = {"label": LABEL, "replicates": len(pairs),
+                 "mean": rnd(math.fsum(v * w for v, w in pairs) / total)}
+    for name, q in QUANTILES:
+        out[name] = rnd(weighted_quantile(pairs, q))
+    out["share_zero"] = rnd(math.fsum(w for v, w in pairs if v == 0) / total, 4)
+    out["max"] = rnd(max(v for v, _ in pairs))
+    return out
+
+
+def paired_quantity_difference(base: Sequence[float], other: Sequence[float], weights: Sequence[float]) -> dict:
+    """Weighted mean per-replicate difference ``other - base`` of a quantity under common random numbers."""
+    if len(base) != len(other):
+        raise ValueError("arms must share replicates")
+    diffs = [(o - b, w) for b, o, w in zip(base, other, weights)]
+    out = {"label": LABEL, "replicates": len(base),
+           "replicates_differing": sum(1 for d, _ in diffs if abs(d) > 1e-9),
+           "mean_difference": None, "std_error": None}
+    if diffs:
+        wsum = math.fsum(w for _, w in diffs)
+        mean = math.fsum(d * w for d, w in diffs) / wsum
+        var = math.fsum(w * (d - mean) ** 2 for d, w in diffs) / wsum
+        out["mean_difference"] = rnd(mean)
+        out["std_error"] = rnd(math.sqrt(var / len(diffs)))
+    return out
+
+
 def not_modelled(reason: str) -> dict:
     return {"label": LABEL, "status": "not_modelled", "reason": reason}
 
@@ -172,6 +204,8 @@ __all__ = [
     "frequency",
     "not_modelled",
     "paired_difference",
+    "paired_quantity_difference",
+    "quantity_summary",
     "rnd",
     "stable",
     "tail_quantiles",
