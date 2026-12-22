@@ -12,7 +12,7 @@
   "stale_after_days": 14,
   "answer_band": 0.15,
   "system_flags": true,
-  "triage": {"enabled": true, "surface_cap": 5},
+  "triage": {"enabled": true, "policy": "priority_cap"},
   "injects": [
     {"kind": "connectivity_drop", "day": 0, "target": "regional_mrna_dcvm#3"},
     {"kind": "stale_attestation", "day": 0, "target": "established_dcvm_highvolume#1", "evidence_age_days": 31},
@@ -23,15 +23,15 @@
     {"kind": "overload_burst", "day": 30}
   ],
   "burst_items": [
-    {"item": "qc-assay-reagent-lot", "title": "Expedite release of a QC assay reagent lot", "priority": 1, "truth_relevant": true},
-    {"item": "fill-finish-media-fill", "title": "Schedule the media-fill run on the fill-finish line", "priority": 1, "truth_relevant": true},
-    {"item": "cold-chain-qualification", "title": "Re-qualify a cold-chain lane for drug substance", "priority": 2, "truth_relevant": true},
-    {"item": "batch-record-template", "title": "Approve the batch-record template revision", "priority": 2, "truth_relevant": true},
+    {"item": "qc-assay-reagent-lot", "title": "Expedite release of a QC assay reagent lot", "priority": 1, "truth_relevant": true, "group": "cmc_quality"},
+    {"item": "fill-finish-media-fill", "title": "Schedule the media-fill run on the fill-finish line", "priority": 1, "truth_relevant": true, "group": "manufacturing_supply"},
+    {"item": "cold-chain-qualification", "title": "Re-qualify a cold-chain lane for drug substance", "priority": 2, "truth_relevant": true, "group": "manufacturing_supply"},
+    {"item": "batch-record-template", "title": "Approve the batch-record template revision", "priority": 2, "truth_relevant": true, "group": "cmc_quality"},
     {"item": "dashboard-colour-change", "title": "Change the dashboard colour scheme", "priority": 3, "truth_relevant": false},
-    {"item": "duplicate-capacity-survey", "title": "Re-send the capacity survey already answered last week", "priority": 3, "truth_relevant": false},
+    {"item": "duplicate-capacity-survey", "title": "Re-send the capacity survey already answered last week", "priority": 3, "truth_relevant": false, "group": "manufacturing_supply"},
     {"item": "conference-abstract", "title": "Draft a conference abstract on the response", "priority": 3, "truth_relevant": false},
-    {"item": "vendor-newsletter", "title": "Review a vendor newsletter", "priority": 3, "truth_relevant": false},
-    {"item": "secondary-site-tour", "title": "Plan a courtesy tour of a secondary site", "priority": 3, "truth_relevant": false},
+    {"item": "vendor-newsletter", "title": "Review a vendor newsletter", "priority": 3, "truth_relevant": false, "group": "manufacturing_supply"},
+    {"item": "secondary-site-tour", "title": "Plan a courtesy tour of a secondary site", "priority": 3, "truth_relevant": false, "group": "manufacturing_supply"},
     {"item": "logo-approval", "title": "Approve a logo for the response", "priority": 3, "truth_relevant": false}
   ],
   "rubric": {

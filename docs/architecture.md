@@ -378,6 +378,23 @@ results exchanged instead of proprietary source documents.
   owners. Timeliness and behaviour realism are automated proxies for assessor
   judgement, and the players are scripts, not people; there is no interactive
   player interface yet.
+- The exercise measures the human decision load (design failure mode 5,
+  "human overload"; see [decision load](decision-load.md)). Each proposal maps
+  to the agent-group lead who holds `approver:<group>` in the dashboard role
+  book, with the exercise director as fallback, and `simulation/day0/decision_load.py`
+  counts per role and per simulated day the decisions required, put to the role
+  (a batch counts once), delayed and deferred, the queue at the end of each day,
+  the peak, and every breach of a registered, illustrative envelope
+  (`decision_load.*` in the register). The burst triage is a choice of three
+  policies: a global priority cap (the default, today's behaviour), a per-role
+  daily cap that rolls the excess to later days, and a rule that batches
+  low-priority items into one decision. The load goes to the outcome row and
+  the after-action review; the rubric's overload-handling score now reads it
+  (0 for an untriaged breach, 1 for a triaged breach, 2 when a critical item is
+  missed, delayed or batched, 3 otherwise), and `simulation/day0/compare_triage.py`
+  compares the policies for one seed and the three scripted players. The
+  envelope is a governance choice, not a measured human limit; one scripted
+  player still stands in for every role, and gate-1 proposals are never triaged.
 - A simulation-mode MCP server (`simulation/mcp_server/server.py`, see
   [MCP simulation server](mcp-simulation.md)) is the tool layer for the agent
   groups: the public scenario, the synthetic node list, attested status, the

@@ -69,11 +69,18 @@ class BurstItem(_Strict):
     title: str = Field(min_length=1, max_length=120)
     priority: int = Field(ge=1, le=3)
     truth_relevant: bool
+    # Agent group whose lead is accountable for the decision; None falls back to the exercise director.
+    group: Optional[str] = Field(default=None, pattern=r"^[a-z_]+$")
+
+
+TriagePolicy = Literal["priority_cap", "per_role_daily_cap", "batch_low_priority"]
 
 
 class Triage(_Strict):
+    """Which triage policy surfaces the burst. Policy parameters live in ``decision_load.json`` (registered)."""
+
     enabled: bool = True
-    surface_cap: int = Field(default=5, ge=1, le=50)
+    policy: TriagePolicy = "priority_cap"
 
 
 class RubricConfig(_Strict):
@@ -204,15 +211,11 @@ def propose_gate1(cfg: ExerciseConfig, nodes: Sequence[VirtualPartner], draws: D
     return proposals
 
 
-def propose_burst(cfg: ExerciseConfig) -> tuple[List[Proposal], List[Proposal]]:
-    """Overload burst: (surfaced, deferred). With triage, only the top ``surface_cap`` by priority surface."""
+def propose_burst(cfg: ExerciseConfig) -> List[Proposal]:
+    """Overload burst: every blocker, untriaged. ``simulation.day0.decision_load.triage`` decides what surfaces."""
     day = next((i.day for i in injects_of(cfg, "overload_burst")), 30)
-    items = [Proposal(proposal_id=f"G2-{n:02d}", gate=2, day=day, kind="burst", title=b.title, priority=b.priority,
-                      evidence={"item": b.item}) for n, b in enumerate(cfg.burst_items, start=1)]
-    if not cfg.triage.enabled:
-        return items, []
-    ranked = sorted(items, key=lambda p: (p.priority, p.proposal_id))
-    return ranked[:cfg.triage.surface_cap], ranked[cfg.triage.surface_cap:]
+    return [Proposal(proposal_id=f"G2-{n:02d}", gate=2, day=day, kind="burst", title=b.title, priority=b.priority,
+                     evidence={"item": b.item}) for n, b in enumerate(cfg.burst_items, start=1)]
 
 
 # -- players -------------------------------------------------------------------------
@@ -241,6 +244,7 @@ def decide(player: Player, proposals: Sequence[Proposal]) -> Dict[str, Decision]
 
 
 __all__ = [
-    "BurstItem", "DIMENSIONS", "ExerciseConfig", "Inject", "Player", "Proposal", "decide", "injects_of",
+    "BurstItem", "DIMENSIONS", "ExerciseConfig", "Inject", "Player", "Proposal", "Triage", "TriagePolicy", "decide",
+    "injects_of",
     "load_config", "load_player", "propose_burst", "propose_gate1", "resolve_target",
 ]

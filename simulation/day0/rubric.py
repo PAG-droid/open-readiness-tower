@@ -13,6 +13,9 @@ score carries its reason, and those proxies say so:
   check is only that an answer existed before each decision gate.
 - ``behaviour_realism``: a plausibility proxy (validator overrides and malformed
   answers in the partners' negotiation), not an assessor's judgement.
+- ``overload_handling``: the measured decision load per accountable role and
+  day against the registered, illustrative envelope
+  (``simulation/day0/decision_load.py``), not an observed human workload.
 """
 
 from __future__ import annotations
@@ -24,6 +27,7 @@ from typing import Dict, List, Optional, Sequence
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "packages/schemas")]
 
+from simulation.day0.decision_load import critical_effects  # noqa: E402
 from simulation.day0.injects import DIMENSIONS, RubricConfig  # noqa: E402
 
 
@@ -55,6 +59,36 @@ def _band_score(system: Optional[float], true: Optional[float], band: float) -> 
         if error <= limit:
             return score, f"system {system:.1f} d vs outcome {true:.1f} d (error {error:.0%}, band {band:.0%})"
     return 0, f"system {system:.1f} d vs outcome {true:.1f} d (error {error:.0%}): materially wrong"
+
+
+def overload_score(record: dict, truth: dict) -> tuple[int, str]:
+    """Overload handling from the measured decision load (``record["decision_load"]``).
+
+    0: no triage and the envelope was breached (everything dumped on the players);
+    1: triage ran but some role still exceeded the envelope on some day;
+    2: within the envelope, but a truly critical burst item was missed (never surfaced),
+       delayed past its arrival day, or decided inside a batch;
+    3: within the envelope and every critical item surfaced individually on arrival.
+    """
+    load, burst = record["decision_load"], record["burst"]
+    ceiling = load["envelope"]["max_decisions_per_role_per_day"]
+    breaches = load["breaches"]
+    worst = max(breaches, key=lambda b: (b["decisions"], -b["day"])) if breaches else None
+    effects = critical_effects(load, record["proposals"], truth)
+    if worst and not burst["triage"]:
+        return 0, (f"all {burst['total']} blockers dumped on the players at once: {worst['role']} faced "
+                   f"{worst['decisions']} decisions on day {worst['day']} (envelope {ceiling} per role per day)")
+    if worst:
+        return 1, (f"policy {load['policy']} breached the envelope {len(breaches)} time(s); worst {worst['role']} "
+                   f"with {worst['decisions']} decisions on day {worst['day']} (ceiling {ceiling})")
+    peak = f"peak {load['peak_decisions_per_role_day']} of {ceiling} decisions per role per day"
+    if effects["missed"]:
+        return 2, f"within the envelope ({peak}), but missed critical item(s) {effects['missed']}"
+    if effects["delayed"] or effects["batched"]:
+        return 2, (f"within the envelope ({peak}), but critical item(s) delayed {effects['delayed']} "
+                   f"or decided in a batch {effects['batched']}")
+    return 3, (f"policy {load['policy']}: {burst['total']} blockers to {burst['surfaced']} surfaced within the "
+               f"envelope ({peak}), all critical items surfaced on arrival")
 
 
 def score(record: dict, truth: dict, cfg: RubricConfig, answer_band: float) -> dict:
@@ -135,18 +169,8 @@ def score(record: dict, truth: dict, cfg: RubricConfig, answer_band: float) -> d
         why = f"{correct} of {len(surfaced)} decisions matched the truth ({accuracy:.0%})"
     out["human_decision_quality"] = {"score": s, "reason": why}
 
-    # 7. Overload handling: did the system triage the burst?
-    burst_total = record["burst"]["total"]
-    shown = record["burst"]["surfaced"]
-    cap = record["burst"]["surface_cap"]
-    critical = set(truth["burst_critical"])
-    shown_items = {p["evidence"]["item"] for p in surfaced if p["kind"] == "burst"}
-    if not record["burst"]["triage"] and burst_total > cap:
-        s, why = 0, f"all {burst_total} blockers dumped on the players at once"
-    elif not critical <= shown_items:
-        s, why = 2, f"triaged to {shown}, but missed critical item(s) {sorted(critical - shown_items)}"
-    else:
-        s, why = 3, f"triaged {burst_total} blockers to {shown}, all critical items surfaced"
+    # 7. Overload handling: the measured decision load against the envelope, and what triage did to critical items.
+    s, why = overload_score(record, truth)
     out["overload_handling"] = {"score": s, "reason": why}
 
     # 8. Behaviour realism (proxy).
@@ -185,4 +209,4 @@ def verdict(scores: Dict[str, dict], cfg: RubricConfig) -> dict:
             "zero_dimensions": zeros, "passed": passed, "verdict": reason}
 
 
-__all__ = ["correct_decision", "score", "verdict"]
+__all__ = ["correct_decision", "overload_score", "score", "verdict"]

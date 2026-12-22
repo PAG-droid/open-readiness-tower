@@ -284,3 +284,16 @@ def test_oversize_body_gets_413():
         assert b" 413 " in status_line
     finally:
         holder["httpd"].shutdown()
+
+
+def test_queue_shows_pending_decisions_per_role_beside_the_envelope(base):
+    status, data = request(f"{base}/api/scenario/7")
+    load = data["queue_load"]
+    assert status == 200 and load["label"].startswith("SYNTHETIC") and load["envelope_per_role_per_day"] == 4
+    pending = [q for q in data["decision_queue"] if q["state"] == "PROPOSED"]
+    assert sum(r["pending"] for r in load["pending_by_role"]) == len(pending)
+    assert {r["role"] for r in load["pending_by_role"]} == {q["required_role"] for q in pending}
+    queue = [{"state": "PROPOSED", "required_role": "approver:cmc_quality"}] * 5 + [
+        {"state": "APPROVED", "required_role": "approver:cmc_quality"}]
+    assert dashboard.queue_load(queue, 4)["pending_by_role"] == [
+        {"role": "approver:cmc_quality", "pending": 5, "above_envelope": True}]

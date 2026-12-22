@@ -16,6 +16,7 @@ python apps/control-dashboard/server.py --port 8800 --ledger artifacts/dashboard
 - **Decline** records the decision at the commit gate; the action stays as it was.
 - **Both are exercise decisions on simulated proposals.** They are appended to the evidence record as `simulated` rows, with the actor `exercise:<identity>`, its roles and a required reason. They never move the readiness metric, and they are not real authorizations.
 - **No further steps.** Nothing goes beyond APPROVED. Accepting, executing and verifying belong to a real deployment.
+- **Load per role.** Above the queue, a line counts the pending proposals per required role beside the illustrative decision-load envelope (`queue_load` in `/api/scenario/<seed>`). The queue is a standing list, not a day, so this is a reading aid, not an envelope check; see [decision load](decision-load.md).
 
 ## Critical-path view
 
