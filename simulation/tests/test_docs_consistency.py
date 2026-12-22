@@ -70,3 +70,26 @@ def test_artefact_commands_name_real_scripts():
             "simulation/agents/run_groups.py"} <= scripts
     missing = [s for s in sorted(scripts) if not (ROOT / s).exists()]
     assert missing == [], missing
+
+
+def test_readme_repository_layout_paths_exist_and_cover_packages():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    section = _section(readme, "Repository layout")
+    block_match = re.search(r"```text\n(.*?)\n```", section, re.DOTALL)
+    assert block_match is not None, "README Repository layout must contain a ```text block"
+    entries = [line.split()[0] for line in block_match.group(1).splitlines() if line.strip()]
+    assert entries, "README Repository layout block must not be empty"
+
+    missing = [entry for entry in entries if not (ROOT / entry).exists()]
+    assert missing == [], f"paths in README Repository layout that do not exist: {missing}"
+
+    listed = set(entries)
+    uncovered = []
+    for parent in ("packages", "services", "simulation", "apps"):
+        for child in sorted((ROOT / parent).iterdir()):
+            if child.is_dir() and child.name != "__pycache__":
+                rel = f"{parent}/{child.name}/"
+                if rel not in listed:
+                    uncovered.append(rel)
+    assert uncovered == [], f"top-level packages missing from README Repository layout: {uncovered}"
+    assert "CONTRIBUTING.md" in section

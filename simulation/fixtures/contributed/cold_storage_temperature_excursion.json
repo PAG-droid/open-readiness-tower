@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "synthetic_only": true,
+  "base_case": "06_successful_recovery",
+  "base_sha256": "ed4ab324373498bdf95c7e7fc8c44518078a3dd653d5ca9664383b7116d7a53c",
+  "checkpoint_day": 50,
+  "title": "Cold-storage temperature envelope excursion on backup storage",
+  "explanation": "Synthetic counterexample: raising cold_backup.temperature_min_c from -90 C to -25 C (max -15 C) leaves program_beta (-80 C requirement) incompatible with COLD_TEMPERATURE_MISMATCH, modelling a declared storage envelope change rather than telemetry.",
+  "expected_allocated": 1,
+  "changes": [
+    {
+      "collection": "resources",
+      "record_id": "cold_backup",
+      "field": "temperature_min_c",
+      "value": -25
+    }
+  ]
+}
