@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- docs: close the two-week contribution challenge and record its results and
+  retrospective.
 - Bind fill-finish to synthetic nodes and model lots and doses by day 100 in
   the network model. The `gmp_lot_released` step now needs a node with
   fill-finish capacity that is truly online (chosen on attested status, then
