@@ -50,6 +50,17 @@ Design choices:
   no eligible fill-finish node is up for some of the horizon; it does not follow
   the network model's attested-status choice of one node.
 
+- Several programmes (opt-in: an arm's ``programmes`` above 1, or
+  ``--programmes K`` for every arm). The network model runs K programmes that
+  compete for the same sites and fill-finish nodes (see
+  ``simulation/twin/des.py``). The arm's top-level metrics, the static critical
+  path and the existing comparisons describe programme 1; a ``programmes``
+  block adds per-programme milestones, doses and contention waits, and the
+  aggregate share of programmes within the window, the latest first lot across
+  programmes, total doses and total waits. Comparisons between arms with the
+  same K add paired per-programme differences. With K = 1 nothing is added, so
+  existing reports keep their bytes. Convergence still tracks programme 1.
+
 Doses by day 100 come from the network model's lots (illustrative doses; zero
 when the first lot comes after day 100). They are reported as ``not_modelled``
 only when the twin config does not model lots.
@@ -74,7 +85,9 @@ from typing import Dict, List, Literal, Optional, Sequence, Tuple
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "packages/schemas")]
 
-from pydantic import BaseModel, ConfigDict, Field  # noqa: E402
+from pydantic import BaseModel, ConfigDict, Field, model_validator  # noqa: E402
+
+from open_readiness_schemas.models import ProductionPlatform  # noqa: E402
 
 from open_readiness_schemas.outbreak import OutbreakScenario, ScenarioAxes  # noqa: E402
 from open_readiness_schemas.partners import (  # noqa: E402
@@ -111,11 +124,14 @@ from simulation.register.check import (  # noqa: E402
 from simulation.scenarios.generator import axes_digest, generate_scenario, load_axes  # noqa: E402
 from simulation.twin.attestation import AttestationConfig, attests, load_config  # noqa: E402
 from simulation.twin.des import (  # noqa: E402
+    MAX_PROGRAMMES,
     STATUS_RANK,
+    NetworkTimeline,
     TwinConfig,
     choose_platform,
     load_graph,
     load_twin_config,
+    simulate_programmes,
     simulate_response,
 )
 from simulation.twin.federation import compose_federation, load_archetypes, sample_parameters  # noqa: E402
@@ -143,6 +159,17 @@ class ArmConfig(BaseModel):
     # True: only nodes that joined within the agreement window keep their
     # drug-substance capacity for the network model and the static critical path.
     negotiation_gates_sites: bool = False
+    # More than one: that many programmes, in fixed priority order, compete for
+    # the same drug-substance sites and fill-finish nodes in the network model.
+    programmes: int = Field(default=1, ge=1, le=MAX_PROGRAMMES)
+    # One platform per programme; None: forced platform, or the ranked candidates.
+    programme_platforms: Optional[List[ProductionPlatform]] = None
+
+    @model_validator(mode="after")
+    def _platforms(self) -> "ArmConfig":
+        if self.programme_platforms is not None and len(self.programme_platforms) != self.programmes:
+            raise ValueError("programme_platforms needs one platform per programme")
+        return self
 
 
 def gate_sites(nodes: Sequence[VirtualPartner], negotiation: dict) -> Tuple[List[VirtualPartner], List[str]]:
@@ -304,8 +331,15 @@ def run_replicate(arm: ArmConfig, replicate: int, ctx: dict, stratum: Optional[d
     negotiation = reachable_capacity(nodes, draws, disrupted, arm.envelope or behaviour.default_envelope,
                                      ctx["policy"], behaviour.agreement_window_days)
     site_nodes, gated_out = gate_sites(nodes, negotiation) if arm.negotiation_gates_sites else (nodes, [])
-    timeline = simulate_response(scenario, site_nodes, draws, ctx["graph"], ctx["twin"], ctx["att"], streams,
-                                 observe_planner=ctx["observe_planner"])
+    network = None
+    if arm.programmes > 1:
+        network = simulate_programmes(scenario, site_nodes, draws, ctx["graph"], ctx["twin"], ctx["att"], streams,
+                                      programmes=arm.programmes, platforms=arm.programme_platforms,
+                                      observe_planner=ctx["observe_planner"])
+        timeline = network.programmes[0]  # top-level fields describe programme 1, the first to bind
+    else:
+        timeline = simulate_response(scenario, site_nodes, draws, ctx["graph"], ctx["twin"], ctx["att"], streams,
+                                     observe_planner=ctx["observe_planner"])
     graph_r, state, slots = static_view(scenario, site_nodes, draws, ctx["graph"], ctx["twin"],
                                         RandomStreams(base_seed, replicate))
     path = solve(graph_r, state)
@@ -324,10 +358,11 @@ def run_replicate(arm: ArmConfig, replicate: int, ctx: dict, stratum: Optional[d
         "fill_finish_node": timeline.fill_finish_node,
         "site_slots": slots,
         "milestones": {m: metrics.rnd(timeline.milestones.get(m)) for m in milestones},
-        "doses_by_day_100": metrics.rnd(timeline.doses_by_day(ctx["window_days"])),
+        "doses_by_day_100": metrics.rnd(network.doses_by_day(ctx["window_days"], 1) if network is not None
+                                        else timeline.doses_by_day(ctx["window_days"])),
         "lots_by_day_100": sum(1 for lot in timeline.lots if lot.release_day <= ctx["window_days"] + 1e-9),
         "blockers": len(timeline.blockers),
-        "gap_incidents": len(timeline.gap_incidents),
+        "gap_incidents": len((network or timeline).gap_incidents),
         "bottlenecks": {m: _chain_resources(graph_r, state, path.milestones[m].critical_chain)
                         if path.milestones[m].feasible else [] for m in milestones},
         "critical_activities": {m: list(path.milestones[m].critical_chain) for m in milestones},
@@ -339,7 +374,28 @@ def run_replicate(arm: ArmConfig, replicate: int, ctx: dict, stratum: Optional[d
     if arm.negotiation_gates_sites:  # only on gated arms, so ungated reports keep their exact bytes
         row["sites_gated_out"] = len(gated_out)
         row["gated_out_nodes"] = gated_out
+    if network is not None:  # only with several programmes, so single-programme reports keep their bytes
+        row["programmes"] = [programme_row(network, prog.programme, milestones, ctx["window_days"])
+                             for prog in network.programmes]
     return row, elapsed
+
+
+def programme_row(network: NetworkTimeline, index: int, milestones: Sequence[str], window: int) -> dict:
+    """One programme's per-replicate record (``index`` is 1-based)."""
+    prog = network.programmes[index - 1]
+    return {
+        "programme": prog.programme,
+        "platform": prog.selected_platform.value,
+        "site_node": prog.site_node,
+        "fill_finish_node": prog.fill_finish_node,
+        "milestones": {m: metrics.rnd(prog.milestones.get(m)) for m in milestones},
+        "doses_by_day_100": metrics.rnd(network.doses_by_day(window, index)),
+        "lots_by_day_100": sum(1 for lot in prog.lots if lot.release_day <= window + 1e-9),
+        "blockers": len(prog.blockers),
+        "contention_blockers": sum(1 for b in prog.blockers if "(contention:" in b),
+        "contention_wait_days": metrics.rnd(prog.contention_wait_days),
+        "lot_contention_wait_days": metrics.rnd(prog.lot_contention_wait_days),
+    }
 
 
 # -- aggregation ------------------------------------------------------------------
@@ -418,6 +474,111 @@ def summarise_arm(rows: Sequence[dict], weights: Sequence[float], horizon: int, 
             "drug-substance capacity; this arm gates sites, so only joined nodes keep their drug-substance and "
             "fill-finish capacity for the network model and the static critical path")
         reach["sites_gated_out"] = metrics.count_summary([r["sites_gated_out"] for r in rows], weights)
+    if rows and "programmes" in rows[0]:  # several programmes; absent otherwise, so old reports keep their bytes
+        out["programmes"] = summarise_programmes(rows, weights, horizon, window, milestones)
+        if "definition" in out["doses_by_day_100"]:
+            out["doses_by_day_100"]["definition"] = out["doses_by_day_100"]["definition"].replace(
+                "Single programme, no contention, yield or lot failure",
+                "Programme 1 of several competing for sites (see programmes); no yield or lot failure")
+    return out
+
+
+PROGRAMMES_DEFINITION = (
+    "several programmes, in fixed priority order, each run the reference activity graph on its own platform over "
+    "the same synthetic nodes. A drug-substance site is held by one programme's set-up campaign (from binding to "
+    "its last site-bound step) and runs one programme's follow-on lot at a time; a fill-finish node is held by one "
+    "programme's fill-finish step at a time. Binding skips nodes held by another programme (attested status, then "
+    "fit, then id); a programme with none free waits. contention_wait_days counts days on which a programme's "
+    "set-up work was ready but blocked only by another programme; lot_contention_wait_days the same for its "
+    "follow-on lots. The arm's top-level metrics describe programme 1. Illustrative, not real capacity")
+
+
+def _primary(milestones: Sequence[str]) -> str:
+    return PRIMARY_MILESTONE if PRIMARY_MILESTONE in milestones else sorted(milestones)[0]
+
+
+def summarise_programmes(rows: Sequence[dict], weights: Sequence[float], horizon: int, window: int,
+                         milestones: Sequence[str]) -> dict:
+    """Per-programme and aggregate metrics of a multi-programme arm."""
+    count = len(rows[0]["programmes"])
+    primary = _primary(milestones)
+    total = math.fsum(weights)
+    lots_modelled = all(p["doses_by_day_100"] is not None for r in rows for p in r["programmes"])
+    per = []
+    for i in range(count):
+        progs = [r["programmes"][i] for r in rows]
+        entry = {
+            "programme": i + 1,
+            "platform_frequency": metrics.frequency([[p["platform"]] for p in progs], weights),
+            "milestones": {m: metrics.duration_summary([p["milestones"][m] for p in progs], weights, horizon, window)
+                           for m in milestones},
+            "contention_wait_days": metrics.quantity_summary([p["contention_wait_days"] for p in progs], weights),
+            "lot_contention_wait_days": metrics.quantity_summary([p["lot_contention_wait_days"] for p in progs],
+                                                                 weights),
+            "share_with_contention_blocker": metrics.rnd(
+                math.fsum(w for p, w in zip(progs, weights) if p["contention_blockers"]) / total, 4),
+        }
+        if lots_modelled:
+            entry["doses_by_day_100"] = dict(metrics.quantity_summary([p["doses_by_day_100"] for p in progs], weights),
+                                             unit="illustrative_dose")
+        per.append(entry)
+
+    def last_first_lot(r):
+        days = [p["milestones"][primary] for p in r["programmes"]]
+        return None if any(d is None for d in days) else max(days)
+
+    aggregate = {
+        "share_of_programmes_within_window": dict(
+            metrics.fraction_summary([sum(1 for p in r["programmes"] if p["milestones"][primary] is not None
+                                          and p["milestones"][primary] <= window) / count for r in rows], weights),
+            definition=f"per replicate, the share of programmes whose {primary} is on or before day {window}"),
+        "all_programmes_" + primary: dict(
+            metrics.duration_summary([last_first_lot(r) for r in rows], weights, horizon, window),
+            definition=f"per replicate, the latest {primary} across programmes (null when any is not reached)"),
+        "contention_wait_days_total": metrics.quantity_summary(
+            [math.fsum(p["contention_wait_days"] for p in r["programmes"]) for r in rows], weights),
+        "lot_contention_wait_days_total": metrics.quantity_summary(
+            [math.fsum(p["lot_contention_wait_days"] for p in r["programmes"]) for r in rows], weights),
+    }
+    if lots_modelled:
+        aggregate["doses_by_day_100_total"] = dict(
+            metrics.quantity_summary([math.fsum(p["doses_by_day_100"] for p in r["programmes"]) for r in rows],
+                                     weights), unit="illustrative_dose")
+    return {"label": metrics.LABEL, "count": count, "definition": PROGRAMMES_DEFINITION,
+            "per_programme": per, "aggregate": aggregate}
+
+
+def compare_programmes(base_rows: Sequence[dict], other_rows: Sequence[dict], weights: Sequence[float],
+                       milestones: Sequence[str]) -> dict:
+    """Paired differences (other minus base) per programme and in aggregate, for arms with the same count."""
+    count = len(base_rows[0]["programmes"])
+    lots_modelled = all(p["doses_by_day_100"] is not None
+                        for rows in (base_rows, other_rows) for r in rows for p in r["programmes"])
+    per = []
+    for i in range(count):
+        b = [r["programmes"][i] for r in base_rows]
+        o = [r["programmes"][i] for r in other_rows]
+        entry = {
+            "programme": i + 1,
+            "milestones": {m: metrics.paired_difference([p["milestones"][m] for p in b],
+                                                        [p["milestones"][m] for p in o], weights) for m in milestones},
+            "contention_wait_days": metrics.paired_quantity_difference(
+                [p["contention_wait_days"] for p in b], [p["contention_wait_days"] for p in o], weights),
+        }
+        if lots_modelled:
+            entry["doses_by_day_100"] = dict(metrics.paired_quantity_difference(
+                [p["doses_by_day_100"] for p in b], [p["doses_by_day_100"] for p in o], weights),
+                unit="illustrative_dose")
+        per.append(entry)
+    out = {"label": metrics.LABEL, "count": count, "common_random_numbers": True, "per_programme": per,
+           "contention_wait_days_total": metrics.paired_quantity_difference(
+               [math.fsum(p["contention_wait_days"] for p in r["programmes"]) for r in base_rows],
+               [math.fsum(p["contention_wait_days"] for p in r["programmes"]) for r in other_rows], weights)}
+    if lots_modelled:
+        out["doses_by_day_100_total"] = dict(metrics.paired_quantity_difference(
+            [math.fsum(p["doses_by_day_100"] for p in r["programmes"]) for r in base_rows],
+            [math.fsum(p["doses_by_day_100"] for p in r["programmes"]) for r in other_rows], weights),
+            unit="illustrative_dose")
     return out
 
 
@@ -556,6 +717,10 @@ def arm_record(arm: ArmConfig, behaviour: BehaviourConfig) -> dict:
               "envelope": json.loads((arm.envelope or behaviour.default_envelope).model_dump_json())}
     if arm.negotiation_gates_sites:
         record["negotiation_gates_sites"] = True
+    if arm.programmes > 1:  # likewise written only when several programmes compete
+        record["programmes"] = arm.programmes
+        if arm.programme_platforms is not None:
+            record["programme_platforms"] = [p.value for p in arm.programme_platforms]
     return record
 
 
@@ -599,6 +764,10 @@ def assemble_report(raw: dict) -> dict:
         if None not in base_doses and None not in other_doses:  # absent in runs recorded before lots existed
             comparison["doses_by_day_100"] = dict(metrics.paired_quantity_difference(base_doses, other_doses, w),
                                                   unit="illustrative_dose")
+        base_rows, other_rows = rows[first], rows[arm["name"]]
+        if (base_rows and "programmes" in base_rows[0] and "programmes" in other_rows[0]
+                and len(base_rows[0]["programmes"]) == len(other_rows[0]["programmes"])):
+            comparison["programmes"] = compare_programmes(base_rows, other_rows, w, milestones)
         comparisons.append(comparison)
     return {
         "label": metrics.LABEL,
@@ -686,6 +855,27 @@ def _table(caption: str, headers: Sequence[str], rows: Sequence[Sequence[object]
             f"<thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>")
 
 
+def _programmes_table(block: dict, cfg: dict, table) -> str:
+    prim = cfg["primary_milestone"]
+    rows = []
+    for p in block["per_programme"]:
+        d = p["milestones"][prim]
+        doses = p.get("doses_by_day_100")
+        rows.append([f"P{p['programme']}", d["p50"], d["p90"], d["fraction_within_window"],
+                     None if doses is None else doses["p50"], p["contention_wait_days"]["mean"],
+                     p["lot_contention_wait_days"]["mean"], p["share_with_contention_blocker"]])
+    agg = block["aggregate"]
+    total = agg.get("doses_by_day_100_total")
+    rows.append(["All", agg["all_programmes_" + prim]["p50"], agg["all_programmes_" + prim]["p90"],
+                 agg["share_of_programmes_within_window"]["mean"], None if total is None else total["p50"],
+                 agg["contention_wait_days_total"]["mean"], agg["lot_contention_wait_days_total"]["mean"], None])
+    return table(f"{block['count']} competing programmes ({prim}; All: latest across programmes, mean share "
+                 f"within {cfg['window_days']} d, total doses, total waits)",
+                 ["Programme", "p50", "p90", f"Share within {cfg['window_days']} d", "Doses by day 100 (p50)",
+                  "Mean set-up contention wait (d)", "Mean lot contention wait (d)",
+                  "Share with a contention blocker"], rows)
+
+
 def render_html(report: dict) -> str:
     cfg = report["config"]
     conf = report["confidence"]["level"]
@@ -730,6 +920,8 @@ def render_html(report: dict) -> str:
             summary_rows.append(["Mean sites gated out by the negotiation (network model and critical path)",
                                  m["reachable_capacity_fraction"]["sites_gated_out"]["mean"]])
         parts.append(table("Blocking count and false readiness", ["Metric", "Value"], summary_rows))
+        if "programmes" in m:
+            parts.append(_programmes_table(m["programmes"], cfg, table))
     for comp in report["comparisons"]:
         rows = [[name, d["mean_difference_days"], d["std_error_days"], d["replicates_differing"],
                  d["replicates_reachability_changed"]] for name, d in comp["milestones"].items()]
@@ -742,6 +934,17 @@ def render_html(report: dict) -> str:
             parts.append(table("Paired difference in illustrative doses by day 100 (other minus base)",
                                 ["Mean difference", "Std error", "Replicates differing"],
                                 [[d["mean_difference"], d["std_error"], d["replicates_differing"]]]))
+        if "programmes" in comp:
+            prim = cfg["primary_milestone"]
+            rows = []
+            for p in comp["programmes"]["per_programme"]:
+                d = p["milestones"][prim]
+                rows.append([f"P{p['programme']}", d["mean_difference_days"], d["replicates_reachability_changed"],
+                             p["contention_wait_days"]["mean_difference"],
+                             p.get("doses_by_day_100", {}).get("mean_difference")])
+            parts.append(table(f"Paired difference per programme (other minus base; {prim})",
+                                ["Programme", "Mean difference (d)", "Reachability changed",
+                                 "Contention wait difference (d)", "Doses by day 100 difference"], rows))
     return TEMPLATE.read_text(encoding="utf-8").replace("__BODY__", "\n".join(parts))
 
 
@@ -764,7 +967,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--record-with-model", action="store_true",
                         help="with --behaviour-store: ask the live model for prompts missing from the store and "
                              "save them (needs `pip install .[llm]` and credentials); otherwise replay only")
+    parser.add_argument("--programmes", type=int,
+                        help=f"run every arm with this many competing programmes (1 to {MAX_PROGRAMMES}); "
+                             "default: each arm's own setting (1 unless the arm file says otherwise)")
     args = parser.parse_args(argv)
+    if args.programmes is not None and not 1 <= args.programmes <= MAX_PROGRAMMES:
+        parser.error(f"--programmes must be between 1 and {MAX_PROGRAMMES}")
     run_id = uuid.uuid4().hex
     ledger = None
     policy = store = None
@@ -776,6 +984,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         policy = LLMBehaviourPolicy(store, AnthropicRecorder(store.model) if args.record_with_model else None)
     try:
         arms = [load_arm(p) for p in args.arm]
+        if args.programmes is not None:
+            arms = [ArmConfig.model_validate(dict(a.model_dump(), programmes=args.programmes,
+                                                  programme_platforms=None)) for a in arms]
         register = load_register(args.register) if args.register else None
         if args.ledger:
             args.ledger.parent.mkdir(parents=True, exist_ok=True)
@@ -810,12 +1021,38 @@ def main(argv: Sequence[str] | None = None) -> int:
         if "status" not in doses:
             print(f"    illustrative doses by day {cfg['window_days']}: p10 {doses['p10']:g} p50 {doses['p50']:g} "
                   f"p90 {doses['p90']:g} (share zero {doses['share_zero']})")
+        progs = arm["metrics"].get("programmes")
+        if progs:
+            prim = cfg["primary_milestone"]
+            for p in progs["per_programme"]:
+                d = p["milestones"][prim]
+                pd = p.get("doses_by_day_100")
+                print(f"    P{p['programme']}: {prim} p50 {d['p50']} p90 {d['p90']}, share within "
+                      f"{cfg['window_days']} d {d['fraction_within_window']}"
+                      + (f", doses by day {cfg['window_days']} mean {pd['mean']}" if pd else "")
+                      + f", contention wait mean {p['contention_wait_days']['mean']} d"
+                      + f" (lots {p['lot_contention_wait_days']['mean']} d)")
+            agg = progs["aggregate"]
+            total = agg.get("doses_by_day_100_total")
+            print(f"    all {progs['count']} programmes: share within {cfg['window_days']} d mean "
+                  f"{agg['share_of_programmes_within_window']['mean']}, latest {prim} p50 "
+                  f"{agg['all_programmes_' + prim]['p50']} p90 {agg['all_programmes_' + prim]['p90']}"
+                  + (f", total doses mean {total['mean']}" if total else "")
+                  + f", total contention wait mean {agg['contention_wait_days_total']['mean']} d")
     for comp in report["comparisons"]:
         d = comp["milestones"][cfg["primary_milestone"]]
         extra = ""
         if "doses_by_day_100" in comp:
             extra = f"; doses by day {cfg['window_days']} mean {comp['doses_by_day_100']['mean_difference']}"
         print(f"  {comp['other']} - {comp['base']}: mean {d['mean_difference_days']} d over paired replicates{extra}")
+        if "programmes" in comp:
+            for p in comp["programmes"]["per_programme"]:
+                pd = p["milestones"][cfg["primary_milestone"]]
+                dd = p.get("doses_by_day_100")
+                print(f"    P{p['programme']}: mean {pd['mean_difference_days']} d (reachability changed "
+                      f"{pd['replicates_reachability_changed']})"
+                      + (f", doses mean {dd['mean_difference']}" if dd else "")
+                      + f", contention wait mean {p['contention_wait_days']['mean_difference']} d")
     print(f"  wrote {args.out}")
     if args.ledger:
         print(f"  appended run {run_id} to the evidence record {args.ledger} (provenance: simulated)")

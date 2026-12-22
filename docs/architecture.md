@@ -109,16 +109,61 @@ results exchanged instead of proprietary source documents.
   site and the fill-finish node are truly online. Doses are batches times the
   registered `doses_per_illustrative_batch` (illustrative doses, not a real
   conversion). With the illustrative archetype capacities the 14-day run is
-  almost always the bottleneck. Simplifications: a single programme with no
-  contention for either node, no pipelining of drug-substance runs behind the
-  first lot, no per-lot QC release, yield, lot failure or material-shock effect
-  on the cadence, and the lot model draws no random numbers, so no existing
-  draw shifts. Weekly observations call the strict planner on
-  attested states over a rolling 100-day window, so every plan keeps the
-  100-day reference window. Configuration lives in
-  `simulation/fixtures/twin_config.json`. Lot failures, human decision points,
-  re-binding to another site or fill-finish node, and contention between
-  programmes are not modelled.
+  almost always the bottleneck. Simplifications: no pipelining of
+  drug-substance runs behind the first lot, no per-lot QC release, yield, lot
+  failure or material-shock effect on the cadence, and the lot model draws no
+  random numbers, so no existing draw shifts. Weekly observations call the
+  strict planner on attested states over a rolling 100-day window, so every
+  plan keeps the 100-day reference window. Configuration lives in
+  `simulation/fixtures/twin_config.json`. Lot failures, human decision points
+  and re-binding to another site or fill-finish node are not modelled.
+- **Several programmes (opt-in).** By default the network model runs one
+  programme. `simulate_programmes` (and `des.py --programmes K`, the
+  Monte-Carlo arm field `programmes`, or `run_mc.py --programmes K`) runs K
+  programmes (up to 5) over the same nodes on one clock. Each runs the
+  reference activity graph on its own platform: an arm's
+  `programme_platforms` list when given, else the forced platform for every
+  programme, else programme 1 takes the platform the single-programme policy
+  picks and the others the next candidates in the same ranking (most
+  eligible sites, then name), cycling when K exceeds the candidates. The
+  contention rules, with capacity one per role and no new numeric assumption:
+  - A drug-substance site is held by one programme's *set-up campaign*, from
+    binding until that programme's last site-bound step finishes (in the
+    reference graph `process_setup`, `fit_at_scale_check` and
+    `ctm_manufacture`), and runs one programme's follow-on lot at a time.
+  - A fill-finish node is held by one programme's fill-finish step
+    (`gmp_lot_released`). Follow-on lots share fill-finish nodes: filling a
+    lot takes a fraction of the lot interval, and fill-finish time-sharing is
+    not modelled.
+  - Binding still follows what the control layer can see. Programmes bind in
+    a fixed priority order (programme 1 first) when ready the same day;
+    priority breaks same-day ties only, so a programme ready earlier binds
+    earlier. A site held by another programme's set-up campaign (or a
+    fill-finish node held by another's fill-finish step) is skipped; an idle
+    site ranks before one running another programme's lot, then attested
+    status, sampled fit and id as before (fill-finish: attested status, then
+    id). With nothing free the programme waits, re-tries after every event,
+    and reports a contention blocker (`waiting for a drug-substance site ...
+    (contention: all N eligible held by other programmes)`). Bindings are
+    still made once and never revised, and a held site that goes offline
+    stays held.
+  - On a site a waiting set-up campaign goes before follow-on lots, and the
+    follow-on lots of several programmes alternate, the programme with fewer
+    lots first.
+  - Gating (`negotiation_gates_sites`), outages and attestation apply exactly
+    as for one programme: a gated-out node is never eligible, so gating removes
+    contended capacity.
+  - Programme 1 draws its durations from the original `duration:<activity>`
+    streams; programme n draws from `programme:<n>:duration:<activity>`, so
+    adding programmes shifts no existing draw. With K = 1 the run is exactly
+    the single-programme run.
+  Per programme the model reports milestones, lots, blockers and two contention
+  waits: `contention_wait_days` (days on which set-up work was ready but
+  blocked only because another programme held the node it needed) and
+  `lot_contention_wait_days` (the same for its next follow-on lot); an open
+  wait counts to the horizon. Waiting on an outage is not contention. Not
+  modelled: pre-emption, reservations or priority-based queue jumping, partial
+  capacity (several lines) within a site, and programme-specific graphs.
 - A Monte-Carlo runner (`simulation/monte_carlo/run_mc.py`) repeats the network
   model, critical path and single-point-of-failure sweep over many replicates
   and compares experimental arms (federations, in
@@ -138,7 +183,15 @@ results exchanged instead of proprietary source documents.
   eligible fill-finish node is up for part of the horizon; it does not follow
   the network model's attested-status choice of one node, so a stale
   attestation can delay the network model's first lot without showing on the
-  static path. `report.json` is
+  static path. An arm with `programmes` above 1 (or every arm, with
+  `--programmes K`) runs competing programmes: the arm's top-level metrics,
+  static critical path and existing comparisons describe programme 1, and a
+  `programmes` block adds per-programme milestones, doses by day 100 and
+  contention waits, plus aggregates: the share of programmes with a first GMP
+  lot within 100 days, the latest first lot across programmes, total doses
+  and total contention waits. Comparisons between arms with the same K add
+  per-programme paired differences. Single-programme reports are unchanged
+  byte for byte. `report.json` is
   byte-identical for the same seed and inputs; wall-clock per replicate goes to
   a separate `timing.json`. Bottleneck and single-point-of-failure frequencies
   reflect the reference graph: a resource with no listed alternative appears in
@@ -202,8 +255,10 @@ results exchanged instead of proprietary source documents.
   the report records the flag and how many nodes each replicate gated out.
   Scenario, draws and durations are those of the ungated arm, so the paired
   comparison isolates the gate. The gate changes only which nodes are
-  eligible: platform choice follows the gated site counts, and lot failures,
-  re-binding and contention remain unmodelled. In the reference fixtures the
+  eligible: platform choice follows the gated site counts, and lot failures
+  and re-binding remain unmodelled. With one programme a lost site costs
+  little, because the model needs only one; with several competing programmes
+  (above) the gate removes capacity they contend for. In the reference fixtures the
   fill-finish-only CMO is pragmatic and joins, so gating fill-finish rarely
   changes the fill-finish node; the gate's effect on doses by day 100 comes
   mostly from a smaller bound site. A gated arm refuses the language-model persona policy, so its
