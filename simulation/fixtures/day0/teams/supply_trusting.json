@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "synthetic_only": true,
+  "team_id": "synthetic_team_supply_trusting",
+  "note": "Scripted team for CI: careful everywhere except the manufacturing and supply lead, who trusts attested status without checking freshness or verification.",
+  "default_player": "simulation/fixtures/day0/players/careful.json",
+  "roles": {"synthetic_supply_lead": "simulation/fixtures/day0/players/trusting.json"}
+}

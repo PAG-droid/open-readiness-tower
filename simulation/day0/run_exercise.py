@@ -1,6 +1,7 @@
 """Mock Day-0 exercise: one scenario, injects, a commit gate, scoring and an after-action review.
 
     python simulation/day0/run_exercise.py --seed 7 --player simulation/fixtures/day0/players/careful.json
+    python simulation/day0/run_exercise.py --seed 7 --team simulation/fixtures/day0/teams/platform_trusting.json
 
 Sequence (design Part VI 8.2):
 
@@ -14,7 +15,8 @@ Sequence (design Part VI 8.2):
    which sites, what is blocking", then proposes site reservations and
    fill-finish slots, flagging stale, unverified or shared-line evidence. The
    player approves or declines each one. Approved actions move to APPROVED in the
-   action state machine; agents never commit.
+   action state machine; agents never commit. With ``--team`` each proposal is
+   decided by the player of its accountable role (``simulation/day0/team.py``).
 4. The decisions shape the simulated world: only approved sites can be used,
    double-booking a single line slows fill-finish, and an approved site goes
    offline mid-response. The discrete-event network model then runs the truth.
@@ -64,9 +66,7 @@ from services.evidence_record.ledger import EvidenceLedger  # noqa: E402
 from simulation.behaviour.negotiation import load_behaviour_config, reachable_capacity, rule_policy  # noqa: E402
 from simulation.day0.injects import (  # noqa: E402
     ExerciseConfig,
-    Player,
     Proposal,
-    decide,
     injects_of,
     load_config,
     load_player,
@@ -83,9 +83,20 @@ from simulation.day0.decision_load import (  # noqa: E402
     load_decision_load_config,
     load_owners,
     measure,
+    owner_of,
+    group_of,
     triage,
 )
 from simulation.day0.decision_delay import delayed_items, time_cost  # noqa: E402
+from simulation.day0.team import (  # noqa: E402
+    Actor,
+    Team,
+    actor_id,
+    decide_routed,
+    decisions_by_role,
+    load_team,
+    player_id_for,
+)
 from simulation.monte_carlo.run_mc import static_view  # noqa: E402
 from simulation.register.check import collect_parameters, load_register, require_registered  # noqa: E402
 from simulation.scenarios.generator import generate_scenario, load_axes  # noqa: E402
@@ -119,13 +130,18 @@ def system_answer(graph, twin, sites: Sequence[str], known_shocks: Dict[str, flo
     }
 
 
-def run_exercise(cfg: ExerciseConfig, player: Player, seed: int, ledger: Optional[EvidenceLedger] = None,
+def run_exercise(cfg: ExerciseConfig, player: Actor, seed: int, ledger: Optional[EvidenceLedger] = None,
                  exercise_id: Optional[str] = None,
                  load_cfg: Optional[DecisionLoadConfig] = None) -> Tuple[dict, dict, EvidenceLedger]:
-    """Play one exercise. Returns (record, hidden truth, ledger). The record is also on the ledger."""
+    """Play one exercise. Returns (record, hidden truth, ledger). The record is also on the ledger.
+
+    ``player`` is one scripted player deciding for every role, or a ``Team`` (one player per accountable role).
+    """
     ledger = ledger or EvidenceLedger()
-    exercise_id = exercise_id or f"D0-{seed}-{player.player_id}"
+    team = player if isinstance(player, Team) else None
+    exercise_id = exercise_id or f"D0-{seed}-{actor_id(player)}"
     load_cfg = load_cfg or load_decision_load_config()
+    owners = load_owners()
     axes, twin, att, behaviour = load_axes(), load_twin_config(), load_attestation_config(), load_behaviour_config()
     graph, library = load_graph(twin.graph), load_archetypes()
     used = {a: library[a] for a, c in cfg.population.items() if c > 0}
@@ -165,12 +181,15 @@ def run_exercise(cfg: ExerciseConfig, player: Player, seed: int, ledger: Optiona
         "platform_fit": {p.value: f for p, f in scenario_truth.platform_fit.items()},
     }
     sid = scenario.scenario_id
+    header = {
+        "kind": "day0_exercise", "exercise_id": exercise_id, "seed": seed, "player_id": actor_id(player),
+        "config_sha256": _digest(json.loads(cfg.model_dump_json())), "truth_sha256": _digest(truth),
+        "injects": json.loads(json.dumps([i.model_dump(exclude_none=True) for i in cfg.injects])),
+    }
+    if team:
+        header["team"] = team.describe()
     with ledger.transaction():
-        ledger.append("run", "simulated", {
-            "kind": "day0_exercise", "exercise_id": exercise_id, "seed": seed, "player_id": player.player_id,
-            "config_sha256": _digest(json.loads(cfg.model_dump_json())), "truth_sha256": _digest(truth),
-            "injects": json.loads(json.dumps([i.model_dump(exclude_none=True) for i in cfg.injects])),
-        }, scenario_id=sid, subject=exercise_id, record_id=exercise_id)
+        ledger.append("run", "simulated", header, scenario_id=sid, subject=exercise_id, record_id=exercise_id)
 
     # 2. Operating states from the scenario's timing.
     states = plan_from_scenario(scenario, on_transition=ledger_recorder(ledger, sid))
@@ -180,7 +199,8 @@ def run_exercise(cfg: ExerciseConfig, player: Player, seed: int, ledger: Optiona
     gate1 = propose_gate1(cfg, nodes, draws, attesting)
     reservations = [p for p in gate1 if p.kind == "reservation"]
     before = system_answer(graph, twin, [p.node for p in reservations], known_shocks, cfg.sequence_available_day)
-    decisions = decide(player, gate1)
+    decisions = decide_routed(player, gate1, {p.proposal_id: owner_of(group_of(p, cfg, load_cfg), owners)
+                                              for p in gate1})
     approved_sites = [p.node for p in reservations if decisions[p.proposal_id] == "approve"]
     after = system_answer(graph, twin, approved_sites, known_shocks, cfg.sequence_available_day)
 
@@ -216,15 +236,17 @@ def run_exercise(cfg: ExerciseConfig, player: Player, seed: int, ledger: Optiona
 
     # 5. Gate 2: overload burst, triaged by the configured policy; decision load against the envelope.
     burst = propose_burst(cfg)
-    slots = triage(gate1, burst, cfg, load_cfg, load_owners())
+    slots = triage(gate1, burst, cfg, load_cfg, owners)
     slot_of = {s["proposal_id"]: s for s in slots}
     surfaced = [p for p in burst if slot_of[p.proposal_id]["surfaced_day"] is not None]
     deferred = [p for p in burst if slot_of[p.proposal_id]["surfaced_day"] is None]
     batches = batch_proposals(slots, burst)
     batched_ids = {pid for _, ids in batches.values() for pid in ids}
-    decisions.update(decide(player, [p for p in surfaced if p.proposal_id not in batched_ids]))
+    role_of = {s["proposal_id"]: s["role"] for s in slots}
+    role_of.update({batch: role_of[ids[0]] for batch, (_, ids) in batches.items()})
+    decisions.update(decide_routed(player, [p for p in surfaced if p.proposal_id not in batched_ids], role_of))
     for batch, (proposal, ids) in batches.items():
-        verdict = decide(player, [proposal])[batch]
+        verdict = decide_routed(player, [proposal], role_of)[batch]
         decisions.update({pid: verdict for pid in ids})
     load = measure(slots, load_cfg, cfg.triage.policy, cfg.triage.enabled)
     # What the delays cost: hold the work each late decision unblocks, then re-run the same truth run.
@@ -239,9 +261,10 @@ def run_exercise(cfg: ExerciseConfig, player: Player, seed: int, ledger: Optiona
     with ledger.transaction():
         for p in gate1 + surfaced + deferred:
             slot = slot_of[p.proposal_id]
+            actor = player_id_for(player, slot["role"])
             action = ActionRecord(action_id=f"{exercise_id}:{p.proposal_id}", domain="EXERCISE", title=p.title,
                                   description=json.dumps(p.evidence, sort_keys=True),
-                                  assigned_human_owner=player.player_id, executing_partner_id=p.node or "control",
+                                  assigned_human_owner=actor, executing_partner_id=p.node or "control",
                                   created_at=EPOCH + timedelta(days=p.day), updated_at=EPOCH + timedelta(days=p.day))
             ledger.append("proposal", "simulated", {"proposal": json.loads(p.model_dump_json()),
                                                      "deferred_by_triage": p in deferred,
@@ -254,15 +277,15 @@ def run_exercise(cfg: ExerciseConfig, player: Player, seed: int, ledger: Optiona
                 continue
             decision, day = decisions[p.proposal_id], slot["surfaced_day"]
             gate_row = {"machine": "commit_gate", "proposal_id": p.proposal_id, "decision": decision,
-                        "actor": player.player_id, "surfaced_day": day}
+                        "actor": actor, "surfaced_day": day}
             if slot["batch"]:
                 gate_row["batch"] = slot["batch"]
             ledger.append("transition", "simulated", gate_row, scenario_id=sid, subject=action.action_id)
             if decision == "approve":
                 fsm = ActionStateMachine(action, clock=lambda d=day: EPOCH + timedelta(days=d),
                                          on_transition=ledger.transition_recorder("simulated", sid))
-                fsm.transition_to(ActionState.APPROVED, player.player_id, "approved at the commit gate (simulated)")
-        ledger.append("run", "simulated", {
+                fsm.transition_to(ActionState.APPROVED, actor, "approved at the commit gate (simulated)")
+        outcome = {
             "kind": "day0_outcome", "exercise_id": exercise_id,
             "operating_states": [{"day": t.day, "to": t.to_state.value} for t in states],
             "answers": {"before_gate1": before, "after_gate1": after, "available_before_gates": [1, 2]},
@@ -281,7 +304,12 @@ def run_exercise(cfg: ExerciseConfig, player: Player, seed: int, ledger: Optiona
             "decision_load": load,
             "behaviour": {"validator_overrides": negotiation["validator_overrides"], "malformed": 0,
                           "reachable_capacity_fraction": negotiation["reachable_capacity_fraction"]},
-        }, scenario_id=sid, subject=exercise_id, record_id=f"{exercise_id}:outcome")
+        }
+        if team:
+            # Who decided what, per accountable role: system view only; quality against the truth comes in the review.
+            outcome["decisions_by_role"] = decisions_by_role(team, slots, decisions)
+        ledger.append("run", "simulated", outcome, scenario_id=sid, subject=exercise_id,
+                      record_id=f"{exercise_id}:outcome")
 
     from simulation.day0.aar import reconstruct
     return reconstruct(ledger, exercise_id), truth, ledger
@@ -292,7 +320,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description="Run a synthetic mock Day-0 exercise")
     parser.add_argument("--seed", type=int, required=True)
-    parser.add_argument("--player", type=Path, required=True)
+    who = parser.add_mutually_exclusive_group(required=True)
+    who.add_argument("--player", type=Path, help="one scripted player decides for every accountable role")
+    who.add_argument("--team", type=Path, help="one scripted player per accountable role (simulation/day0/team.py)")
     parser.add_argument("--config", type=Path, default=ROOT / "simulation/fixtures/day0/exercise.json")
     parser.add_argument("--ledger", type=Path, help="evidence record (SQLite); default in-memory")
     parser.add_argument("--out", type=Path, default=ROOT / "artifacts/day0")
@@ -300,7 +330,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--stress-burst", action="store_true",
                         help="replace the burst with simulation/fixtures/day0/stress_burst.json")
     args = parser.parse_args(argv)
-    cfg, player = load_config(args.config), load_player(args.player)
+    cfg = load_config(args.config)
+    player = load_team(args.team) if args.team else load_player(args.player)
     if args.stress_burst:
         cfg = with_stress_burst(cfg)
     if args.policy:
@@ -329,6 +360,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     lost = delay["days_lost_first_gmp_lot"]
     print(f"  decision delay: {'first lot pushed past the horizon' if lost is None else f'{lost:g} day(s)'} lost on "
           f"the first GMP lot" + (f" (caused by {', '.join(delay['caused_by'])})" if delay["caused_by"] else ""))
+    for role, r in s.get("by_role", {}).items():
+        print(f"    {role} ({r['player_id']}): {r['matched_truth']} of {r['decisions']} decision(s) matched the truth"
+              + (f"; approved false-readiness trap(s) {r['false_readiness_approvals']}"
+                 if r["false_readiness_approvals"] else "")
+              + (f"; double-booked {r['double_booked']}" if r["double_booked"] else ""))
     print(f"  {len(aar['actions'])} after-action finding(s) logged as PROPOSED actions; wrote {args.out}")
     print("Illustrative only: not a forecast, not real capacity, no authorization.")
     return 0

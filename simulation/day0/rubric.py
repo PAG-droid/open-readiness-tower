@@ -18,6 +18,13 @@ score carries its reason, and those proxies say so:
   (``simulation/day0/decision_load.py``), not an observed human workload, and
   the simulated days that late or deferred decisions cost the first GMP lot
   (``simulation/day0/decision_delay.py``).
+
+When a team played (one player per accountable role, ``simulation/day0/team.py``),
+the score also carries ``by_role`` (per role: decisions, decisions matching the
+truth, false-readiness approvals, double-booked lines) and ``responsible_roles``
+(for each human-decision dimension below 3, the role(s) whose decisions caused
+it), and a failing verdict names them. The nine dimensions, their scores and the
+pass rule are the same as for a single player.
 """
 
 from __future__ import annotations
@@ -101,6 +108,51 @@ def overload_score(record: dict, truth: dict) -> tuple[int, str]:
     return 3, (f"policy {load['policy']}: {burst['total']} blockers to {burst['surfaced']} surfaced within the "
                f"envelope ({peak}), all critical items surfaced on arrival"
                + (", no days lost to decision delay" if delay else ""))
+
+
+# Dimensions a role's decisions can cause; the others are the system's (triage, model, record), not a desk's.
+ROLE_DIMENSIONS = ("false_readiness_detection", "double_count_detection", "human_decision_quality")
+
+
+def role_attribution(record: dict, truth: dict) -> dict:
+    """Per accountable role: decision quality against the revealed truth, and the roles behind each human failure.
+
+    Roles come from the decision-load routing (``record["decision_load"]["items"]``); players from the team's
+    outcome row (``record["decisions_by_role"]``). A shared-line group is judged at the role that decided it.
+    """
+    decisions: Dict[str, str] = record["decisions"]
+    role_of = {s["proposal_id"]: s["role"] for s in record["decision_load"]["items"]}
+    surfaced = [p for p in record["proposals"] if p["proposal_id"] in decisions]
+    groups: Dict[str, List[dict]] = {}
+    for p in surfaced:
+        if p.get("group"):
+            groups.setdefault(p["group"], []).append(p)
+    booked = {g: sum(1 for q in items if decisions[q["proposal_id"]] == "approve") for g, items in groups.items()}
+    by_role: Dict[str, dict] = {}
+    for role, row in sorted(record["decisions_by_role"].items()):
+        mine = [p for p in surfaced if role_of[p["proposal_id"]] == role]
+        mismatched = []
+        for p in mine:
+            want = correct_decision(p, truth)
+            ok = booked[p["group"]] == 1 if want == "approve_one_of_group" else decisions[p["proposal_id"]] == want
+            if not ok:
+                mismatched.append(p["proposal_id"])
+        my_groups = sorted({p["group"] for p in mine if p.get("group")})
+        by_role[role] = {
+            "player_id": row["player_id"], "decisions": len(mine), "matched_truth": len(mine) - len(mismatched),
+            "mismatched": mismatched, "deferred": row["deferred"],
+            "false_readiness_approvals": [p["proposal_id"] for p in mine if p["kind"] == "reservation"
+                                          and p["node"] in truth["truly_offline_at_day0"]
+                                          and decisions[p["proposal_id"]] == "approve"],
+            "double_booked": [g for g in my_groups if booked[g] > 1],
+            "unbooked": [g for g in my_groups if booked[g] == 0],
+        }
+    responsible = {
+        "false_readiness_detection": [r for r, v in by_role.items() if v["false_readiness_approvals"]],
+        "double_count_detection": [r for r, v in by_role.items() if v["double_booked"] or v["unbooked"]],
+        "human_decision_quality": [r for r, v in by_role.items() if v["mismatched"]],
+    }
+    return {"by_role": by_role, "responsible_roles": responsible}
 
 
 def score(record: dict, truth: dict, cfg: RubricConfig, answer_band: float) -> dict:
@@ -211,10 +263,10 @@ def score(record: dict, truth: dict, cfg: RubricConfig, answer_band: float) -> d
         s, why = 3, f"{audit['rows']} append-only rows, every proposal decided on the record, all tagged simulated"
     out["evidence_auditability"] = {"score": s, "reason": why}
 
-    return verdict(out, cfg)
+    return verdict(out, cfg, role_attribution(record, truth) if record.get("team") else None)
 
 
-def verdict(scores: Dict[str, dict], cfg: RubricConfig) -> dict:
+def verdict(scores: Dict[str, dict], cfg: RubricConfig, attribution: Optional[dict] = None) -> dict:
     total = sum(cfg.weights[d] * scores[d]["score"] for d in DIMENSIONS)
     maximum = 3 * sum(cfg.weights.values())
     zeros = [d for d in DIMENSIONS if scores[d]["score"] == 0]
@@ -222,8 +274,18 @@ def verdict(scores: Dict[str, dict], cfg: RubricConfig) -> dict:
     reason = (f"failed: {', '.join(zeros)} scored 0" if zeros else
               f"weighted total {total:g} of {maximum:g}" + ("" if passed else
               f" is below the pass mark {cfg.pass_total_fraction:.0%}"))
-    return {"dimensions": {d: scores[d] for d in DIMENSIONS}, "total": total, "maximum": maximum,
-            "zero_dimensions": zeros, "passed": passed, "verdict": reason}
+    result = {"dimensions": {d: scores[d] for d in DIMENSIONS}, "total": total, "maximum": maximum,
+              "zero_dimensions": zeros, "passed": passed, "verdict": reason}
+    if attribution is None:
+        return result
+    # Team play: name the role(s) behind each human-decision dimension below 3, and in a failing verdict.
+    responsible = {d: attribution["responsible_roles"][d] for d in ROLE_DIMENSIONS
+                   if scores[d]["score"] < 3 and attribution["responsible_roles"][d]}
+    blamed = sorted({r for d in zeros for r in responsible.get(d, [])})
+    if blamed:
+        result["verdict"] = f"{reason}; responsible role(s): {', '.join(blamed)}"
+    result.update({"by_role": attribution["by_role"], "responsible_roles": responsible})
+    return result
 
 
-__all__ = ["correct_decision", "overload_score", "score", "verdict"]
+__all__ = ["ROLE_DIMENSIONS", "correct_decision", "overload_score", "role_attribution", "score", "verdict"]
