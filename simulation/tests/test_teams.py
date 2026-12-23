@@ -19,6 +19,7 @@ from simulation.day0.team import TEAMS, Team, load_team  # noqa: E402
 PLAYERS = ROOT / "simulation/fixtures/day0/players"
 CFG = load_config()
 PLATFORM, SUPPLY, QUALITY = "synthetic_platform_lead", "synthetic_supply_lead", "synthetic_quality_lead"
+REGULATORY = "synthetic_regulatory_lead"
 
 
 def play(actor, cfg=CFG, seed: int = 7):
@@ -78,6 +79,28 @@ def test_trust_only_fails_where_the_flags_land():
     _, _, aar = play(load_team(TEAMS / "supply_trusting.json"))
     assert aar["score"]["passed"] and aar["score"]["total"] == 27
     assert aar["score"]["responsible_roles"] == {}
+
+
+def test_a_rubber_stamping_quality_lead_still_passes_at_seed_7():
+    # Both items on the quality desk are priority 1-2, truth-relevant burst items, so approving
+    # everything matches the truth: at seed 7 that desk gets no decision that can go wrong.
+    _, _, aar = play(load_team(TEAMS / "quality_rubber_stamp.json"))
+    s = aar["score"]
+    assert s["passed"] and s["total"] == 27
+    assert s["responsible_roles"] == {}
+    assert s["by_role"][QUALITY]["player_id"] == "synthetic_player_rubber_stamp"
+    assert s["by_role"][QUALITY]["decisions"] == s["by_role"][QUALITY]["matched_truth"] == 2
+
+
+def test_a_trusting_regulatory_lead_gets_no_decision_at_seed_7():
+    # No proposal is routed to the regulatory desk at seed 7, so a trusting regulatory lead
+    # passes without deciding anything; the exercise cannot catch that desk as configured.
+    record, _, aar = play(load_team(TEAMS / "regulatory_trusting.json"))
+    s = aar["score"]
+    assert s["passed"] and s["total"] == 27
+    assert s["responsible_roles"] == {}
+    assert REGULATORY not in record["decisions_by_role"]
+    assert REGULATORY not in s["by_role"]
 
 
 def test_an_all_careful_team_scores_exactly_as_the_careful_player():

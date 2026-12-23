@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add `quality_rubber_stamp` and `regulatory_trusting` Day-0 team fixtures
+  (#96), picked up automatically by `compare_teams.py`. Both pass 27/27 at
+  seed 7, and tests pin why: the quality desk only receives priority 1-2,
+  truth-relevant burst items, so approving everything matches the truth, and
+  no proposal is routed to the regulatory desk at all, so a trusting
+  regulatory lead decides nothing. Documented as a finding in
+  `docs/day0-teams.md`; no behavior or verdict changes.
 - Add an opt-in site-licensure step: a newly set-up drug-substance site must be
   approved by its authority (facility licensure, or adding the site to the
   authorisation) before its lots go to supply
