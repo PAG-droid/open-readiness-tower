@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- Add an opt-in fill-finish acquisition lead time for capacity that was not
+  reserved in advance (`FillFinishReservation` in `simulation/twin/des.py`;
+  arm fields `fill_finish_reserved_share` and `fill_finish_lead_time_clock`;
+  `run_mc.py --fill-finish-reserved-share S` and
+  `--fill-finish-lead-time-clock binding|arrival`). Each fill-finish node is
+  pre-reserved independently with the given share; an unreserved node, once
+  bound, is usable for its first fill only after a lead time drawn from the
+  registered prior `simulation/fixtures/fill_finish_reservation.json`
+  (triangular 30/60/150 days, the suggestion of
+  `docs/literature-priors.md` section 4; one new `uncalibrated` entry,
+  `fill_finish_reservation.acquisition_lead_time_days`). The clock starts at
+  binding (default) or at Day 0. Binding prefers reserved nodes after
+  attested status. `compare_fill_finish_reservation.py` compares 0, 50 and
+  100% reserved on the three standard arms (seed 7, 224 replicates): with
+  none reserved the first-GMP-lot p50 moves from 79.441 / 78.14 / 78.66 to
+  about 159 days and the share within 100 days to under 0.01; with half
+  reserved to 86.821 / 81.242 / 83.751 days; counting the lead time from
+  Day 0 instead, none reserved gives 94.033 / 94.639 / 93.264 days. 100%
+  reserved reproduces the default exactly. Off by default: default runs,
+  `report.html` and published artefacts are unchanged; default `report.json`
+  differs only in the embedded register digest, because the register gained
+  an entry.
 - Contributor process: claiming rules (comment, maintainer assigns, one claim at a
   time, claims lapse after seven days), three task levels (`good first issue`,
   `intermediate`, `design discussion`) and a Contributors list in

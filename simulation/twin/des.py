@@ -93,6 +93,18 @@ Critical-path activities from an ``ActivityGraph`` run over the clock:
   reliance archetype only after a programme-level reference authorisation
   (``reference_authorisation`` event). See ``simulation/twin/authorisation.py``.
   Off, no event is added and the run is unchanged.
+- Fill-finish reservation (``fill_finish_reservation``, opt-in; None by
+  default and in every default Monte-Carlo run): the default treats all
+  fill-finish capacity as pre-reserved. With a ``FillFinishReservation``, a
+  fill-finish node not in its ``reserved_nodes`` becomes usable only after an
+  acquisition lead time (registered prior ``simulation/fixtures/
+  fill_finish_reservation.json``, triangular 30/60/150 days; see
+  docs/literature-priors.md section 4), drawn once per node from
+  ``fill_finish_lead_time:<node>`` and counted from when the node is first
+  bound (``clock="binding"``) or from Day 0 (``clock="arrival"``). The fill
+  step waits for it; follow-on lots come after the first fill, so they are
+  never delayed by it. Binding then prefers reserved nodes after attested
+  status. Without it no draw, event or ordering changes.
 - The run stops at the first event after ``until_day``.
 
 Weekly observations call the existing planner on the attested states over a
@@ -121,16 +133,18 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator  # noqa: E402
 from open_readiness_schemas.models import ProductionPlatform  # noqa: E402
 from open_readiness_schemas.outbreak import MaterialCategory, OfflineWindow, OutbreakScenario  # noqa: E402
 from open_readiness_schemas.partners import PartnerParameterDraw, VirtualPartner  # noqa: E402
-from open_readiness_schemas.simulation import RandomStreams  # noqa: E402
+from open_readiness_schemas.simulation import BaseDist, RandomStreams  # noqa: E402
 from services.constraint_solver.critical_path import Activity, ActivityGraph  # noqa: E402
 from simulation.twin.attestation import AttestationConfig, AttestedState, assess, attests  # noqa: E402
 
 DEFAULT_TWIN_CONFIG = ROOT / "simulation/fixtures/twin_config.json"
 DEFAULT_ALLOCATION_CONFIG = ROOT / "simulation/fixtures/allocation_policy.json"
+DEFAULT_FF_RESERVATION_CONFIG = ROOT / "simulation/fixtures/fill_finish_reservation.json"
 GRAPHS_DIR = ROOT / "simulation/fixtures/activity_graphs"
 
 PRIORITY = {"activity_finish": 0, "recovery": 1, "shock": 2, "arrival": 3, "sequence_available": 4, "status_update": 5,
-            "observation": 6, "hold_release": 7, "reference_authorisation": 8, "authorisation": 9}
+            "observation": 6, "hold_release": 7, "reference_authorisation": 8, "authorisation": 9,
+            "fill_finish_ready": 10}
 STATUS_RANK = {"AVAILABLE": 0, "UNKNOWN": 1, "UNAVAILABLE": 2}
 MAX_PROGRAMMES = 5
 
@@ -177,6 +191,59 @@ class AllocationConfig(_Strict):
 
 def load_allocation_config(path: Path = DEFAULT_ALLOCATION_CONFIG) -> AllocationConfig:
     return AllocationConfig.model_validate_json(Path(path).read_text(encoding="utf-8"))
+
+
+# -- fill-finish capacity reservation (opt-in) ---------------------------------------
+FillFinishLeadTimeClock = Literal["binding", "arrival"]
+FILL_FINISH_LEAD_TIME_CLOCKS: Tuple[str, ...] = ("binding", "arrival")
+
+
+class FillFinishReservationConfig(_Strict):
+    """Registered prior of the opt-in fill-finish acquisition lead time (docs/literature-priors.md section 4).
+
+    ``acquisition_lead_time_days`` is how long fill-finish capacity that was not
+    reserved in advance takes to become usable for a first fill. Read only when a
+    run opts in (an arm's ``fill_finish_reserved_share``).
+    """
+
+    schema_version: Literal[1] = 1
+    synthetic_only: Literal[True] = True
+    assumptions_note: str = Field(min_length=1)
+    acquisition_lead_time_days: BaseDist
+
+
+def load_fill_finish_reservation_config(path: Path = DEFAULT_FF_RESERVATION_CONFIG) -> FillFinishReservationConfig:
+    return FillFinishReservationConfig.model_validate_json(Path(path).read_text(encoding="utf-8"))
+
+
+class FillFinishReservation(_Strict):
+    """One run's reservation state: which fill-finish nodes are pre-reserved, and the lead time of the others.
+
+    A node in ``reserved_nodes`` behaves exactly as without the feature. Any other
+    fill-finish node, once bound, is usable only after a lead time drawn from
+    ``lead_time`` on the stream ``fill_finish_lead_time:<node>``. The clock starts
+    when the node is first bound (``binding``: the programme starts acquiring it
+    when its fill step is ready) or at Day 0 (``arrival``: acquisition of every
+    unreserved node started at the response's start).
+    """
+
+    reserved_nodes: List[str] = Field(default_factory=list)
+    lead_time: BaseDist
+    clock: FillFinishLeadTimeClock = "binding"
+
+
+def reserved_fill_finish_nodes(nodes: Sequence[VirtualPartner], share: float, streams: RandomStreams) -> List[str]:
+    """Fill-finish nodes pre-reserved under an expected ``share``, independently per node.
+
+    Each node with fill-finish capacity draws one uniform number from its own
+    stream ``fill_finish_reserved:<node>`` and is reserved when it is below
+    ``share``. Share 0 reserves none, share 1 all; a node reserved at one share is
+    reserved at every higher share, and a node keeps its draw across arms.
+    """
+    if not 0.0 <= share <= 1.0:
+        raise ValueError("the reserved share must be in [0, 1]")
+    return sorted(n.id for n in nodes if n.capacity.fill_finish_capacity_per_day
+                  and streams.stream(f"fill_finish_reserved:{n.id}").random() < share)
 
 
 class TwinConfig(_Strict):
@@ -405,7 +472,11 @@ class _Run:
     def __init__(self, scenario, nodes, draws, graph, twin, att, streams, extra_shocks, observe_planner,
                  programmes=1, platforms=None, allocation_policy=DEFAULT_ALLOCATION_POLICY, allocation=None,
                  activity_holds=None, lot_fill_finish_contention=False,
-                 authorisation=None):
+                 authorisation=None, fill_finish_reservation=None):
+        # Opt-in fill-finish reservation; None keeps every code path and output as before.
+        self.ff_reservation: Optional[FillFinishReservation] = fill_finish_reservation
+        self.ff_reserved = set(fill_finish_reservation.reserved_nodes) if fill_finish_reservation else set()
+        self.ff_ready: Dict[str, float] = {}  # unreserved node -> day its acquired capacity becomes usable
         # Opt-in authorisation step (simulation/twin/authorisation.py); None adds no event.
         self.authorisation = authorisation
         self.dossier_activity = None
@@ -560,16 +631,35 @@ class _Run:
         free = [n for n in candidates if not self.held_by_other(self.ff_holder, n, p)]
         if not free:
             return None  # contention: every eligible fill-finish node is held by another programme
+        # Opt-in reservation: after attested status, prefer pre-reserved nodes (a contractual fact the
+        # control layer knows). Off (empty set, constant 0), or with every node reserved, the order is unchanged.
+        def unreserved(n):
+            return int(self.ff_reservation is not None and n not in self.ff_reserved)
         if self.lot_fill_finish_contention:
             p.ff_node = sorted(free, key=lambda n: (
-                STATUS_RANK[self.attested[n].status], int(self.held_by_other(self.lot_at_ff, n, p)), n
+                STATUS_RANK[self.attested[n].status], unreserved(n), int(self.held_by_other(self.lot_at_ff, n, p)), n
             ))[0]
         else:
-            p.ff_node = sorted(free, key=lambda n: (STATUS_RANK[self.attested[n].status], n))[0]
+            p.ff_node = sorted(free, key=lambda n: (STATUS_RANK[self.attested[n].status], unreserved(n), n))[0]
         self.ff_holder[p.ff_node] = p.index
         self.log(day, "fill_finish_binding", p.ff_node,
                  f"{p.prefix}chosen on attested status {self.attested[p.ff_node].status}")
+        if self.ff_reservation is not None:
+            self.acquire_fill_finish(p, p.ff_node, day)
         return p.ff_node
+
+    def acquire_fill_finish(self, p: _Programme, node_id: str, day) -> None:
+        """Opt-in: start the acquisition lead time of an unreserved fill-finish node (once per node)."""
+        if node_id in self.ff_reserved or node_id in self.ff_ready:
+            return
+        lead = self.ff_reservation.lead_time.sample(self.streams.stream(f"fill_finish_lead_time:{node_id}"))
+        start = float(day) if self.ff_reservation.clock == "binding" else 0.0
+        ready = start + lead
+        self.ff_ready[node_id] = ready
+        self.log(day, "fill_finish_acquisition", node_id,
+                 f"{p.prefix}not pre-reserved: {lead:.2f} d lead time from day {start:g}, usable from day {ready:.2f}")
+        if ready > day:
+            self.push(ready, "fill_finish_ready", node=node_id)
 
     def duration(self, p: _Programme, activity: Activity, node_id: Optional[str]) -> float:
         """Sampled duration; ``node_id`` is the drug-substance site whose tech-transfer speed scales it.
@@ -733,6 +823,8 @@ class _Run:
                     if self.lot_fill_finish_contention and self.held_by_other(self.lot_at_ff, node_id, p):
                         setup_blocked.add(p.index)  # fill-finish node finishes another programme's lot first
                         continue
+                    if self.ff_ready.get(node_id, day) > day:
+                        continue  # pending: unreserved capacity still in its acquisition lead time (opt-in)
                     if self.offline(node_id):
                         continue  # pending: the fill-finish node is truly down
                 duration = self.duration(p, activity, scale_node)
@@ -962,6 +1054,8 @@ class _Run:
                 self.log(day, "hold_release", payload["activity"], "decision hold lifted")
             elif kind in ("reference_authorisation", "authorisation"):
                 self.authorisation_event(day, kind, payload["programme"])
+            elif kind == "fill_finish_ready":
+                self.log(day, "fill_finish_ready", payload["node"], "acquired fill-finish capacity usable")
             elif kind == "observation":
                 self.check_gaps(day)
                 self.observe(day)
@@ -1007,6 +1101,9 @@ class _Run:
                     elif self.lot_fill_finish_contention and self.held_by_other(self.lot_at_ff, p.ff_node, p):
                         reason = (f"waiting for fill-finish node {p.ff_node} (contention: running programme "
                                   f"P{self.lot_at_ff[p.ff_node] + 1}'s lot)")
+                    elif self.ff_ready.get(p.ff_node, 0.0) > self.twin.until_day:
+                        reason = (f"waiting for fill-finish node {p.ff_node} (not pre-reserved: acquired capacity "
+                                  f"usable from day {self.ff_ready[p.ff_node]:.1f})")
                     else:
                         reason = f"waiting for fill-finish node {p.ff_node} (offline)"
                 elif aid in self.gated and not self.sequence_released:
@@ -1103,18 +1200,22 @@ def simulate_response(
     observe_planner: bool = True,
     activity_holds: Optional[Mapping[str, float]] = None,
     authorisation=None,
+    fill_finish_reservation: Optional[FillFinishReservation] = None,
 ) -> Timeline:
     """Run one simulated response. ``extra_shocks`` are injects beyond the scenario's schedule.
 
     ``activity_holds`` maps an activity to the earliest day it may start (a decision hold); None or
     empty leaves the run exactly as before. ``authorisation`` (an ``AuthorisationConfig``; opt-in)
     adds the ``days_to_authorisation`` milestone; None leaves the run exactly as before.
+    ``fill_finish_reservation`` (opt-in) gives fill-finish nodes that are not pre-reserved an
+    acquisition lead time; None leaves the run exactly as before.
     """
     missing = sorted(set(n.id for n in nodes) - set(draws))
     if missing:
         raise ValueError(f"missing parameter draws for {missing}")
     return _Run(scenario, nodes, draws, graph, twin, att, streams, extra_shocks, observe_planner,
-                activity_holds=activity_holds, authorisation=authorisation).run().timeline()
+                activity_holds=activity_holds, authorisation=authorisation,
+                fill_finish_reservation=fill_finish_reservation).run().timeline()
 
 
 def simulate_programmes(
@@ -1133,6 +1234,7 @@ def simulate_programmes(
     allocation: Optional[AllocationConfig] = None,
     lot_fill_finish_contention: bool = False,
     authorisation=None,
+    fill_finish_reservation: Optional[FillFinishReservation] = None,
 ) -> NetworkTimeline:
     """Run ``programmes`` programmes competing for the same nodes.
 
@@ -1143,6 +1245,8 @@ def simulate_programmes(
     When ``lot_fill_finish_contention`` is True (opt-in, default False),
     follow-on lots also contend for their bound fill-finish node (one lot at a
     time per node) and waiting lots are ordered by ``allocation_policy``.
+    ``fill_finish_reservation`` (opt-in) is as in ``simulate_response``; a
+    node's lead time runs once, whichever programme binds it first.
     With one programme the result carries exactly the run ``simulate_response``
     gives, under every policy. ``authorisation`` (opt-in) adds each programme's
     ``days_to_authorisation`` milestone, with its own reference-review stream.
@@ -1158,7 +1262,8 @@ def simulate_programmes(
                 programmes=programmes, platforms=platforms, allocation_policy=allocation_policy,
                 allocation=allocation,
                 lot_fill_finish_contention=lot_fill_finish_contention,
-                authorisation=authorisation).run().network_timeline()
+                authorisation=authorisation,
+                fill_finish_reservation=fill_finish_reservation).run().network_timeline()
 
 
 def main(argv: Sequence[str] | None = None) -> int:

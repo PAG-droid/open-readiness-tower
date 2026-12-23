@@ -35,7 +35,7 @@ Conventions:
 | 1 | Decision envelope | 4 decisions per accountable role per day | None for the number; weak for the idea of a per-role bound | Not changed |
 | 2 | Escalation wait for a deferred decision | 14 days | Weak (analogues only) | Not changed; a separate Day-0 option samples triangular 7/14/30 d and sweeps 7/14/30/90 d (section 2) |
 | 3 | Technology transfer | Second-site step 18 d (14.4/18/27); site set-up steps scaled by an archetype speed with median 0.74-1.35 | Moderate that transfers took months, not weeks; weak for any precise number | Site speed median doubled; second-site step 30/90/210 d |
-| 4 | Fill-finish lead time | `gmp_lot_released` 6 d (4.8/6/9); capacity pre-reserved | Weak | Not changed |
+| 4 | Fill-finish lead time | `gmp_lot_released` 6 d (4.8/6/9); capacity pre-reserved | Weak | Not changed; a separate opt-in lead time for unreserved capacity, 30/60/150 d (section 4) |
 | 5 | Emergency regulatory review | Keyed to site maturity: modes 30-75 d, lower maturity longer | Moderate to strong for the pandemic's review durations | Keyed to pathway: independent first review 15/22/60 d, reliance 2/7/30 d |
 
 Two findings deserve a decision-maker's attention:
@@ -245,8 +245,71 @@ that the model does not represent. Nothing was found on lot interval.
 
 **Evidence strength: weak** (grey literature, partly plans).
 
-**Alternative used.** None. A capacity-acquisition lead time (suggested prior
-triangular 30/60/150 days) would be a new model feature, not a change of value.
+**Alternative used.** Not in `pandemic_observed`: an acquisition lead time is a
+new model feature, not a change of value, so it is a separate opt-in
+(`run_mc.py --fill-finish-reserved-share S`, or an arm's
+`fill_finish_reserved_share`; see the architecture note). Each fill-finish node
+is pre-reserved independently with the share; a node that is not reserved is
+usable for its first fill only after a lead time drawn from the registered
+prior `simulation/fixtures/fill_finish_reservation.json`, triangular 30/60/150
+days (`fill_finish_reservation.acquisition_lead_time_days`, uncalibrated). The
+low end is the one-month start; the mode two months, between the CEPI plan's
+reservation step plus eight weeks of due diligence and the one-to-three-month
+start; the long tail the reserved windows opening about five months after
+agreement. The clock starts when the node is bound, which is when the
+programme's fill step is ready (`binding`, the default: acquisition begins
+only once a lot is waiting, an upper bound), or at Day 0 (`arrival`:
+acquisition of every unreserved node starts at once, a lower bound). Binding
+prefers reserved nodes after attested status. Default runs never read it.
+
+    python simulation/monte_carlo/compare_fill_finish_reservation.py --n 280 --base-seed 7
+
+**Synthetic, illustrative, uncalibrated; simulated, not a forecast.** Seed 7,
+the three standard arms. The default run converges at 224 replicates per arm
+(the published figures, every node pre-reserved); each variant runs exactly
+those 224 replicates with common random numbers (reservation and lead-time
+draws use their own streams). "Bound node reserved" is the weighted share of
+replicates whose fill-finish node was pre-reserved.
+
+| Arm | Fill-finish capacity | First GMP lot p50 (d) | p90 (d) | Share within 100 d | Doses by day 100 p50 | Doses by day 100 mean | Bound node reserved | First lot vs default (mean d) |
+|---|---|---|---|---|---|---|---|---|
+| 4 nodes | default (all pre-reserved) | 79.441 | 121.374 | 0.8289 | 3000 | 4300.4 | | |
+| 4 nodes | reserved 0% | 158.994 | beyond horizon | 0.0014 | 0 | 1.434 | 0 | +67.184 |
+| 4 nodes | reserved 50% | 86.821 | beyond horizon | 0.6152 | 2000 | 2962.03 | 0.7405 | +12.857 |
+| 4 nodes | reserved 100% | 79.441 | 121.374 | 0.8289 | 3000 | 4300.4 | 1 | 0 |
+| 4 nodes | reserved 0%, clock Day 0 | 94.033 | 139.74 | 0.5555 | 1000 | 2462.63 | 0 | +15.799 |
+| 4 nodes | reserved 50%, clock Day 0 | 82.218 | 128.74 | 0.765 | 2000 | 3817.79 | 0.7405 | +3.989 |
+| 4 + 20 nodes | default (all pre-reserved) | 78.14 | 106.173 | 0.8621 | 3000 | 4087.72 | | |
+| 4 + 20 nodes | reserved 0% | 159.711 | beyond horizon | 0.0066 | 0 | 19.708 | 0 | +69.651 |
+| 4 + 20 nodes | reserved 50% | 81.242 | 134.028 | 0.7841 | 2000 | 3300.34 | 0.9132 | +5.168 |
+| 4 + 20 nodes | reserved 100% | 78.14 | 106.173 | 0.8621 | 3000 | 4087.72 | 1 | 0 |
+| 4 + 20 nodes | reserved 0%, clock Day 0 | 94.639 | 134.028 | 0.5594 | 1000 | 2205.18 | 0 | +16.562 |
+| 4 + 20 nodes | reserved 50%, clock Day 0 | 80.222 | 112.611 | 0.8329 | 3000 | 3679.69 | 0.9132 | +1.917 |
+| 4 + 20 nodes, negotiation-gated | default (all pre-reserved) | 78.66 | 108.048 | 0.8594 | 2000 | 3745.56 | | |
+| 4 + 20 nodes, negotiation-gated | reserved 0% | 159.073 | beyond horizon | 0.0033 | 0 | 13.139 | 0 | +69.543 |
+| 4 + 20 nodes, negotiation-gated | reserved 50% | 83.751 | 147.523 | 0.7523 | 2000 | 2745.56 | 0.8738 | +7.011 |
+| 4 + 20 nodes, negotiation-gated | reserved 100% | 78.66 | 108.048 | 0.8594 | 2000 | 3745.56 | 1 | 0 |
+| 4 + 20 nodes, negotiation-gated | reserved 0%, clock Day 0 | 93.264 | 132.134 | 0.5749 | 1000 | 2030.49 | 0 | +15.842 |
+| 4 + 20 nodes, negotiation-gated | reserved 50%, clock Day 0 | 81.674 | 116.216 | 0.8223 | 2000 | 3261.2 | 0.8738 | +2.339 |
+
+"Beyond horizon" means the quantile lies past day 180. The mean first-lot
+difference covers only replicates where both runs reach the lot, so with none
+reserved it understates the delay (most replicates no longer reach the lot by
+day 180). *Interpretation:* with no fill-finish capacity reserved and
+acquisition starting only when a lot is waiting, almost no replicate releases a
+first lot within 100 days; starting acquisition at Day 0 recovers about two
+thirds of the 100-day share. Reserving half the nodes recovers most of it,
+more in the 24-node arms, where binding finds a reserved node in about 0.87
+to 0.91 of replicates against about 0.74 in the 4-node arm. Reserving every
+node is the default. The lead-time prior is weak evidence and the 100-day
+shares move strongly with it, so read the table as "pre-reserved fill-finish
+capacity is a precondition of the default timeline", not as a quantity.
+
+**Limits.** The static critical path, bottleneck and single-point-of-failure
+frequencies do not include the lead time. Reservation is drawn per node, so
+the realised share varies by replicate around the expected one. Acquisition
+always succeeds; there is no failed contract, and no cost. A node's lead time
+runs once even when several programmes use it.
 
 ## 5. Emergency regulatory review
 

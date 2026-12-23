@@ -304,6 +304,32 @@ results exchanged instead of proprietary source documents.
   still tracks the first GMP lot. The three inputs are registered
   (`authorisation.*`, uncalibrated) and recorded in `config.authorisation`.
   Off, the run, its events and every report keep their bytes.
+- Opt-in fill-finish reservation (`FillFinishReservation` in
+  `simulation/twin/des.py`; the arm fields `fill_finish_reserved_share` and
+  `fill_finish_lead_time_clock`, or `run_mc.py --fill-finish-reserved-share S`
+  and `--fill-finish-lead-time-clock`). By default every fill-finish node is
+  treated as pre-reserved, which is how the short fill-and-release step reads
+  ([literature priors](literature-priors.md) section 4). With a share, each
+  fill-finish node is pre-reserved independently with that probability (one
+  uniform draw from its own stream `fill_finish_reserved:<node>`, so shares
+  nest and arms with the same node ids share reservations). A node that is
+  not reserved becomes usable for its first fill only after an acquisition
+  lead time drawn once per node from `fill_finish_lead_time:<node>`, under
+  the registered prior `simulation/fixtures/fill_finish_reservation.json`
+  (triangular 30/60/150 days, `fill_finish_reservation.*`, uncalibrated).
+  The clock starts when the node is bound, which is when the programme's fill
+  step is ready (`binding`, the default and the upper bound), or at Day 0
+  (`arrival`, where acquisition starts at once). Binding prefers reserved
+  nodes after attested status. With several programmes the node's lead time
+  runs once, whichever programme binds it first. Follow-on lots come after the
+  first fill, so the lead time never delays them. It is a new mechanism rather
+  than a new value, so it is an arm setting and not an assumption-set patch
+  (the overlay only replaces values of existing parameters). The static
+  critical path does not include the lead time. With the option off no draw,
+  event or ordering changes and reports keep their bytes;
+  `simulation/monte_carlo/compare_fill_finish_reservation.py` compares
+  0, 50 and 100% reserved (and 0 and 50% with the Day-0 clock) on the default
+  run's replicates.
 - A calibration data contract (`simulation/calibration/contract.py`, see
   [calibration contract](calibration-contract.md)) fixes what a pilot partner
   would share to calibrate a registered parameter: an attested, signed summary
