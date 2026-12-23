@@ -1,0 +1,1 @@
+{"default_player":"simulation/fixtures/day0/players/careful.json","note":"Scripted team for CI: careful everywhere except the CMC and quality lead, who approves everything put in front of it.","roles":{"synthetic_quality_lead":"simulation/fixtures/day0/players/rubber_stamp.json"},"schema_version":1,"synthetic_only":true,"team_id":"synthetic_team_quality_rubber_stamp"}
