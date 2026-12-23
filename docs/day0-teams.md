@@ -78,6 +78,8 @@ realism and auditability belong to the system, so no role is named for them.
 | single careful player (reference) | - | PASS 27/27 | - | - | not attributed |
 | `all_careful` | - | PASS 27/27 | - | - | director 1/1, platform 4/4, quality 2/2, supply 4/4 |
 | `platform_trusting` | platform lead trusting | FAIL 23/27 | false-readiness detection | platform lead (false readiness, decision quality) | director 1/1, platform 2/4, quality 2/2, supply 4/4 |
+| `quality_rubber_stamp` | quality lead rubber-stamp | PASS 27/27 | - | - | director 1/1, platform 4/4, quality 2/2, supply 4/4 |
+| `regulatory_trusting` | regulatory lead trusting | PASS 27/27 | - | - | director 1/1, platform 4/4, quality 2/2, supply 4/4 (no decision routed to the regulatory lead) |
 | `supply_rubber_stamp` | supply lead rubber-stamp | FAIL 22/27 | double-count detection | supply lead (double count, decision quality) | director 1/1, platform 4/4, quality 2/2, supply 2/4 |
 | `supply_trusting` | supply lead trusting | PASS 27/27 | - | - | director 1/1, platform 4/4, quality 2/2, supply 4/4 |
 
@@ -86,7 +88,15 @@ fails only where stale or unverified evidence lands: the site reservations sit
 on the platform desk, so a trusting supply lead passes and a trusting platform
 lead fails. A rubber-stamping supply lead books the single fill-finish line
 twice, which also slows fill-finish in the simulated response (first GMP lot on
-day 102.5 instead of 95.5).
+day 102.5 instead of 95.5). A rubber-stamping quality lead also passes at
+seed 7: both items routed to the quality desk are priority 1-2, truth-relevant
+burst items, so approving everything matches the truth and that desk receives
+no decision that can go wrong. A trusting regulatory lead passes without
+deciding anything: no proposal is routed to the regulatory desk at seed 7, so
+it does not appear in the per-role table at all. As configured, the exercise
+cannot catch a careless quality or regulatory lead; that is a finding about
+the exercise (see the open design question in #110), not evidence that either
+desk is safe.
 
 ## Limits
 
