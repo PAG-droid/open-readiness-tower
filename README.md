@@ -30,6 +30,7 @@ scenarios.
 - **Want a larger task?** [Browse help-wanted issues](https://github.com/PAG-droid/open-readiness-tower/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22).
 - **See it work:** [Follow the short synthetic demo](docs/demo.md).
 - **Review a changing commitment:** [Run the 100-day scenario](docs/commitment-change-demo.md) and [challenge its assumptions](docs/reviewer-guide.md).
+- **See which assumptions matter most:** [What moves the 100-day answer](docs/what-moves-the-answer.md) ranks every opt-in lever on the same simulated replicates.
 - **Ask a question or propose a scenario:** [Join Discussions](https://github.com/PAG-droid/open-readiness-tower/discussions).
 
 Every starter issue has acceptance criteria and pointers to the relevant files.

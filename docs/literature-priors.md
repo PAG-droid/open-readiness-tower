@@ -649,6 +649,12 @@ the defaults, and the share authorised within 120 days falls from about 0.18 to
 0.24 to about 0.03 to 0.04. All of this is a property of the model and its
 assumptions, not evidence about any real response.
 
+[What moves the 100-day answer](what-moves-the-answer.md) puts the
+`site_transfer_speed` and `regulatory_pathway` groups beside the other opt-in
+levers (fill-finish reservation, competing programmes, allocation rule,
+negotiation gating, network size) on the same seed and replicates, and ranks
+them by their change in the share within 100 days.
+
 ## Limits
 
 - Priors, not calibration. Nothing here passed the
