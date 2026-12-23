@@ -330,6 +330,28 @@ results exchanged instead of proprietary source documents.
   `simulation/monte_carlo/compare_fill_finish_reservation.py` compares
   0, 50 and 100% reserved (and 0 and 50% with the Day-0 clock) on the default
   run's replicates.
+- Opt-in site-licensure step (`simulation/twin/site_licensure.py`, inputs in
+  `simulation/fixtures/site_licensure_step.json`; `run_mc.py
+  --site-licensure-step`, an arm's `site_licensure_step`, or
+  `site_licensure=` on `simulate_response` / `simulate_programmes`). A newly
+  set-up site must be approved by its authority (facility licensure, or adding
+  the site to the authorisation) before its lots go to supply. When a
+  programme's bound site finishes `process_setup` (`start_activity`), the
+  network model draws an approval time (independent review, triangular
+  30/75/180 days; for archetypes in `reliance_archetypes`, none by default and
+  five under `pandemic_observed`, reliance on a reference inspection,
+  triangular 14/30/90 days) from its own named stream `site_licensure:review`
+  and reaches `days_to_site_licensure` that long after. `days_to_first_supply_lot`
+  is the later of the first GMP lot and the approval; lots released before it
+  are held and go to supply on the approval day. The step gates supply only:
+  the first GMP lot, follow-on lots, the dossier and the authorisation step are
+  unchanged. The runner adds both milestones, `supply_doses_by_day_100`
+  (beside the unchanged `doses_by_day_100`), pathway shares and paired
+  differences, for programme 1; convergence still tracks the first GMP lot.
+  The four inputs are registered (`site_licensure.*`, uncalibrated, weak
+  evidence: [literature priors](literature-priors.md#the-site-licensure-step))
+  and recorded in `config.site_licensure`. Off, no draw or event is added and
+  every report keeps its bytes.
 - A calibration data contract (`simulation/calibration/contract.py`, see
   [calibration contract](calibration-contract.md)) fixes what a pilot partner
   would share to calibrate a registered parameter: an attested, signed summary

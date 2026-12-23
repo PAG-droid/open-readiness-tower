@@ -93,6 +93,14 @@ Critical-path activities from an ``ActivityGraph`` run over the clock:
   reliance archetype only after a programme-level reference authorisation
   (``reference_authorisation`` event). See ``simulation/twin/authorisation.py``.
   Off, no event is added and the run is unchanged.
+- Site-licensure step (``site_licensure``, opt-in; None by default and in
+  every default Monte-Carlo run): when a programme's ``start_activity``
+  (``process_setup``) finishes, the bound site's authority starts approving the
+  site, and ``days_to_site_licensure`` is reached a sampled approval time later
+  (``site_licensure`` event; own named stream). ``days_to_first_supply_lot`` is
+  the later of the first GMP lot and that approval. It gates supply only: no
+  activity, lot or other milestone waits for it. See
+  ``simulation/twin/site_licensure.py``. Off, no event or draw is added.
 - Fill-finish reservation (``fill_finish_reservation``, opt-in; None by
   default and in every default Monte-Carlo run): the default treats all
   fill-finish capacity as pre-reserved. With a ``FillFinishReservation``, a
@@ -144,7 +152,7 @@ GRAPHS_DIR = ROOT / "simulation/fixtures/activity_graphs"
 
 PRIORITY = {"activity_finish": 0, "recovery": 1, "shock": 2, "arrival": 3, "sequence_available": 4, "status_update": 5,
             "observation": 6, "hold_release": 7, "reference_authorisation": 8, "authorisation": 9,
-            "fill_finish_ready": 10}
+            "fill_finish_ready": 10, "site_licensure": 11}
 STATUS_RANK = {"AVAILABLE": 0, "UNKNOWN": 1, "UNAVAILABLE": 2}
 MAX_PROGRAMMES = 5
 
@@ -466,13 +474,15 @@ class _Programme:
         self.lot_request_since: Optional[float] = None
         # Authorisation day (opt-in authorisation step only).
         self.authorised: Optional[float] = None
+        # Site-approval day (opt-in site-licensure step only).
+        self.licensed: Optional[float] = None
 
 
 class _Run:
     def __init__(self, scenario, nodes, draws, graph, twin, att, streams, extra_shocks, observe_planner,
                  programmes=1, platforms=None, allocation_policy=DEFAULT_ALLOCATION_POLICY, allocation=None,
                  activity_holds=None, lot_fill_finish_contention=False,
-                 authorisation=None, fill_finish_reservation=None):
+                 authorisation=None, fill_finish_reservation=None, site_licensure=None):
         # Opt-in fill-finish reservation; None keeps every code path and output as before.
         self.ff_reservation: Optional[FillFinishReservation] = fill_finish_reservation
         self.ff_reserved = set(fill_finish_reservation.reserved_nodes) if fill_finish_reservation else set()
@@ -485,6 +495,11 @@ class _Run:
             self.dossier_activity = graph.milestones.get(FROM_MILESTONE)
             if self.dossier_activity is None:
                 raise ValueError(f"the authorisation step needs milestone {FROM_MILESTONE} in graph {graph.graph_id}")
+        # Opt-in site-licensure step (simulation/twin/site_licensure.py); None adds no event or draw.
+        self.site_licensure = site_licensure
+        if site_licensure is not None and site_licensure.start_activity not in graph.by_id():
+            raise ValueError(f"the site-licensure step starts at {site_licensure.start_activity}, "
+                             f"which is not in graph {graph.graph_id}")
         if allocation_policy not in ALLOCATION_POLICIES:
             raise ValueError(f"unknown allocation policy {allocation_policy!r}; choose from {list(ALLOCATION_POLICIES)}")
         if allocation_policy == "mission_priority" and allocation is None:
@@ -931,7 +946,22 @@ class _Run:
             self.record_lot(p, day)
         if aid == self.dossier_activity:
             self.start_authorisation(p, day)
+        if self.site_licensure is not None and aid == self.site_licensure.start_activity:
+            self.start_site_licensure(p, day)
         return True
+
+    # -- opt-in site-licensure step ---------------------------------------------
+    def start_site_licensure(self, p: _Programme, day):
+        """The start activity is done: the bound site's authority starts approving the site."""
+        from simulation.twin.site_licensure import licensure_stream
+        if p.site_node is None:
+            self.log(day, "site_licensure_review", p.prefix + "-", "no bound site: nothing to license")
+            return
+        archetype = self.nodes[p.site_node].archetype
+        review = self.site_licensure.approval_time(archetype).sample(self.streams.stream(licensure_stream(p.index)))
+        self.log(day, "site_licensure_review", p.prefix + p.site_node,
+                 f"{self.site_licensure.pathway(archetype)} {review:.2f} d")
+        self.push(day + review, "site_licensure", programme=p.index)
 
     # -- opt-in authorisation step ----------------------------------------------
     def start_authorisation(self, p: _Programme, day):
@@ -1054,6 +1084,10 @@ class _Run:
                 self.log(day, "hold_release", payload["activity"], "decision hold lifted")
             elif kind in ("reference_authorisation", "authorisation"):
                 self.authorisation_event(day, kind, payload["programme"])
+            elif kind == "site_licensure":
+                p = self.programmes[payload["programme"]]
+                p.licensed = day
+                self.log(day, "site_licensure", p.prefix + p.site_node, "site approved for supply (simulated)")
             elif kind == "fill_finish_ready":
                 self.log(day, "fill_finish_ready", payload["node"], "acquired fill-finish capacity usable")
             elif kind == "observation":
@@ -1135,6 +1169,11 @@ class _Run:
         if self.authorisation is not None:
             from simulation.twin.authorisation import MILESTONE
             out[MILESTONE] = p.authorised
+        if self.site_licensure is not None:
+            from simulation.twin.site_licensure import (FIRST_LOT_MILESTONE, LICENSURE_MILESTONE, SUPPLY_MILESTONE,
+                                                        first_supply_lot)
+            out[LICENSURE_MILESTONE] = p.licensed
+            out[SUPPLY_MILESTONE] = first_supply_lot(out.get(FIRST_LOT_MILESTONE), p.licensed)
         return dict(sorted(out.items()))
 
     def timeline(self) -> Timeline:
@@ -1201,6 +1240,7 @@ def simulate_response(
     activity_holds: Optional[Mapping[str, float]] = None,
     authorisation=None,
     fill_finish_reservation: Optional[FillFinishReservation] = None,
+    site_licensure=None,
 ) -> Timeline:
     """Run one simulated response. ``extra_shocks`` are injects beyond the scenario's schedule.
 
@@ -1208,14 +1248,16 @@ def simulate_response(
     empty leaves the run exactly as before. ``authorisation`` (an ``AuthorisationConfig``; opt-in)
     adds the ``days_to_authorisation`` milestone; None leaves the run exactly as before.
     ``fill_finish_reservation`` (opt-in) gives fill-finish nodes that are not pre-reserved an
-    acquisition lead time; None leaves the run exactly as before.
+    acquisition lead time; None leaves the run exactly as before. ``site_licensure`` (a
+    ``SiteLicensureConfig``; opt-in) adds ``days_to_site_licensure`` and ``days_to_first_supply_lot``;
+    None leaves the run exactly as before.
     """
     missing = sorted(set(n.id for n in nodes) - set(draws))
     if missing:
         raise ValueError(f"missing parameter draws for {missing}")
     return _Run(scenario, nodes, draws, graph, twin, att, streams, extra_shocks, observe_planner,
                 activity_holds=activity_holds, authorisation=authorisation,
-                fill_finish_reservation=fill_finish_reservation).run().timeline()
+                fill_finish_reservation=fill_finish_reservation, site_licensure=site_licensure).run().timeline()
 
 
 def simulate_programmes(
@@ -1235,6 +1277,7 @@ def simulate_programmes(
     lot_fill_finish_contention: bool = False,
     authorisation=None,
     fill_finish_reservation: Optional[FillFinishReservation] = None,
+    site_licensure=None,
 ) -> NetworkTimeline:
     """Run ``programmes`` programmes competing for the same nodes.
 
@@ -1249,7 +1292,8 @@ def simulate_programmes(
     node's lead time runs once, whichever programme binds it first.
     With one programme the result carries exactly the run ``simulate_response``
     gives, under every policy. ``authorisation`` (opt-in) adds each programme's
-    ``days_to_authorisation`` milestone, with its own reference-review stream.
+    ``days_to_authorisation`` milestone, with its own reference-review stream; ``site_licensure``
+    (opt-in) each programme's site-licensure milestones, with its own approval-time stream.
     """
     if not 1 <= programmes <= MAX_PROGRAMMES:
         raise ValueError(f"programmes must be between 1 and {MAX_PROGRAMMES}")
@@ -1263,7 +1307,8 @@ def simulate_programmes(
                 allocation=allocation,
                 lot_fill_finish_contention=lot_fill_finish_contention,
                 authorisation=authorisation,
-                fill_finish_reservation=fill_finish_reservation).run().network_timeline()
+                fill_finish_reservation=fill_finish_reservation,
+                site_licensure=site_licensure).run().network_timeline()
 
 
 def main(argv: Sequence[str] | None = None) -> int:
