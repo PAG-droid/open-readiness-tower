@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `docs/milestone-definitions.md`: the model's Day 0, first-GMP-lot, dossier
+  and authorisation milestones next to the public 100 Days Mission definitions
+  (IPPS 2023 and 2026 implementation reports, CEPI 2022), with how to compare
+  them. Docs only.
 - Add an opt-in fill-finish acquisition lead time for capacity that was not
   reserved in advance (`FillFinishReservation` in `simulation/twin/des.py`;
   arm fields `fill_finish_reserved_share` and `fill_finish_lead_time_clock`;
