@@ -9,6 +9,7 @@ FIXTURES = ROOT / "simulation/fixtures"
 SYNTHETIC_ONLY_DIRS = {
     "activity_graphs",
     "agents",
+    "assumption_sets",
     "calibration",
     "contributed",
     "dashboard",

@@ -68,6 +68,17 @@ Design choices:
   do not depend on the policy, so runs under different policies share common
   random numbers; ``compare_policies.py`` compares them.
 
+- Assumption set (opt-in: ``--assumption-set NAME``, or ``assumption_set`` on
+  ``run_experiment``): a named overlay from ``simulation/fixtures/assumption_sets/``
+  replaces chosen archetype fields and activity durations before the run (see
+  ``simulation/assumption_sets/overlay.py`` and ``docs/literature-priors.md``).
+  Patched parameters are checked against their own register ids
+  (``assumption_set.<name>.<id>``) and the report records the set under
+  ``config.assumption_set``. Without it nothing is added, so existing reports
+  keep their bytes. Changing a distribution's parameters within the same family
+  keeps every random stream aligned, so a run with and without a set shares
+  common random numbers.
+
 Doses by day 100 come from the network model's lots (illustrative doses; zero
 when the first lot comes after day 100). They are reported as ``not_modelled``
 only when the twin config does not model lots.
@@ -113,6 +124,12 @@ from services.constraint_solver.critical_path import (  # noqa: E402
     spof_sweep,
 )
 from services.evidence_record.ledger import EvidenceLedger  # noqa: E402
+from simulation.assumption_sets.overlay import (  # noqa: E402
+    AssumptionSet,
+    apply as apply_assumption_set,
+    load_assumption_set,
+    registered_parameters,
+)
 from simulation.behaviour.negotiation import (  # noqa: E402
     BehaviourConfig,
     NegotiationEnvelope,
@@ -621,8 +638,13 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
                    ledger: Optional[EvidenceLedger] = None, run_id: Optional[str] = None,
                    behaviour: Optional[BehaviourConfig] = None,
                    behaviour_policy: Optional[object] = None,
-                   allocation: Optional[AllocationConfig] = None) -> Tuple[dict, dict]:
+                   allocation: Optional[AllocationConfig] = None,
+                   assumption_set: Optional[AssumptionSet] = None) -> Tuple[dict, dict]:
     """Return ``(report, timing)``. ``report`` is deterministic in its inputs.
+
+    ``assumption_set`` (opt-in) patches the archetype library and the graph
+    before the run; its patched parameters must be registered under
+    ``assumption_set.<name>.<id>``.
 
     Unless ``check_register`` is false (sensitivity variants only), every
     parameter the run uses must be in the simulation register with an unchanged
@@ -641,6 +663,8 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
     att = att or load_config()
     graph = graph or load_graph(twin.graph)
     library = archetypes or load_archetypes()
+    if assumption_set is not None:
+        library, graph = apply_assumption_set(assumption_set, library, graph)
     behaviour = behaviour or load_behaviour_config()
     used_archetypes = sorted({name for arm in arms for t in arm.tranches for name, c in t.items() if c > 0})
     missing = [a for a in used_archetypes if a not in library]
@@ -651,6 +675,8 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
     allocation = (allocation or load_allocation_config()) if uses_allocation else None
     params = collect_parameters(axes, {a: library[a] for a in used_archetypes}, graph, twin, att, behaviour,
                                 allocation=allocation)
+    if assumption_set is not None:
+        params = registered_parameters(params, assumption_set)
     if check_register:
         register = register or load_register()
         require_registered(register, params)
@@ -726,6 +752,9 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
     }
     if allocation is not None:  # only when an arm reads it, so other reports keep their bytes
         raw["allocation"] = json.loads(allocation.model_dump_json())
+    if assumption_set is not None:  # only when a run opts in, so default reports keep their bytes
+        raw["assumption_set"] = assumption_set.record(
+            [p for p in params if p.startswith(f"assumption_set.{assumption_set.name}.")])
     report = assemble_report(raw)
     if ledger is not None:
         write_run(ledger, raw, report, run_id or uuid.uuid4().hex)
@@ -836,6 +865,10 @@ def assemble_report(raw: dict) -> dict:
     }
     if "allocation" in raw:  # mission_priority weights, recorded only when an arm used them
         report["config"]["allocation"] = raw["allocation"]
+    if "assumption_set" in raw:  # opt-in alternative assumptions, recorded only when used
+        report["config"]["assumption_set"] = raw["assumption_set"]
+        report["notice"] += (f" Run under the opt-in assumption set {raw['assumption_set']['name']!r} "
+                             f"({raw['assumption_set']['source']}): it informs priors and calibrates nothing.")
     return report
 
 
@@ -1023,6 +1056,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--lot-fill-finish-contention", action="store_true",
                         help="opt-in: follow-on lots also contend for fill-finish nodes (one lot at a time per node), "
                              "ordered by the active allocation policy")
+    parser.add_argument("--assumption-set", metavar="NAME",
+                        help="opt-in: run under a named alternative assumption set from "
+                             "simulation/fixtures/assumption_sets/ (for example pandemic_observed; "
+                             "see docs/literature-priors.md); default: the default fixtures")
     args = parser.parse_args(argv)
     if args.programmes is not None and not 1 <= args.programmes <= MAX_PROGRAMMES:
         parser.error(f"--programmes must be between 1 and {MAX_PROGRAMMES}")
@@ -1045,13 +1082,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.lot_fill_finish_contention:
             arms = [a.model_copy(update={"lot_fill_finish_contention": True}) for a in arms]
         register = load_register(args.register) if args.register else None
+        aset = load_assumption_set(args.assumption_set) if args.assumption_set else None
         if args.ledger:
             args.ledger.parent.mkdir(parents=True, exist_ok=True)
             ledger = EvidenceLedger(args.ledger)
         report, timing = run_experiment(arms, args.base_seed, args.n, sampling=args.sampling, batch=args.batch,
                                         tolerance_days=args.tolerance_days, early_stop=not args.no_early_stop,
                                         observe_planner=args.observe_planner, register=register,
-                                        ledger=ledger, run_id=run_id, behaviour_policy=policy)
+                                        ledger=ledger, run_id=run_id, behaviour_policy=policy,
+                                        assumption_set=aset)
     except (ValueError, LookupError) as exc:
         parser.error(str(exc))
     finally:
@@ -1066,6 +1105,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     cfg = report["config"]
     print(f"{metrics.LABEL}")
     print(f"  {cfg['replicates_run']} replicates per arm, converged: {cfg['converged']}, report sha256 {report_sha256(report)[:16]}")
+    if "assumption_set" in cfg:
+        print(f"  assumption set {cfg['assumption_set']['name']} (opt-in; {cfg['assumption_set']['source']}): "
+              f"{len(cfg['assumption_set']['patched_parameters'])} patched parameters used")
     for arm in report["arms"]:
         d = arm["metrics"][cfg["primary_milestone"]]
         t = timing["arms"][arm["name"]]

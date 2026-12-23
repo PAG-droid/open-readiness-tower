@@ -118,7 +118,7 @@
     {
       "id": "archetype.cmo_fillfinish.capability.regulatory_maturity.review_time_days",
       "kind": "partner_archetype",
-      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner. Published evidence bearing on this assumption is summarised in docs/literature-priors.md (informs a prior only; not a calibration).",
       "calibration": "uncalibrated",
       "calibration_reference": null,
       "value_sha256": "87dad622accfa5bc8bd14864887d6567375fd0172010918492caa2d71730afc7"
@@ -126,7 +126,7 @@
     {
       "id": "archetype.cmo_fillfinish.capability.tech_transfer_speed",
       "kind": "partner_archetype",
-      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner. Published evidence bearing on this assumption is summarised in docs/literature-priors.md (informs a prior only; not a calibration).",
       "calibration": "uncalibrated",
       "calibration_reference": null,
       "value_sha256": "2d703c6b3c4865b5e84a2d4428ece53bb59cd8cb57f4409080f6b8b5bb9e210c"
@@ -318,7 +318,7 @@
     {
       "id": "archetype.established_dcvm_highvolume.capability.regulatory_maturity.review_time_days",
       "kind": "partner_archetype",
-      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner. Published evidence bearing on this assumption is summarised in docs/literature-priors.md (informs a prior only; not a calibration).",
       "calibration": "uncalibrated",
       "calibration_reference": null,
       "value_sha256": "cf4afb0840e5dfaba77b4e81bb94bb7c6f125eb954ca64618297501b2139a27e"
@@ -326,7 +326,7 @@
     {
       "id": "archetype.established_dcvm_highvolume.capability.tech_transfer_speed",
       "kind": "partner_archetype",
-      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner. Published evidence bearing on this assumption is summarised in docs/literature-priors.md (informs a prior only; not a calibration).",
       "calibration": "uncalibrated",
       "calibration_reference": null,
       "value_sha256": "cd1876d9d5ebd36b580d3f2bd28aa860f32d0294265536ff25dbadc6c6e49bf1"
@@ -486,7 +486,7 @@
     {
       "id": "archetype.paper_records_site.capability.regulatory_maturity.review_time_days",
       "kind": "partner_archetype",
-      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner. Published evidence bearing on this assumption is summarised in docs/literature-priors.md (informs a prior only; not a calibration).",
       "calibration": "uncalibrated",
       "calibration_reference": null,
       "value_sha256": "d7c5652421cf5159f6a0f60d7ab0f106f4ee52147e1a1dc9b657eafc2e70fa16"
@@ -494,7 +494,7 @@
     {
       "id": "archetype.paper_records_site.capability.tech_transfer_speed",
       "kind": "partner_archetype",
-      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner. Published evidence bearing on this assumption is summarised in docs/literature-priors.md (informs a prior only; not a calibration).",
       "calibration": "uncalibrated",
       "calibration_reference": null,
       "value_sha256": "cdc5c3861b327a2e747e3cdecb4ce3c64b597cb213c1a62ac3a5887d7c2bf984"
@@ -670,7 +670,7 @@
     {
       "id": "archetype.physics_informed_site.capability.regulatory_maturity.review_time_days",
       "kind": "partner_archetype",
-      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner. Published evidence bearing on this assumption is summarised in docs/literature-priors.md (informs a prior only; not a calibration).",
       "calibration": "uncalibrated",
       "calibration_reference": null,
       "value_sha256": "0f6ae65f069f5cd0bc7b7cc1592436573bf4e5329f8a7c942723b2d5a4264dce"
@@ -678,7 +678,7 @@
     {
       "id": "archetype.physics_informed_site.capability.tech_transfer_speed",
       "kind": "partner_archetype",
-      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner. Published evidence bearing on this assumption is summarised in docs/literature-priors.md (informs a prior only; not a calibration).",
       "calibration": "uncalibrated",
       "calibration_reference": null,
       "value_sha256": "97da605e346e250e444c10397bb97d9649ca09408ed84303c874d2a7f10b2a2c"
@@ -838,7 +838,7 @@
     {
       "id": "archetype.regional_mrna_dcvm.capability.regulatory_maturity.review_time_days",
       "kind": "partner_archetype",
-      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner. Published evidence bearing on this assumption is summarised in docs/literature-priors.md (informs a prior only; not a calibration).",
       "calibration": "uncalibrated",
       "calibration_reference": null,
       "value_sha256": "92f11afe4ccbab66732245ad675b55420a64d9db2a2819c81591c697a1b25938"
@@ -846,7 +846,7 @@
     {
       "id": "archetype.regional_mrna_dcvm.capability.tech_transfer_speed",
       "kind": "partner_archetype",
-      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner. Published evidence bearing on this assumption is summarised in docs/literature-priors.md (informs a prior only; not a calibration).",
       "calibration": "uncalibrated",
       "calibration_reference": null,
       "value_sha256": "d5121d26a7d0ea3f5353a7cdbe42af8a45b9bde0defbeb975bd4e5a3c0ad5e17"
@@ -1006,7 +1006,7 @@
     {
       "id": "archetype.regional_protein_site.capability.regulatory_maturity.review_time_days",
       "kind": "partner_archetype",
-      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner. Published evidence bearing on this assumption is summarised in docs/literature-priors.md (informs a prior only; not a calibration).",
       "calibration": "uncalibrated",
       "calibration_reference": null,
       "value_sha256": "92f11afe4ccbab66732245ad675b55420a64d9db2a2819c81591c697a1b25938"
@@ -1014,7 +1014,7 @@
     {
       "id": "archetype.regional_protein_site.capability.tech_transfer_speed",
       "kind": "partner_archetype",
-      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner. Published evidence bearing on this assumption is summarised in docs/literature-priors.md (informs a prior only; not a calibration).",
       "calibration": "uncalibrated",
       "calibration_reference": null,
       "value_sha256": "d5121d26a7d0ea3f5353a7cdbe42af8a45b9bde0defbeb975bd4e5a3c0ad5e17"
@@ -1190,7 +1190,7 @@
     {
       "id": "archetype.reluctant_sharer.capability.regulatory_maturity.review_time_days",
       "kind": "partner_archetype",
-      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner. Published evidence bearing on this assumption is summarised in docs/literature-priors.md (informs a prior only; not a calibration).",
       "calibration": "uncalibrated",
       "calibration_reference": null,
       "value_sha256": "be29706c3d4d657784deeca9468086acb53571c6d7aba80cdc8cc0e8038719d6"
@@ -1198,7 +1198,7 @@
     {
       "id": "archetype.reluctant_sharer.capability.tech_transfer_speed",
       "kind": "partner_archetype",
-      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner. Published evidence bearing on this assumption is summarised in docs/literature-priors.md (informs a prior only; not a calibration).",
       "calibration": "uncalibrated",
       "calibration_reference": null,
       "value_sha256": "d5121d26a7d0ea3f5353a7cdbe42af8a45b9bde0defbeb975bd4e5a3c0ad5e17"
@@ -1358,7 +1358,7 @@
     {
       "id": "archetype.thin_data_site.capability.regulatory_maturity.review_time_days",
       "kind": "partner_archetype",
-      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner. Published evidence bearing on this assumption is summarised in docs/literature-priors.md (informs a prior only; not a calibration).",
       "calibration": "uncalibrated",
       "calibration_reference": null,
       "value_sha256": "5cb26fdac72ab7ebef7250413daf9146ba56d97f653527be0bd32bcef4f5e558"
@@ -1366,7 +1366,7 @@
     {
       "id": "archetype.thin_data_site.capability.tech_transfer_speed",
       "kind": "partner_archetype",
-      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner. Published evidence bearing on this assumption is summarised in docs/literature-priors.md (informs a prior only; not a calibration).",
       "calibration": "uncalibrated",
       "calibration_reference": null,
       "value_sha256": "41dde98d252e1cba619a29dff307327ef6be4a014374984d1551389d88e33aa8"
@@ -1526,7 +1526,7 @@
     {
       "id": "archetype.unsettled_science_site.capability.regulatory_maturity.review_time_days",
       "kind": "partner_archetype",
-      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner. Published evidence bearing on this assumption is summarised in docs/literature-priors.md (informs a prior only; not a calibration).",
       "calibration": "uncalibrated",
       "calibration_reference": null,
       "value_sha256": "dff73b1c75d847c2d05b094a10023c1881a42fbec5bd2c321a80626e391781a7"
@@ -1534,7 +1534,7 @@
     {
       "id": "archetype.unsettled_science_site.capability.tech_transfer_speed",
       "kind": "partner_archetype",
-      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner. Published evidence bearing on this assumption is summarised in docs/literature-priors.md (informs a prior only; not a calibration).",
       "calibration": "uncalibrated",
       "calibration_reference": null,
       "value_sha256": "66f12d4f095ddf9e31e43b79809c93c44cb4eeae188a4d0a05f833e54ce499d7"
@@ -1618,6 +1618,158 @@
       "calibration": "uncalibrated",
       "calibration_reference": null,
       "value_sha256": "a891fa7842b9ad07a01f0cf75febc24c15b6672fb8037748dda78ca9a5491369"
+    },
+    {
+      "id": "assumption_set.pandemic_observed.archetype.cmo_fillfinish.capability.regulatory_maturity.review_time_days",
+      "kind": "assumption_set",
+      "source": "Opt-in alternative value from a named assumption set (simulation/fixtures/assumption_sets/), used only when a run passes --assumption-set. Rationale and published sources: docs/literature-priors.md. Informs a prior only; uncalibrated, calibrates nothing, and not measured from any real partner, regulator or programme.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "7f417de52d832b40c01af8db5d5cfad1a24c2a5aac9dc505ba5387a3b2540f4f"
+    },
+    {
+      "id": "assumption_set.pandemic_observed.archetype.cmo_fillfinish.capability.tech_transfer_speed",
+      "kind": "assumption_set",
+      "source": "Opt-in alternative value from a named assumption set (simulation/fixtures/assumption_sets/), used only when a run passes --assumption-set. Rationale and published sources: docs/literature-priors.md. Informs a prior only; uncalibrated, calibrates nothing, and not measured from any real partner, regulator or programme.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "4bc8de36c70904429195b42e7ee20d0499d293564d5e942dca2ce6b6c496f3d9"
+    },
+    {
+      "id": "assumption_set.pandemic_observed.archetype.established_dcvm_highvolume.capability.regulatory_maturity.review_time_days",
+      "kind": "assumption_set",
+      "source": "Opt-in alternative value from a named assumption set (simulation/fixtures/assumption_sets/), used only when a run passes --assumption-set. Rationale and published sources: docs/literature-priors.md. Informs a prior only; uncalibrated, calibrates nothing, and not measured from any real partner, regulator or programme.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "7f417de52d832b40c01af8db5d5cfad1a24c2a5aac9dc505ba5387a3b2540f4f"
+    },
+    {
+      "id": "assumption_set.pandemic_observed.archetype.established_dcvm_highvolume.capability.tech_transfer_speed",
+      "kind": "assumption_set",
+      "source": "Opt-in alternative value from a named assumption set (simulation/fixtures/assumption_sets/), used only when a run passes --assumption-set. Rationale and published sources: docs/literature-priors.md. Informs a prior only; uncalibrated, calibrates nothing, and not measured from any real partner, regulator or programme.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "6067eb0854185add7cbc1b6d9601e49dcf3cc8735353889108644a7031fa4714"
+    },
+    {
+      "id": "assumption_set.pandemic_observed.archetype.paper_records_site.capability.regulatory_maturity.review_time_days",
+      "kind": "assumption_set",
+      "source": "Opt-in alternative value from a named assumption set (simulation/fixtures/assumption_sets/), used only when a run passes --assumption-set. Rationale and published sources: docs/literature-priors.md. Informs a prior only; uncalibrated, calibrates nothing, and not measured from any real partner, regulator or programme.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "451877f96e97cdba79fd434f6cf0c93617880ad4651c4f7197d54ff4021416c1"
+    },
+    {
+      "id": "assumption_set.pandemic_observed.archetype.paper_records_site.capability.tech_transfer_speed",
+      "kind": "assumption_set",
+      "source": "Opt-in alternative value from a named assumption set (simulation/fixtures/assumption_sets/), used only when a run passes --assumption-set. Rationale and published sources: docs/literature-priors.md. Informs a prior only; uncalibrated, calibrates nothing, and not measured from any real partner, regulator or programme.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "6fdc861d7d51b0e58769e2668ab745a61b4784ab2f8c81d4367c991eeb160199"
+    },
+    {
+      "id": "assumption_set.pandemic_observed.archetype.physics_informed_site.capability.regulatory_maturity.review_time_days",
+      "kind": "assumption_set",
+      "source": "Opt-in alternative value from a named assumption set (simulation/fixtures/assumption_sets/), used only when a run passes --assumption-set. Rationale and published sources: docs/literature-priors.md. Informs a prior only; uncalibrated, calibrates nothing, and not measured from any real partner, regulator or programme.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "7f417de52d832b40c01af8db5d5cfad1a24c2a5aac9dc505ba5387a3b2540f4f"
+    },
+    {
+      "id": "assumption_set.pandemic_observed.archetype.physics_informed_site.capability.tech_transfer_speed",
+      "kind": "assumption_set",
+      "source": "Opt-in alternative value from a named assumption set (simulation/fixtures/assumption_sets/), used only when a run passes --assumption-set. Rationale and published sources: docs/literature-priors.md. Informs a prior only; uncalibrated, calibrates nothing, and not measured from any real partner, regulator or programme.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "11649914498e5a73280537b7f648b42ac83ffe1655245b12fc74d3f4a7aba1b2"
+    },
+    {
+      "id": "assumption_set.pandemic_observed.archetype.regional_mrna_dcvm.capability.regulatory_maturity.review_time_days",
+      "kind": "assumption_set",
+      "source": "Opt-in alternative value from a named assumption set (simulation/fixtures/assumption_sets/), used only when a run passes --assumption-set. Rationale and published sources: docs/literature-priors.md. Informs a prior only; uncalibrated, calibrates nothing, and not measured from any real partner, regulator or programme.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "451877f96e97cdba79fd434f6cf0c93617880ad4651c4f7197d54ff4021416c1"
+    },
+    {
+      "id": "assumption_set.pandemic_observed.archetype.regional_mrna_dcvm.capability.tech_transfer_speed",
+      "kind": "assumption_set",
+      "source": "Opt-in alternative value from a named assumption set (simulation/fixtures/assumption_sets/), used only when a run passes --assumption-set. Rationale and published sources: docs/literature-priors.md. Informs a prior only; uncalibrated, calibrates nothing, and not measured from any real partner, regulator or programme.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "e3129a01749f86d812acb86861b85073415e048298c202852641d339d32e37d6"
+    },
+    {
+      "id": "assumption_set.pandemic_observed.archetype.regional_protein_site.capability.regulatory_maturity.review_time_days",
+      "kind": "assumption_set",
+      "source": "Opt-in alternative value from a named assumption set (simulation/fixtures/assumption_sets/), used only when a run passes --assumption-set. Rationale and published sources: docs/literature-priors.md. Informs a prior only; uncalibrated, calibrates nothing, and not measured from any real partner, regulator or programme.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "451877f96e97cdba79fd434f6cf0c93617880ad4651c4f7197d54ff4021416c1"
+    },
+    {
+      "id": "assumption_set.pandemic_observed.archetype.regional_protein_site.capability.tech_transfer_speed",
+      "kind": "assumption_set",
+      "source": "Opt-in alternative value from a named assumption set (simulation/fixtures/assumption_sets/), used only when a run passes --assumption-set. Rationale and published sources: docs/literature-priors.md. Informs a prior only; uncalibrated, calibrates nothing, and not measured from any real partner, regulator or programme.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "e3129a01749f86d812acb86861b85073415e048298c202852641d339d32e37d6"
+    },
+    {
+      "id": "assumption_set.pandemic_observed.archetype.reluctant_sharer.capability.regulatory_maturity.review_time_days",
+      "kind": "assumption_set",
+      "source": "Opt-in alternative value from a named assumption set (simulation/fixtures/assumption_sets/), used only when a run passes --assumption-set. Rationale and published sources: docs/literature-priors.md. Informs a prior only; uncalibrated, calibrates nothing, and not measured from any real partner, regulator or programme.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "7f417de52d832b40c01af8db5d5cfad1a24c2a5aac9dc505ba5387a3b2540f4f"
+    },
+    {
+      "id": "assumption_set.pandemic_observed.archetype.reluctant_sharer.capability.tech_transfer_speed",
+      "kind": "assumption_set",
+      "source": "Opt-in alternative value from a named assumption set (simulation/fixtures/assumption_sets/), used only when a run passes --assumption-set. Rationale and published sources: docs/literature-priors.md. Informs a prior only; uncalibrated, calibrates nothing, and not measured from any real partner, regulator or programme.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "e3129a01749f86d812acb86861b85073415e048298c202852641d339d32e37d6"
+    },
+    {
+      "id": "assumption_set.pandemic_observed.archetype.thin_data_site.capability.regulatory_maturity.review_time_days",
+      "kind": "assumption_set",
+      "source": "Opt-in alternative value from a named assumption set (simulation/fixtures/assumption_sets/), used only when a run passes --assumption-set. Rationale and published sources: docs/literature-priors.md. Informs a prior only; uncalibrated, calibrates nothing, and not measured from any real partner, regulator or programme.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "451877f96e97cdba79fd434f6cf0c93617880ad4651c4f7197d54ff4021416c1"
+    },
+    {
+      "id": "assumption_set.pandemic_observed.archetype.thin_data_site.capability.tech_transfer_speed",
+      "kind": "assumption_set",
+      "source": "Opt-in alternative value from a named assumption set (simulation/fixtures/assumption_sets/), used only when a run passes --assumption-set. Rationale and published sources: docs/literature-priors.md. Informs a prior only; uncalibrated, calibrates nothing, and not measured from any real partner, regulator or programme.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "183437399b2a6e16456c6b059353ca120eff09520b5de9ad3959fcd001fc196e"
+    },
+    {
+      "id": "assumption_set.pandemic_observed.archetype.unsettled_science_site.capability.regulatory_maturity.review_time_days",
+      "kind": "assumption_set",
+      "source": "Opt-in alternative value from a named assumption set (simulation/fixtures/assumption_sets/), used only when a run passes --assumption-set. Rationale and published sources: docs/literature-priors.md. Informs a prior only; uncalibrated, calibrates nothing, and not measured from any real partner, regulator or programme.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "451877f96e97cdba79fd434f6cf0c93617880ad4651c4f7197d54ff4021416c1"
+    },
+    {
+      "id": "assumption_set.pandemic_observed.archetype.unsettled_science_site.capability.tech_transfer_speed",
+      "kind": "assumption_set",
+      "source": "Opt-in alternative value from a named assumption set (simulation/fixtures/assumption_sets/), used only when a run passes --assumption-set. Rationale and published sources: docs/literature-priors.md. Informs a prior only; uncalibrated, calibrates nothing, and not measured from any real partner, regulator or programme.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "a67ca6e1404f2150ed908dcf521d2b673cc78d1b006b3c2dc151719481a5849e"
+    },
+    {
+      "id": "assumption_set.pandemic_observed.graph.reference_100d_sampled.tech_transfer_second_site.duration",
+      "kind": "assumption_set",
+      "source": "Opt-in alternative value from a named assumption set (simulation/fixtures/assumption_sets/), used only when a run passes --assumption-set. Rationale and published sources: docs/literature-priors.md. Informs a prior only; uncalibrated, calibrates nothing, and not measured from any real partner, regulator or programme.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "cba4d613b617a636eb3564e78b08160d85728e4e6ff8c9dffdcd33e83c44f6e5"
     },
     {
       "id": "attestation.epoch",
@@ -2038,7 +2190,7 @@
     {
       "id": "graph.reference_100d_sampled.gmp_lot_released.duration",
       "kind": "activity_graph",
-      "source": "Illustrative 100-day reference activity graph (design worked example). Planning assumption, not a programme estimate.",
+      "source": "Illustrative 100-day reference activity graph (design worked example). Planning assumption, not a programme estimate. Published evidence bearing on this assumption is summarised in docs/literature-priors.md (informs a prior only; not a calibration).",
       "calibration": "uncalibrated",
       "calibration_reference": null,
       "value_sha256": "912a7639555d71f749f180059633d83834bedc98d862a4f6cc94d80f87d938e2"
@@ -2126,7 +2278,7 @@
     {
       "id": "graph.reference_100d_sampled.tech_transfer_second_site.duration",
       "kind": "activity_graph",
-      "source": "Illustrative 100-day reference activity graph (design worked example). Planning assumption, not a programme estimate.",
+      "source": "Illustrative 100-day reference activity graph (design worked example). Planning assumption, not a programme estimate. Published evidence bearing on this assumption is summarised in docs/literature-priors.md (informs a prior only; not a calibration).",
       "calibration": "uncalibrated",
       "calibration_reference": null,
       "value_sha256": "f850a67cb553a8ed959302039c62d9d97c971b601c2bb50d5a8bd41338f234e2"
