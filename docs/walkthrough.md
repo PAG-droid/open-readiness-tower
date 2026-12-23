@@ -39,7 +39,7 @@ python -m pytest -q simulation/tests/test_operating_states.py
 python simulation/twin/federation.py --seed 7 --population regional_mrna_dcvm=2 cmo_fillfinish=1
 ```
 
-- **What they are.** Synthetic manufacturer nodes built from eight archetypes.
+- **What they are.** Synthetic manufacturer nodes built from nine archetypes.
 - **What they hold.** Every number is a distribution or an illustrative batch unit, and there is no field for a real capacity figure.
 
 ## 4. True state versus attested state
