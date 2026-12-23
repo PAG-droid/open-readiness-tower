@@ -8,8 +8,9 @@ envelope. Three steps, all deterministic and synthetic:
    (``simulation/fixtures/dashboard/roles.json``) decides it. Gate-1 proposals
    map by kind (``kind_groups``); burst items name their group in the exercise
    config. A proposal with no group falls back to the exercise director, the
-   identity holding ``approver:*``. One scripted player still stands in for
-   every role; the role only says whose desk the decision lands on.
+   identity holding ``approver:*``. By default one scripted player stands in
+   for every role; a team (``simulation/day0/team.py``) puts a different
+   player at each role, and each decision goes to its role's player.
 2. **Triage policy.** Which burst items surface, when, and how they are
    grouped. Gate-1 proposals are never triaged: they are the commit gate.
 

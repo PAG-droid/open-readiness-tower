@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "synthetic_only": true,
+  "team_id": "synthetic_team_all_careful",
+  "note": "Scripted team for CI: the careful player at every accountable role. Decides exactly as the single careful player does.",
+  "default_player": "simulation/fixtures/day0/players/careful.json",
+  "roles": {}
+}

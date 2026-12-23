@@ -21,7 +21,9 @@ Code: `simulation/day0/decision_load.py`. Settings:
   reservations go to the vaccine and platform readiness lead, fill-finish slots
   to the manufacturing and supply lead (`kind_groups`); each burst item names
   its group in `simulation/fixtures/day0/exercise.json`. An item with no group
-  falls back to the exercise director (`approver:*`).
+  falls back to the exercise director (`approver:*`). By default one scripted
+  player decides for every role; a team puts a different player at each
+  role ([per-role players](day0-teams.md)).
 - **Per role and per simulated day:** items that arrived, decisions put to the
   role (a batch counts once), items surfaced, the queue left at the end of the
   day, and, per role, items delayed past their arrival day, items deferred and
@@ -190,9 +192,10 @@ and rubber-stamp players fail on their gate-1 decisions.
 
 ## Caveats
 
-- One scripted player stands in for every role; the role only says whose desk
-  a decision lands on. Batch and per-day effects on human judgement (fatigue,
-  rubber-stamping a batch) are not modelled.
+- By default one scripted player stands in for every role; the role only says
+  whose desk a decision lands on. A team (`--team`, [per-role players](day0-teams.md))
+  puts a different scripted player at each role. Batch and per-day effects on
+  human judgement (fatigue, rubber-stamping a batch) are not modelled.
 - The time cost assumes each unblocking decision lands just in time in the
   undelayed run, so a delay holds its activity by the full delay. An item
   decided early enough to leave slack before its activity would cost less; the
