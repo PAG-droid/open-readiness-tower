@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Contributor process: claiming rules (comment, maintainer assigns, one claim at a
+  time, claims lapse after seven days), three task levels (`good first issue`,
+  `intermediate`, `design discussion`) and a Contributors list in
+  CONTRIBUTING.md; README points to both. Six new issues (#103-#108) listed in
+  `docs/starter-issues-simulation.md`.
 - Add an opt-in authorisation step to the network model
   (`simulation/twin/authorisation.py`, inputs in
   `simulation/fixtures/authorisation_step.json`; `run_mc.py
