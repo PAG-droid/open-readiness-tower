@@ -79,6 +79,19 @@ Design choices:
   keeps every random stream aligned, so a run with and without a set shares
   common random numbers.
 
+- Fill-finish reservation (opt-in: an arm's ``fill_finish_reserved_share``, or
+  ``--fill-finish-reserved-share S`` for every arm). The default treats all
+  fill-finish capacity as pre-reserved. With a share, each fill-finish node is
+  pre-reserved with that probability (one uniform draw per node from its own
+  stream, so shares nest and arms sharing node ids share reservations); any
+  other node, once bound, waits an acquisition lead time drawn from the
+  registered prior ``simulation/fixtures/fill_finish_reservation.json``
+  (docs/literature-priors.md section 4), counted from binding (default) or from
+  Day 0 (``fill_finish_lead_time_clock: arrival``). Binding prefers reserved
+  nodes after attested status. The static critical path does not include the
+  lead time. Without a share nothing is added, so existing reports keep their
+  bytes; ``compare_fill_finish_reservation.py`` compares shares.
+
 Doses by day 100 come from the network model's lots (illustrative doses; zero
 when the first lot comes after day 100). They are reported as ``not_modelled``
 only when the twin config does not model lots.
@@ -150,17 +163,23 @@ from simulation.twin.attestation import AttestationConfig, attests, load_config 
 from simulation.twin.des import (  # noqa: E402
     ALLOCATION_POLICIES,
     DEFAULT_ALLOCATION_POLICY,
+    FILL_FINISH_LEAD_TIME_CLOCKS,
     MAX_PROGRAMMES,
     STATUS_RANK,
     AllocationConfig,
     AllocationPolicy,
+    FillFinishLeadTimeClock,
+    FillFinishReservation,
+    FillFinishReservationConfig,
     NetworkTimeline,
     TwinConfig,
     choose_platform,
     load_allocation_config,
+    load_fill_finish_reservation_config,
     load_graph,
     load_twin_config,
     simulate_programmes,
+    reserved_fill_finish_nodes,
     simulate_response,
 )
 from simulation.twin.federation import compose_federation, load_archetypes, sample_parameters  # noqa: E402
@@ -199,11 +218,18 @@ class ArmConfig(BaseModel):
     # Opt-in: follow-on lots also contend for fill-finish nodes (one lot at a time per node),
     # ordered by allocation_policy. False by default so existing reports stay byte-identical.
     lot_fill_finish_contention: bool = False
+    # Opt-in: expected share of fill-finish nodes pre-reserved; the others wait an acquisition lead time
+    # once bound. None (default): every node treated as pre-reserved, reports byte-identical.
+    fill_finish_reserved_share: Optional[float] = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    # When the lead time of an unreserved node starts: when it is bound, or at Day 0.
+    fill_finish_lead_time_clock: FillFinishLeadTimeClock = "binding"
 
     @model_validator(mode="after")
     def _platforms(self) -> "ArmConfig":
         if self.programme_platforms is not None and len(self.programme_platforms) != self.programmes:
             raise ValueError("programme_platforms needs one platform per programme")
+        if self.fill_finish_lead_time_clock != "binding" and self.fill_finish_reserved_share is None:
+            raise ValueError("fill_finish_lead_time_clock needs fill_finish_reserved_share")
         return self
 
 
@@ -366,17 +392,23 @@ def run_replicate(arm: ArmConfig, replicate: int, ctx: dict, stratum: Optional[d
     negotiation = reachable_capacity(nodes, draws, disrupted, arm.envelope or behaviour.default_envelope,
                                      ctx["policy"], behaviour.agreement_window_days)
     site_nodes, gated_out = gate_sites(nodes, negotiation) if arm.negotiation_gates_sites else (nodes, [])
+    reservation = None
+    if arm.fill_finish_reserved_share is not None:  # opt-in; its draws use their own named streams
+        reservation = FillFinishReservation(
+            reserved_nodes=reserved_fill_finish_nodes(site_nodes, arm.fill_finish_reserved_share, streams),
+            lead_time=ctx["ff_reservation"].acquisition_lead_time_days, clock=arm.fill_finish_lead_time_clock)
     network = None
     if arm.programmes > 1:
         network = simulate_programmes(scenario, site_nodes, draws, ctx["graph"], ctx["twin"], ctx["att"], streams,
                                       programmes=arm.programmes, platforms=arm.programme_platforms,
                                       observe_planner=ctx["observe_planner"],
                                       allocation_policy=arm.allocation_policy, allocation=ctx["allocation"],
-                                      lot_fill_finish_contention=arm.lot_fill_finish_contention)
+                                      lot_fill_finish_contention=arm.lot_fill_finish_contention,
+                                      fill_finish_reservation=reservation)
         timeline = network.programmes[0]  # top-level fields describe programme 1 (first to bind under fixed_priority)
     else:
         timeline = simulate_response(scenario, site_nodes, draws, ctx["graph"], ctx["twin"], ctx["att"], streams,
-                                     observe_planner=ctx["observe_planner"])
+                                     observe_planner=ctx["observe_planner"], fill_finish_reservation=reservation)
     graph_r, state, slots = static_view(scenario, site_nodes, draws, ctx["graph"], ctx["twin"],
                                         RandomStreams(base_seed, replicate))
     path = solve(graph_r, state)
@@ -411,10 +443,21 @@ def run_replicate(arm: ArmConfig, replicate: int, ctx: dict, stratum: Optional[d
     if arm.negotiation_gates_sites:  # only on gated arms, so ungated reports keep their exact bytes
         row["sites_gated_out"] = len(gated_out)
         row["gated_out_nodes"] = gated_out
+    if reservation is not None:  # only when opted in, so default reports keep their bytes
+        row["fill_finish_reservation"] = fill_finish_reservation_row(site_nodes, reservation,
+                                                                     timeline.fill_finish_node)
     if network is not None:  # only with several programmes, so single-programme reports keep their bytes
         row["programmes"] = [programme_row(network, prog.programme, milestones, ctx["window_days"])
                              for prog in network.programmes]
     return row, elapsed
+
+
+def fill_finish_reservation_row(nodes: Sequence[VirtualPartner], reservation: FillFinishReservation,
+                                bound: Optional[str]) -> dict:
+    """Per-replicate reservation record: fill-finish nodes eligible and reserved, and whether programme 1's was."""
+    return {"eligible_nodes": sum(1 for n in nodes if n.capacity.fill_finish_capacity_per_day),
+            "reserved_nodes": len(reservation.reserved_nodes),
+            "bound_node_reserved": None if bound is None else bound in reservation.reserved_nodes}
 
 
 def programme_row(network: NetworkTimeline, index: int, milestones: Sequence[str], window: int) -> dict:
@@ -512,6 +555,20 @@ def summarise_arm(rows: Sequence[dict], weights: Sequence[float], horizon: int, 
             "drug-substance capacity; this arm gates sites, so only joined nodes keep their drug-substance and "
             "fill-finish capacity for the network model and the static critical path")
         reach["sites_gated_out"] = metrics.count_summary([r["sites_gated_out"] for r in rows], weights)
+    if rows and "fill_finish_reservation" in rows[0]:  # opt-in reservation; absent otherwise
+        res = [r["fill_finish_reservation"] for r in rows]
+        bound = [(r, w) for r, w in zip(res, weights) if r["bound_node_reserved"] is not None]
+        bound_total = math.fsum(w for _, w in bound)
+        out["fill_finish_reservation"] = {
+            "label": metrics.LABEL,
+            "definition": ("per replicate, fill-finish nodes pre-reserved (each independently with the arm's "
+                           "reserved share) out of those eligible; programme 1's bound node waits an acquisition "
+                           "lead time unless reserved. share_bound_node_reserved is over replicates that bound one"),
+            "reserved_nodes": metrics.count_summary([r["reserved_nodes"] for r in res], weights),
+            "eligible_nodes": metrics.count_summary([r["eligible_nodes"] for r in res], weights),
+            "share_bound_node_reserved": (metrics.rnd(math.fsum(w for r, w in bound if r["bound_node_reserved"])
+                                                      / bound_total, 4) if bound_total else None),
+        }
     if rows and "programmes" in rows[0]:  # several programmes; absent otherwise, so old reports keep their bytes
         out["programmes"] = summarise_programmes(rows, weights, horizon, window, milestones, allocation_policy)
         if "definition" in out["doses_by_day_100"]:
@@ -639,12 +696,15 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
                    behaviour: Optional[BehaviourConfig] = None,
                    behaviour_policy: Optional[object] = None,
                    allocation: Optional[AllocationConfig] = None,
-                   assumption_set: Optional[AssumptionSet] = None) -> Tuple[dict, dict]:
+                   assumption_set: Optional[AssumptionSet] = None,
+                   fill_finish_reservation: Optional[FillFinishReservationConfig] = None) -> Tuple[dict, dict]:
     """Return ``(report, timing)``. ``report`` is deterministic in its inputs.
 
     ``assumption_set`` (opt-in) patches the archetype library and the graph
     before the run; its patched parameters must be registered under
-    ``assumption_set.<name>.<id>``.
+    ``assumption_set.<name>.<id>``. ``fill_finish_reservation`` overrides the
+    lead-time prior fixture; it is read only when an arm sets
+    ``fill_finish_reserved_share``.
 
     Unless ``check_register`` is false (sensitivity variants only), every
     parameter the run uses must be in the simulation register with an unchanged
@@ -673,8 +733,11 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
     # The allocation-policy inputs are used, and so must be registered, only when an arm reads them.
     uses_allocation = any(a.allocation_policy == "mission_priority" for a in arms)
     allocation = (allocation or load_allocation_config()) if uses_allocation else None
+    # Likewise the fill-finish lead-time prior, only when an arm sets a reserved share.
+    uses_reservation = any(a.fill_finish_reserved_share is not None for a in arms)
+    ff_reservation = (fill_finish_reservation or load_fill_finish_reservation_config()) if uses_reservation else None
     params = collect_parameters(axes, {a: library[a] for a in used_archetypes}, graph, twin, att, behaviour,
-                                allocation=allocation)
+                                allocation=allocation, fill_finish_reservation=ff_reservation)
     if assumption_set is not None:
         params = registered_parameters(params, assumption_set)
     if check_register:
@@ -700,7 +763,7 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
         "base_seed": base_seed, "axes": axes, "twin": twin, "att": att,
         "graph": graph, "archetypes": library, "observe_planner": observe_planner,
         "window_days": DEFAULT_WINDOW_DAYS, "behaviour": behaviour,
-        "policy": policy, "allocation": allocation,
+        "policy": policy, "allocation": allocation, "ff_reservation": ff_reservation,
     }
     strata_list = build_strata(axes) if sampling == "stratified" else []
     strata = {s["key"]: s for s in strata_list}
@@ -752,6 +815,8 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
     }
     if allocation is not None:  # only when an arm reads it, so other reports keep their bytes
         raw["allocation"] = json.loads(allocation.model_dump_json())
+    if ff_reservation is not None:  # only when an arm opts in, so default reports keep their bytes
+        raw["fill_finish_reservation"] = json.loads(ff_reservation.model_dump_json())
     if assumption_set is not None:  # only when a run opts in, so default reports keep their bytes
         raw["assumption_set"] = assumption_set.record(
             [p for p in params if p.startswith(f"assumption_set.{assumption_set.name}.")])
@@ -791,6 +856,9 @@ def arm_record(arm: ArmConfig, behaviour: BehaviourConfig) -> dict:
         record["allocation_policy"] = arm.allocation_policy
     if arm.lot_fill_finish_contention:  # written only when opted in, keeping default reports byte-identical
         record["lot_fill_finish_contention"] = True
+    if arm.fill_finish_reserved_share is not None:  # likewise written only when opted in
+        record["fill_finish_reserved_share"] = arm.fill_finish_reserved_share
+        record["fill_finish_lead_time_clock"] = arm.fill_finish_lead_time_clock
     return record
 
 
@@ -865,6 +933,8 @@ def assemble_report(raw: dict) -> dict:
     }
     if "allocation" in raw:  # mission_priority weights, recorded only when an arm used them
         report["config"]["allocation"] = raw["allocation"]
+    if "fill_finish_reservation" in raw:  # lead-time prior, recorded only when an arm set a reserved share
+        report["config"]["fill_finish_reservation"] = raw["fill_finish_reservation"]
     if "assumption_set" in raw:  # opt-in alternative assumptions, recorded only when used
         report["config"]["assumption_set"] = raw["assumption_set"]
         report["notice"] += (f" Run under the opt-in assumption set {raw['assumption_set']['name']!r} "
@@ -969,6 +1039,9 @@ def render_html(report: dict) -> str:
         gated = ", sites gated by the negotiation" if arm.get("negotiation_gates_sites") else ""
         if arm.get("allocation_policy"):
             gated += f", allocation policy {arm['allocation_policy']}"
+        if "fill_finish_reserved_share" in arm:  # opt-in only, so default pages keep their bytes
+            gated += (f", fill-finish reserved share {arm['fill_finish_reserved_share']:g} "
+                      f"(lead time from {arm['fill_finish_lead_time_clock']})")
         parts.append(f"<h2>{html.escape(arm['name'])} <small>{arm['node_count']} synthetic nodes{gated}</small></h2>")
         milestone_rows = []
         for name in sorted(k for k in m if k.startswith("days_to_")):
@@ -1056,6 +1129,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--lot-fill-finish-contention", action="store_true",
                         help="opt-in: follow-on lots also contend for fill-finish nodes (one lot at a time per node), "
                              "ordered by the active allocation policy")
+    parser.add_argument("--fill-finish-reserved-share", type=float, metavar="S",
+                        help="opt-in: run every arm with this expected share (0 to 1) of fill-finish nodes "
+                             "pre-reserved; the others wait an acquisition lead time once bound "
+                             "(simulation/fixtures/fill_finish_reservation.json; docs/literature-priors.md); "
+                             "default: each arm's own setting (all capacity treated as pre-reserved)")
+    parser.add_argument("--fill-finish-lead-time-clock", choices=FILL_FINISH_LEAD_TIME_CLOCKS,
+                        help="with a reserved share: start the lead time when the node is bound (binding, the "
+                             "default) or at Day 0 (arrival)")
     parser.add_argument("--assumption-set", metavar="NAME",
                         help="opt-in: run under a named alternative assumption set from "
                              "simulation/fixtures/assumption_sets/ (for example pandemic_observed; "
@@ -1081,6 +1162,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             arms = [a.model_copy(update={"allocation_policy": args.allocation_policy}) for a in arms]
         if args.lot_fill_finish_contention:
             arms = [a.model_copy(update={"lot_fill_finish_contention": True}) for a in arms]
+        if args.fill_finish_reserved_share is not None or args.fill_finish_lead_time_clock is not None:
+            update = {}
+            if args.fill_finish_reserved_share is not None:
+                update["fill_finish_reserved_share"] = args.fill_finish_reserved_share
+            if args.fill_finish_lead_time_clock is not None:
+                update["fill_finish_lead_time_clock"] = args.fill_finish_lead_time_clock
+            arms = [ArmConfig.model_validate(dict(a.model_dump(), **update)) for a in arms]
         register = load_register(args.register) if args.register else None
         aset = load_assumption_set(args.assumption_set) if args.assumption_set else None
         if args.ledger:
@@ -1117,6 +1205,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         gated = f", sites gated out mean {reach['sites_gated_out']['mean']}" if arm.get("negotiation_gates_sites") else ""
         if arm.get("allocation_policy"):
             gated += f", allocation policy {arm['allocation_policy']}"
+        if "fill_finish_reserved_share" in arm:
+            gated += (f", fill-finish reserved share {arm['fill_finish_reserved_share']:g} "
+                      f"(lead time from {arm['fill_finish_lead_time_clock']})")
         print(f"    reachable capacity mean {reach['mean']}{gated}")
         doses = arm["metrics"]["doses_by_day_100"]
         if "status" not in doses:

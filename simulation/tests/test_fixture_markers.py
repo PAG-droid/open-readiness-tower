@@ -23,6 +23,7 @@ SYNTHETIC_ONLY_FILES = {
     "behaviour_policy.json",
     "operating_policy.json",
     "allocation_policy.json",
+    "fill_finish_reservation.json",
 }
 ARCHETYPE_DIR = "archetypes"
 

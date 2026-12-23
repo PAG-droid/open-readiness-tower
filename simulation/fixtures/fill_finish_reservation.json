@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "synthetic_only": true,
+  "assumptions_note": "Opt-in prior of the fill-finish acquisition lead time: how long fill-finish capacity that was not reserved in advance takes to become usable for a first fill (contracting, due diligence, slot opening). Read only when a run sets a reserved share of fill-finish capacity (run_mc.py --fill-finish-reserved-share, or an arm's fill_finish_reserved_share). Triangular 30/60/150 days, the suggested prior of docs/literature-priors.md section 4 (grey literature: contract manufacturers taking about one to three months to start filling; reservation windows plus weeks of due diligence; reserved windows opening months after agreement). Illustrative and uncalibrated; not measured from any real manufacturer or programme. The default run treats every fill-finish node as pre-reserved and never reads this file.",
+  "acquisition_lead_time_days": {"dist": "triangular", "low": 30, "mode": 60, "high": 150}
+}
