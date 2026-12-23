@@ -2108,6 +2108,30 @@
       "value_sha256": "bfb6b74b648edddc6ec598d2cbe14f175c6ed6dd08f2dc55bf7bd66b867835c7"
     },
     {
+      "id": "decision_load.escalation_wait.sampled",
+      "kind": "escalation_wait_option",
+      "source": "Opt-in escalation-wait prior or sweep setting for the mock Day-0 exercise, used only when a run passes --escalation-wait sampled or --escalation-sweep (docs/decision-load.md). Prior informed by published analogues: docs/literature-priors.md section 2. Uncalibrated, calibrates nothing; not a measured escalation time or a property of any real response.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "d82f80846fd7814af7baee69f628f62c877d7f353f2b8c8bc98df7b910d06c47"
+    },
+    {
+      "id": "decision_load.escalation_wait.sweep_days",
+      "kind": "escalation_wait_option",
+      "source": "Opt-in escalation-wait prior or sweep setting for the mock Day-0 exercise, used only when a run passes --escalation-wait sampled or --escalation-sweep (docs/decision-load.md). Prior informed by published analogues: docs/literature-priors.md section 2. Uncalibrated, calibrates nothing; not a measured escalation time or a property of any real response.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "be08892259579b90f9b6e940bf4df313bdcfa7e04bbee33d949293af1cc66e0f"
+    },
+    {
+      "id": "decision_load.escalation_wait.sweep_draws",
+      "kind": "escalation_wait_option",
+      "source": "Opt-in escalation-wait prior or sweep setting for the mock Day-0 exercise, used only when a run passes --escalation-wait sampled or --escalation-sweep (docs/decision-load.md). Prior informed by published analogues: docs/literature-priors.md section 2. Uncalibrated, calibrates nothing; not a measured escalation time or a property of any real response.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "f5ca38f748a1d6eaf726b8a42fb575c3c71f1864a8143301782de13da2d9202b"
+    },
+    {
       "id": "decision_load.kind_groups",
       "kind": "decision_load_policy",
       "source": "Illustrative human decision-load envelope or triage-policy setting for the mock Day-0 exercise (a governance choice; docs/decision-load.md). Not a measured human limit.",

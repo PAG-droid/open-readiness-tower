@@ -2,6 +2,8 @@
 
     python simulation/day0/run_exercise.py --seed 7 --player simulation/fixtures/day0/players/careful.json
     python simulation/day0/run_exercise.py --seed 7 --team simulation/fixtures/day0/teams/platform_trusting.json
+    python simulation/day0/run_exercise.py --seed 7 --player simulation/fixtures/day0/players/careful.json \
+        --stress-burst --escalation-wait sampled
 
 Sequence (design Part VI 8.2):
 
@@ -27,7 +29,10 @@ Sequence (design Part VI 8.2):
    illustrative envelope and recorded with the outcome. A late or deferred
    decision on an item that unblocks an activity holds that activity back, and
    the same truth run is recomputed (``simulation/day0/decision_delay.py``), so
-   the outcome carries the days lost to decision delay.
+   the outcome carries the days lost to decision delay. A deferred item waits
+   the registered 14 days for escalation; ``--escalation-wait sampled`` draws
+   each deferred item's wait from the registered opt-in prior instead, and
+   ``--escalation-wait <days>`` takes one of the registered sweep values.
 6. After-action review (``simulation/day0/aar.py``): rebuild the record from the
    evidence record, reveal the truth, score the nine rubric dimensions,
    attribute each failure to a gap, and log findings as PROPOSED actions.
@@ -45,7 +50,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import sys
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "packages/schemas"), str(ROOT / "packages/fsm_engine")]
@@ -87,7 +92,7 @@ from simulation.day0.decision_load import (  # noqa: E402
     group_of,
     triage,
 )
-from simulation.day0.decision_delay import delayed_items, time_cost  # noqa: E402
+from simulation.day0.decision_delay import ESCALATION_STREAM, delayed_items, sampled_wait, time_cost  # noqa: E402
 from simulation.day0.team import (  # noqa: E402
     Actor,
     Team,
@@ -113,6 +118,38 @@ def _digest(value: object) -> str:
     return sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
+EscalationWaitChoice = Union[None, str, int]  # None or "fixed": registered default; "sampled"; or sweep days
+
+
+def escalation_setting(load_cfg: DecisionLoadConfig, choice: EscalationWaitChoice, seed: int,
+                       draw: int = 0) -> Tuple[Union[int, Callable[[str], int]], Optional[int], Optional[dict]]:
+    """(wait for ``delayed_items``, fixed days for the record, ``escalation_wait`` record block or None).
+
+    The default (``None`` or ``"fixed"``) is the registered ``decision_delay.deferred_wait_days`` and records
+    nothing new. ``"sampled"`` draws each deferred item's wait from the registered prior on its named stream of
+    ``RandomStreams(seed, draw)``. An integer must be one of the registered ``escalation_wait.sweep_days``.
+    """
+    default = load_cfg.decision_delay.deferred_wait_days
+    options = load_cfg.escalation_wait
+    if choice == "sampled":
+        if draw < 0:
+            raise ValueError("escalation draw must be non-negative")
+        return sampled_wait(options.sampled, seed, draw), None, {
+            "mode": "sampled", "prior": json.loads(options.sampled.model_dump_json()),
+            "register_id": "decision_load.escalation_wait.sampled", "rounding": "up to whole days",
+            "stream": f"{ESCALATION_STREAM}:<proposal_id>", "draw": draw, "default_days": default}
+    if draw:
+        raise ValueError("an escalation draw applies only to --escalation-wait sampled")
+    if choice in (None, "fixed"):
+        return default, default, None
+    if isinstance(choice, bool) or not isinstance(choice, int):
+        raise ValueError(f"escalation wait must be 'fixed', 'sampled' or whole days, not {choice!r}")
+    if choice not in options.sweep_days:
+        raise ValueError(f"escalation wait {choice} d is not a registered sweep value {options.sweep_days}")
+    return choice, choice, {"mode": "sweep", "days": choice,
+                            "register_id": "decision_load.escalation_wait.sweep_days", "default_days": default}
+
+
 def system_answer(graph, twin, sites: Sequence[str], known_shocks: Dict[str, float], sequence_day: int) -> dict:
     """What the control layer can say from attested information: expected durations, approved sites, known shocks."""
     expected = graph.model_copy(update={"activities": [a.model_copy(update={"duration": None}) for a in graph.activities]})
@@ -132,15 +169,19 @@ def system_answer(graph, twin, sites: Sequence[str], known_shocks: Dict[str, flo
 
 def run_exercise(cfg: ExerciseConfig, player: Actor, seed: int, ledger: Optional[EvidenceLedger] = None,
                  exercise_id: Optional[str] = None,
-                 load_cfg: Optional[DecisionLoadConfig] = None) -> Tuple[dict, dict, EvidenceLedger]:
+                 load_cfg: Optional[DecisionLoadConfig] = None, escalation_wait: EscalationWaitChoice = None,
+                 escalation_draw: int = 0) -> Tuple[dict, dict, EvidenceLedger]:
     """Play one exercise. Returns (record, hidden truth, ledger). The record is also on the ledger.
 
     ``player`` is one scripted player deciding for every role, or a ``Team`` (one player per accountable role).
+    ``escalation_wait`` and ``escalation_draw`` choose how long a deferred item waits for escalation
+    (``escalation_setting``); the default is the registered fixed wait and leaves the record unchanged.
     """
     ledger = ledger or EvidenceLedger()
     team = player if isinstance(player, Team) else None
     exercise_id = exercise_id or f"D0-{seed}-{actor_id(player)}"
     load_cfg = load_cfg or load_decision_load_config()
+    wait, wait_days, escalation = escalation_setting(load_cfg, escalation_wait, seed, escalation_draw)
     owners = load_owners()
     axes, twin, att, behaviour = load_axes(), load_twin_config(), load_attestation_config(), load_behaviour_config()
     graph, library = load_graph(twin.graph), load_archetypes()
@@ -250,9 +291,8 @@ def run_exercise(cfg: ExerciseConfig, player: Actor, seed: int, ledger: Optional
         decisions.update({pid: verdict for pid in ids})
     load = measure(slots, load_cfg, cfg.triage.policy, cfg.triage.enabled)
     # What the delays cost: hold the work each late decision unblocks, then re-run the same truth run.
-    wait = load_cfg.decision_delay.deferred_wait_days
     delay, timeline = time_cost(delayed_items(slots, burst, cfg, wait), undelayed, respond, sorted(load["roles"]),
-                                wait, DEFAULT_WINDOW_DAYS)
+                                wait_days, DEFAULT_WINDOW_DAYS, escalation)
 
     negotiation = reachable_capacity(nodes, draws, degraded, behaviour.default_envelope, rule_policy(behaviour),
                                      behaviour.agreement_window_days)
@@ -315,6 +355,16 @@ def run_exercise(cfg: ExerciseConfig, player: Actor, seed: int, ledger: Optional
     return reconstruct(ledger, exercise_id), truth, ledger
 
 
+def escalation_choice(text: str) -> EscalationWaitChoice:
+    """argparse type for ``--escalation-wait``: ``fixed``, ``sampled`` or whole days."""
+    if text in ("fixed", "sampled"):
+        return text
+    try:
+        return int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected fixed, sampled or whole days, not {text!r}") from None
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     from simulation.day0.aar import after_action, render_markdown
 
@@ -329,6 +379,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--policy", choices=POLICIES, help="burst triage policy (default: the config's)")
     parser.add_argument("--stress-burst", action="store_true",
                         help="replace the burst with simulation/fixtures/day0/stress_burst.json")
+    parser.add_argument("--escalation-wait", type=escalation_choice, default=None, metavar="fixed|sampled|DAYS",
+                        help="escalation wait of a deferred item: the registered fixed 14 days (default), a draw per "
+                             "item from the registered opt-in prior, or one of the registered sweep values")
+    parser.add_argument("--escalation-draw", type=int, default=0,
+                        help="replicate index of the escalation-wait stream, with --escalation-wait sampled")
     args = parser.parse_args(argv)
     cfg = load_config(args.config)
     player = load_team(args.team) if args.team else load_player(args.player)
@@ -340,7 +395,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.ledger.parent.mkdir(parents=True, exist_ok=True)
     ledger = EvidenceLedger(args.ledger) if args.ledger else EvidenceLedger()
     try:
-        record, truth, ledger = run_exercise(cfg, player, args.seed, ledger)
+        record, truth, ledger = run_exercise(cfg, player, args.seed, ledger, escalation_wait=args.escalation_wait,
+                                             escalation_draw=args.escalation_draw)
         aar = after_action(ledger, record["exercise_id"], truth, cfg)
     finally:
         ledger.close()

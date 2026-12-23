@@ -88,7 +88,9 @@ when the decision gates work, the simulated response waits for it.
   first lot from the outcome, so policies could not be compared in days and the
   cost would depend on the horizon rather than on the decision. Treating the
   item as declined would let a policy cut its decision count with no time cost,
-  which is the blind spot this measure exists to remove.
+  which is the blind spot this measure exists to remove. The 14 days can be
+  replaced for sensitivity, never by default; see
+  [Escalation-wait sensitivity](#escalation-wait-sensitivity).
 - **What is recorded.** The outcome row carries the delayed response (first GMP
   lot, EUA dossier, illustrative doses by day 100) and a `decision_delay` block:
   the same figures without decision delay, days lost on the first GMP lot in
@@ -174,6 +176,69 @@ arrival under every policy in both runs. Human-decision-quality and the verdict
 do not change with the policy here: the careful player passes, the trusting
 and rubber-stamp players fail on their gate-1 decisions.
 
+## Escalation-wait sensitivity
+
+The 14-day escalation wait is a single, weakly supported number
+([literature priors](literature-priors.md#2-escalation-wait-for-a-deferred-decision)),
+and the exercise is a single seeded run, so the days a deferred item costs are
+reported against a range of waits as well. Two opt-in options exist; neither
+changes a default output.
+
+- **Sampled wait.** `--escalation-wait sampled` on `run_exercise.py` and
+  `compare_triage.py` draws each deferred item's wait from a triangular
+  7/14/30-day prior (`decision_load.escalation_wait.sampled`, registered,
+  uncalibrated), rounded up to whole days. The prior follows the operational
+  early-response analogue in the literature note (median about a week, upper
+  quartile about two weeks, a tail to about a month). Each deferred item draws
+  on its own named stream, `day0:escalation_wait:<proposal id>` of
+  `RandomStreams(seed, draw)`; `--escalation-draw K` picks the replicate. The
+  world (federation, scenario, durations) is always drawn from replicate 0 of
+  the seed, so a different draw changes only the escalation waits, and draw
+  `K` gives an item the same wait under every policy and player (common
+  random numbers). The record's `decision_delay` block then carries
+  `escalation_wait` (mode, prior, draw) and `deferred_wait_days` is null;
+  each item row keeps its own drawn delay.
+- **Sweep.** `compare_triage.py --escalation-sweep` runs the careful player
+  under `priority_cap` and `per_role_daily_cap` (the policies that defer or
+  delay burst items) at each registered fixed wait
+  (`decision_load.escalation_wait.sweep_days`: 7, 14, 30 and 90 days) and
+  over the registered number of sampled draws
+  (`decision_load.escalation_wait.sweep_draws`: 20), and writes
+  `artifacts/day0/escalation_sweep*.{json,md}`. The 90-day point stands for
+  the contested-governance tail the literature note describes (decisions
+  needing cross-organisation or political sign-off); it is a sweep value
+  only, not part of the sampled prior. `run_exercise.py --escalation-wait
+  DAYS` accepts only those registered sweep values.
+
+```bash
+python simulation/day0/compare_triage.py --seed 7 --stress-burst --escalation-sweep
+```
+
+Seed 7, stress burst, careful player (undelayed first GMP lot day 95.5,
+1000 illustrative doses by day 100). Sampled rows give the mean (median,
+min-max) over 20 draws:
+
+| Policy | Deferred / delayed items | Escalation wait | Days lost | First GMP lot, day | Doses by day 100 | First lot by day 100 |
+| --- | --- | --- | --- | --- | --- | --- |
+| priority_cap | 4 / 0 | 7 d | 7 | 102.5 | 0 | no |
+| priority_cap | 4 / 0 | 14 d (default) | 14 | 109.5 | 0 | no |
+| priority_cap | 4 / 0 | 30 d | 30 | 125.5 | 0 | no |
+| priority_cap | 4 / 0 | 90 d | past horizon | none by day 180 | 0 | no |
+| priority_cap | 4 / 0 | sampled 7/14/30, 20 draws | 16.2 (median 15, 10-24) | 111.7 (median 110.5, 105.5-119.5) | 0 | 0 of 20 |
+| per_role_daily_cap | 0 / 2 | 7, 14, 30 or 90 d | 1 | 96.5 | 1000 | yes |
+| per_role_daily_cap | 0 / 2 | sampled 7/14/30, 20 draws | 1 in every draw | 96.5 | 1000 | 20 of 20 |
+
+Under the global cap the deferred batch-record revision gates the GMP lot
+release on the critical path, so every day of escalation wait is a day lost:
+the cost scales one for one with the wait, and at 90 days the first lot
+leaves the 180-day horizon. Even the shortest wait in the range (7 days)
+pushes the first lot past day 100. The per-role cap defers nothing, so its
+one lost day (the rolled-over shift-pattern decision) does not depend on the
+escalation wait at all. The ranking of the two policies on this burst is the
+same at every wait; the size of the gap is set by the assumed wait. In the
+standard burst the global cap defers only items that unblock no modelled
+work, and neither policy loses a day at any wait.
+
 ## Trade-offs
 
 - **Global priority cap** keeps the number of decisions low but is blind to
@@ -202,6 +267,11 @@ and rubber-stamp players fail on their gate-1 decisions.
   model has no per-item lead time, and each item gates at most one activity.
 - The 14-day escalation wait for deferred items is an illustrative,
   uncalibrated stand-in for an escalation path the exercise does not model.
+  The sampled 7/14/30-day prior and the sweep values are informed by
+  analogues (operational early response, high-level governance decisions),
+  not by measured manufacturing or allocation decisions, and the sampled
+  draws vary only the wait, not the world: they show sensitivity to one
+  assumption, not uncertainty in the outcome.
 - Only timing costs days: a declined item does not block or alter the
   simulated work, and follow-on lots are never gated by a decision.
 - Priorities, relevance and the activity each item unblocks are

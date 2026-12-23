@@ -14,7 +14,8 @@ Each modelling input is split into parameters with stable ids:
 - ``operating_policy.<field>``: the illustrative operating-state policy.
 - ``allocation.<field>``: inputs of the site-allocation policies between programmes (mission weights).
 - ``decision_load.<field>``: the mock Day-0 decision-load envelope and triage-policy settings, and
-  ``decision_load.decision_delay``: the assumption that costs a deferred decision in simulated days.
+  ``decision_load.decision_delay``: the assumption that costs a deferred decision in simulated days, and
+  ``decision_load.escalation_wait.*``: its opt-in sampled prior and the escalation-sweep settings.
 - ``authorisation.<field>``: inputs of the opt-in authorisation step (reference review, reliance
   archetypes, reporting window); used only by runs that switch the step on.
 - ``assumption_set.<set>.<id>``: an opt-in alternative value for parameter ``<id>`` from a named
@@ -64,7 +65,7 @@ META_KEYS = {"schema_version", "synthetic_only", "assumptions_note", "note", "ar
 
 Kind = Literal["scenario_axis", "partner_archetype", "activity_graph", "twin_config", "attestation_config",
                "behaviour_policy", "operating_policy", "allocation_policy", "decision_load_policy",
-               "decision_delay_assumption", "assumption_set", "authorisation_step"]
+               "decision_delay_assumption", "escalation_wait_option", "assumption_set", "authorisation_step"]
 Calibration = Literal["uncalibrated", "expert_reviewed", "calibrated_against_pilot"]
 
 DEFAULT_SOURCE = {
@@ -78,6 +79,7 @@ DEFAULT_SOURCE = {
     "allocation_policy": "Illustrative input of a site-allocation policy between competing programmes (a governance choice; docs/allocation-policies.md). Not a recommendation or a property of any real programme.",
     "decision_load_policy": "Illustrative human decision-load envelope or triage-policy setting for the mock Day-0 exercise (a governance choice; docs/decision-load.md). Not a measured human limit.",
     "decision_delay_assumption": "Illustrative assumption for costing late or deferred decisions in the mock Day-0 exercise (docs/decision-load.md). Not a measured escalation time or a property of any real response.",
+    "escalation_wait_option": "Opt-in escalation-wait prior or sweep setting for the mock Day-0 exercise, used only when a run passes --escalation-wait sampled or --escalation-sweep (docs/decision-load.md). Prior informed by published analogues: docs/literature-priors.md section 2. Uncalibrated, calibrates nothing; not a measured escalation time or a property of any real response.",
     "authorisation_step": "Illustrative input of the opt-in authorisation step (simulation/twin/authorisation.py), used only when a run passes --authorisation-step. Review-time prior informed by docs/literature-priors.md section 5. Uncalibrated; not a property of any real regulator or programme.",
     "assumption_set": "Opt-in alternative value from a named assumption set (simulation/fixtures/assumption_sets/), used only when a run passes --assumption-set. Rationale and published sources: docs/literature-priors.md. Informs a prior only; uncalibrated, calibrates nothing, and not measured from any real partner, regulator or programme.",
 }
@@ -254,7 +256,8 @@ def collect_parameters(
             add("allocation." + ".".join(path), "allocation_policy", value)
     if decision_load is not None:
         for path, value in _leaves(_dump(decision_load), ()):
-            kind: Kind = "decision_delay_assumption" if path[0] == "decision_delay" else "decision_load_policy"
+            kind: Kind = {"decision_delay": "decision_delay_assumption",
+                          "escalation_wait": "escalation_wait_option"}.get(path[0], "decision_load_policy")
             add("decision_load." + ".".join(path), kind, value)
     if authorisation is not None:
         for path, value in _leaves(_dump(authorisation), ()):
