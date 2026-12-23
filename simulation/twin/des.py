@@ -86,6 +86,13 @@ Critical-path activities from an ``ActivityGraph`` run over the clock:
   re-runs the start check. The mock Day-0 exercise uses this to push back work
   whose unblocking decision triage delayed (``simulation/day0/decision_delay.py``).
   Without holds no event is added and the run is unchanged.
+- Authorisation step (``authorisation``, opt-in; None by default and in every
+  default Monte-Carlo run): when a programme's EUA dossier is ready, the bound
+  site's authority reviews it and the milestone ``days_to_authorisation`` is
+  reached at dossier plus the site's sampled ``review_time_days``; for a
+  reliance archetype only after a programme-level reference authorisation
+  (``reference_authorisation`` event). See ``simulation/twin/authorisation.py``.
+  Off, no event is added and the run is unchanged.
 - The run stops at the first event after ``until_day``.
 
 Weekly observations call the existing planner on the attested states over a
@@ -123,7 +130,7 @@ DEFAULT_ALLOCATION_CONFIG = ROOT / "simulation/fixtures/allocation_policy.json"
 GRAPHS_DIR = ROOT / "simulation/fixtures/activity_graphs"
 
 PRIORITY = {"activity_finish": 0, "recovery": 1, "shock": 2, "arrival": 3, "sequence_available": 4, "status_update": 5,
-            "observation": 6, "hold_release": 7}
+            "observation": 6, "hold_release": 7, "reference_authorisation": 8, "authorisation": 9}
 STATUS_RANK = {"AVAILABLE": 0, "UNKNOWN": 1, "UNAVAILABLE": 2}
 MAX_PROGRAMMES = 5
 
@@ -390,12 +397,23 @@ class _Programme:
         self.request_since: Optional[float] = None
         # Day its next follow-on lot became ready (lot_fill_finish_contention only).
         self.lot_request_since: Optional[float] = None
+        # Authorisation day (opt-in authorisation step only).
+        self.authorised: Optional[float] = None
 
 
 class _Run:
     def __init__(self, scenario, nodes, draws, graph, twin, att, streams, extra_shocks, observe_planner,
                  programmes=1, platforms=None, allocation_policy=DEFAULT_ALLOCATION_POLICY, allocation=None,
-                 activity_holds=None, lot_fill_finish_contention=False):
+                 activity_holds=None, lot_fill_finish_contention=False,
+                 authorisation=None):
+        # Opt-in authorisation step (simulation/twin/authorisation.py); None adds no event.
+        self.authorisation = authorisation
+        self.dossier_activity = None
+        if authorisation is not None:
+            from simulation.twin.authorisation import FROM_MILESTONE
+            self.dossier_activity = graph.milestones.get(FROM_MILESTONE)
+            if self.dossier_activity is None:
+                raise ValueError(f"the authorisation step needs milestone {FROM_MILESTONE} in graph {graph.graph_id}")
         if allocation_policy not in ALLOCATION_POLICIES:
             raise ValueError(f"unknown allocation policy {allocation_policy!r}; choose from {list(ALLOCATION_POLICIES)}")
         if allocation_policy == "mission_priority" and allocation is None:
@@ -819,7 +837,38 @@ class _Run:
             self.ff_holder.pop(p.ff_node, None)
         if aid == self.first_lot_activity and self.twin.lots_modelled and p.site_node and p.ff_node:
             self.record_lot(p, day)
+        if aid == self.dossier_activity:
+            self.start_authorisation(p, day)
         return True
+
+    # -- opt-in authorisation step ----------------------------------------------
+    def start_authorisation(self, p: _Programme, day):
+        """The dossier is ready: the bound site's authority reviews it, directly or by reliance."""
+        from simulation.twin.authorisation import RELIANCE, reference_stream
+        if p.site_node is None:
+            self.log(day, "authorisation_review", p.prefix + "-", "no bound site: no authorising pathway")
+            return
+        if self.authorisation.pathway(self.nodes[p.site_node].archetype) == RELIANCE:
+            rng = self.streams.stream(reference_stream(p.index))
+            review = self.authorisation.reference_review_time_days.sample(rng)
+            self.log(day, "authorisation_review", p.prefix + "reference_authority",
+                     f"independent first review {review:.2f} d; {p.site_node}'s authority relies on it")
+            self.push(day + review, "reference_authorisation", programme=p.index)
+        else:
+            review = self.draws[p.site_node].review_time_days
+            self.log(day, "authorisation_review", p.prefix + p.site_node, f"independent first review {review:.2f} d")
+            self.push(day + review, "authorisation", programme=p.index)
+
+    def authorisation_event(self, day, kind, index):
+        p = self.programmes[index]
+        if kind == "reference_authorisation":
+            review = self.draws[p.site_node].review_time_days
+            self.log(day, "reference_authorisation", p.prefix + "reference_authority",
+                     f"reliance review {review:.2f} d at {p.site_node}'s authority")
+            self.push(day + review, "authorisation", programme=index)
+        else:
+            p.authorised = day
+            self.log(day, "authorisation", p.prefix + p.site_node, "authorised (simulated)")
 
     def subject(self, key: Tuple[int, str]) -> str:
         return self.programmes[key[0]].prefix + key[1]
@@ -911,6 +960,8 @@ class _Run:
                 self.status_update(day, payload["node"])
             elif kind == "hold_release":
                 self.log(day, "hold_release", payload["activity"], "decision hold lifted")
+            elif kind in ("reference_authorisation", "authorisation"):
+                self.authorisation_event(day, kind, payload["programme"])
             elif kind == "observation":
                 self.check_gaps(day)
                 self.observe(day)
@@ -982,9 +1033,16 @@ class _Run:
     def wait_days(self, total: float, since: Optional[float]) -> float:
         return total + (self.twin.until_day - since if since is not None else 0.0)
 
+    def milestones(self, p: _Programme) -> Dict[str, Optional[float]]:
+        out = {name: p.finished.get(target) for name, target in self.graph.milestones.items()}
+        if self.authorisation is not None:
+            from simulation.twin.authorisation import MILESTONE
+            out[MILESTONE] = p.authorised
+        return dict(sorted(out.items()))
+
     def timeline(self) -> Timeline:
         p = self.programmes[0]
-        milestones = {name: p.finished.get(target) for name, target in sorted(self.graph.milestones.items())}
+        milestones = self.milestones(p)
         return Timeline(
             scenario_id=self.scenario.scenario_id,
             seed=self.streams.base_seed,
@@ -1014,7 +1072,7 @@ class _Run:
                 fill_finish_node=p.ff_node,
                 lot_interval_days=p.lot_interval,
                 lots=[LotRecord(**lot) for lot in p.lots],
-                milestones={name: p.finished.get(target) for name, target in sorted(self.graph.milestones.items())},
+                milestones=self.milestones(p),
                 activities={a: ActivityRecord(**r) for a, r in p.records.items()},
                 blockers=self.blockers(p),
                 contention_wait_days=self.wait_days(p.setup_wait, p.setup_since),
@@ -1044,17 +1102,19 @@ def simulate_response(
     extra_shocks: Sequence[OfflineWindow] = (),
     observe_planner: bool = True,
     activity_holds: Optional[Mapping[str, float]] = None,
+    authorisation=None,
 ) -> Timeline:
     """Run one simulated response. ``extra_shocks`` are injects beyond the scenario's schedule.
 
     ``activity_holds`` maps an activity to the earliest day it may start (a decision hold); None or
-    empty leaves the run exactly as before.
+    empty leaves the run exactly as before. ``authorisation`` (an ``AuthorisationConfig``; opt-in)
+    adds the ``days_to_authorisation`` milestone; None leaves the run exactly as before.
     """
     missing = sorted(set(n.id for n in nodes) - set(draws))
     if missing:
         raise ValueError(f"missing parameter draws for {missing}")
     return _Run(scenario, nodes, draws, graph, twin, att, streams, extra_shocks, observe_planner,
-                activity_holds=activity_holds).run().timeline()
+                activity_holds=activity_holds, authorisation=authorisation).run().timeline()
 
 
 def simulate_programmes(
@@ -1072,6 +1132,7 @@ def simulate_programmes(
     allocation_policy: str = DEFAULT_ALLOCATION_POLICY,
     allocation: Optional[AllocationConfig] = None,
     lot_fill_finish_contention: bool = False,
+    authorisation=None,
 ) -> NetworkTimeline:
     """Run ``programmes`` programmes competing for the same nodes.
 
@@ -1083,7 +1144,8 @@ def simulate_programmes(
     follow-on lots also contend for their bound fill-finish node (one lot at a
     time per node) and waiting lots are ordered by ``allocation_policy``.
     With one programme the result carries exactly the run ``simulate_response``
-    gives, under every policy.
+    gives, under every policy. ``authorisation`` (opt-in) adds each programme's
+    ``days_to_authorisation`` milestone, with its own reference-review stream.
     """
     if not 1 <= programmes <= MAX_PROGRAMMES:
         raise ValueError(f"programmes must be between 1 and {MAX_PROGRAMMES}")
@@ -1095,7 +1157,8 @@ def simulate_programmes(
     return _Run(scenario, nodes, draws, graph, twin, att, streams, extra_shocks, observe_planner,
                 programmes=programmes, platforms=platforms, allocation_policy=allocation_policy,
                 allocation=allocation,
-                lot_fill_finish_contention=lot_fill_finish_contention).run().network_timeline()
+                lot_fill_finish_contention=lot_fill_finish_contention,
+                authorisation=authorisation).run().network_timeline()
 
 
 def main(argv: Sequence[str] | None = None) -> int:

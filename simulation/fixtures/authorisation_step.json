@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "synthetic_only": true,
+  "assumptions_note": "Illustrative inputs of the opt-in authorisation step (simulation/twin/authorisation.py; docs/literature-priors.md section 5). The bound site's archetype review time counts. By default every archetype runs an independent first review, so the step reproduces the dossier day plus the bound site's sampled review time. reference_review_time_days is the programme-level reference authority's independent first review, used only for archetypes listed in reliance_archetypes; it reuses the literature-informed prior for a first emergency review. window_days is a reporting threshold, not a target. Uncalibrated; not a property of any real regulator or programme.",
+  "reference_review_time_days": {"dist": "triangular", "low": 15, "mode": 22, "high": 60},
+  "reliance_archetypes": [],
+  "window_days": 120
+}
