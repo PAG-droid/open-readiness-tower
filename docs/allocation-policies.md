@@ -121,6 +121,14 @@ Readings, all within this simulated, uncalibrated model:
 - **The rule rarely binds.** A policy changed some programme's milestone in
   only 14 to 33 of 280 replicates per arm. Most of the time, requests do not
   coincide, and a programme ready earlier binds earlier under every rule.
+- **Follow-on lot fill-finish contention widens the policy trade-off on lot
+  waits.** With `lot_fill_finish_contention` enabled for two programmes on the
+  4-node arm (base seed 7, 56 stratified replicates, no early stop),
+  `fixed_priority` puts most of the follow-on lot waiting on the
+  lower-priority programme (mean 28.9 days for P2 against 6.7 days for P1),
+  whereas `first_ready` splits it more evenly (19.1 days for P1 against 16.5
+  days for P2); mean total illustrative doses by day 100 fall about 2.9 %
+  (from 7,360 to 7,149) versus the default with the option off.
 
 ## Caveats
 
