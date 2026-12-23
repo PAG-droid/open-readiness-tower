@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Contributor process: claiming rules (comment, maintainer assigns, one claim at a
+  time, claims lapse after seven days), three task levels (`good first issue`,
+  `intermediate`, `design discussion`) and a Contributors list in
+  CONTRIBUTING.md; README points to both. Six new issues (#103-#108) listed in
+  `docs/starter-issues-simulation.md`.
 - Apply the escalation-wait prior from `docs/literature-priors.md` as an opt-in
   option of the mock Day-0 exercise. The default stays a fixed 14-day wait for a
   deferred, never-decided item, and default records, after-action reviews and
