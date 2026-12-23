@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add opt-in follow-on lot fill-finish contention between competing programmes
+  (`lot_fill_finish_contention`, off by default on `simulate_programmes`,
+  `ArmConfig`, `des.py --lot-fill-finish-contention`, and
+  `run_mc.py --lot-fill-finish-contention`). When enabled, each follow-on lot
+  holds its bound fill-finish node exclusively for its lot interval (one lot at
+  a time per node, no pre-emption), waiting lots are ordered by the active
+  allocation policy, and waits are recorded in `lot_contention_wait_days` and
+  horizon blockers. Default runs, published artefacts and existing Monte-Carlo
+  reports remain byte-identical.
 - Cost decision delay in simulated days in the mock Day-0 exercise
   (`simulation/day0/decision_delay.py`; `docs/decision-load.md`). Each burst
   item may name the activity its decision unblocks (`unblocks`). A decision

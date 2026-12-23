@@ -35,7 +35,10 @@ Out of scope: pre-emption (taking a node back from a programme mid-campaign)
 and reservation (holding a node idle for a programme not yet ready). Both
 change what "held" means and would need their own tests; they are not
 modelled. Follow-on lots after the first GMP lot alternate on a shared site,
-fewest lots first, under every policy.
+fewest lots first, under every policy by default; when opt-in
+`lot_fill_finish_contention` is enabled (`--lot-fill-finish-contention`),
+follow-on lots also contend one at a time per fill-finish node and waiting
+lots are ordered by the same active allocation policy.
 
 ## How the comparison is run
 

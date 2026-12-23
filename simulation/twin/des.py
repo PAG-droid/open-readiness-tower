@@ -46,8 +46,13 @@ Critical-path activities from an ``ActivityGraph`` run over the clock:
   then attested status, fit and id as above; with nothing free the programme
   waits and reports a contention blocker. Set-up work goes before follow-on
   lots on a freed site; lots on a shared site alternate, fewest lots first.
-  Follow-on lots share fill-finish nodes (filling a lot is a fraction of the
-  interval). Programme 1 draws durations from the original streams, later ones
+  By default follow-on lots share fill-finish nodes (filling a lot is a
+  fraction of the interval). With ``lot_fill_finish_contention=True`` (opt-in,
+  off by default), each follow-on lot also holds its bound fill-finish node
+  exclusively for its lot interval (one lot at a time per node, symmetric to
+  ``lot_at_site``; no pre-emption of an in-flight lot by a set-up fill step,
+  and waiting follow-on lots are ordered by the active ``allocation_policy``).
+  Programme 1 draws durations from the original streams, later ones
   from ``programme:<n>:duration:<activity>``.
 - Who binds a contested node first is an explicit *allocation policy*
   (``allocation_policy``; see ``ALLOCATION_POLICIES``), applied whenever
@@ -383,18 +388,21 @@ class _Programme:
         self.lot_since: Optional[float] = None
         # Day its pending site or fill-finish request became ready (allocation policies only).
         self.request_since: Optional[float] = None
+        # Day its next follow-on lot became ready (lot_fill_finish_contention only).
+        self.lot_request_since: Optional[float] = None
 
 
 class _Run:
     def __init__(self, scenario, nodes, draws, graph, twin, att, streams, extra_shocks, observe_planner,
                  programmes=1, platforms=None, allocation_policy=DEFAULT_ALLOCATION_POLICY, allocation=None,
-                 activity_holds=None):
+                 activity_holds=None, lot_fill_finish_contention=False):
         if allocation_policy not in ALLOCATION_POLICIES:
             raise ValueError(f"unknown allocation policy {allocation_policy!r}; choose from {list(ALLOCATION_POLICIES)}")
         if allocation_policy == "mission_priority" and allocation is None:
             raise ValueError("the mission_priority policy needs an AllocationConfig with mission_priority_weights")
         self.allocation_policy = allocation_policy
         self.allocation = allocation
+        self.lot_fill_finish_contention = bool(lot_fill_finish_contention)
         self.scenario, self.graph, self.twin, self.att = scenario, graph, twin, att
         self.nodes = {n.id: n for n in nodes}
         self.draws = draws
@@ -432,6 +440,7 @@ class _Run:
         self.site_holder: Dict[str, int] = {}
         self.ff_holder: Dict[str, int] = {}
         self.lot_at_site: Dict[str, int] = {}
+        self.lot_at_ff: Dict[str, int] = {}
         for activity in graph.activities:
             if self.site_bound(activity) and self.ff_bound(activity):
                 raise ValueError(f"activity {activity.activity_id} cannot need both a site and a fill-finish node")
@@ -533,7 +542,12 @@ class _Run:
         free = [n for n in candidates if not self.held_by_other(self.ff_holder, n, p)]
         if not free:
             return None  # contention: every eligible fill-finish node is held by another programme
-        p.ff_node = sorted(free, key=lambda n: (STATUS_RANK[self.attested[n].status], n))[0]
+        if self.lot_fill_finish_contention:
+            p.ff_node = sorted(free, key=lambda n: (
+                STATUS_RANK[self.attested[n].status], int(self.held_by_other(self.lot_at_ff, n, p)), n
+            ))[0]
+        else:
+            p.ff_node = sorted(free, key=lambda n: (STATUS_RANK[self.attested[n].status], n))[0]
         self.ff_holder[p.ff_node] = p.index
         self.log(day, "fill_finish_binding", p.ff_node,
                  f"{p.prefix}chosen on attested status {self.attested[p.ff_node].status}")
@@ -616,6 +630,56 @@ class _Run:
                 keys[p.index] = (0, -delay, since, 0, 0, p.index)
         return sorted(self.programmes, key=lambda q: keys[q.index])
 
+    def pending_lot(self, p: _Programme) -> bool:
+        """True when p has released its first GMP lot and is ready to start its next follow-on lot."""
+        return (
+            self.twin.lots_modelled
+            and bool(p.lots)
+            and p.site_node is not None
+            and p.ff_node is not None
+            and not any(k[0] == p.index and k[1].startswith("lot:") for k in self.running)
+        )
+
+    def lot_order(self, day) -> List[_Programme]:
+        """Order in which programmes try to start follow-on lots under the active allocation policy.
+
+        Used only when ``lot_fill_finish_contention`` is enabled; otherwise the
+        original fewest-lots-first alternation applies.
+        """
+        if len(self.programmes) == 1:
+            return self.programmes
+        inf = float("inf")
+        keys = {}
+        for p in self.programmes:
+            if not self.pending_lot(p):
+                p.lot_request_since = None
+                keys[p.index] = (1, inf, inf, inf, inf, p.index)
+                continue
+            if p.lot_request_since is None:
+                p.lot_request_since = day
+            since = p.lot_request_since
+            if self.allocation_policy == "fixed_priority":
+                keys[p.index] = (0, p.index, 0, 0, 0, p.index)
+            elif self.allocation_policy == "first_ready":
+                keys[p.index] = (0, since, 0, 0, 0, p.index)
+            elif self.allocation_policy == "mission_priority":
+                keys[p.index] = (0, -self.allocation.weight(p.index + 1), since, 0, 0, p.index)
+            elif self.allocation_policy == "fewest_options":
+                eligible = self.eligible_fill_finish(p)
+                free = sum(
+                    1 for n in eligible
+                    if not self.held_by_other(self.ff_holder, n, p)
+                    and not self.held_by_other(self.lot_at_ff, n, p)
+                )
+                keys[p.index] = (0, free, len(eligible), since, 0, p.index)
+            else:  # most_delayed: total contention days lost so far (set-up + lot, closed + open)
+                delay = (
+                    p.setup_wait + (day - p.setup_since if p.setup_since is not None else 0.0)
+                    + p.lot_wait + (day - p.lot_since if p.lot_since is not None else 0.0)
+                )
+                keys[p.index] = (0, -delay, since, 0, 0, p.index)
+        return sorted(self.programmes, key=lambda q: keys[q.index])
+
     # -- activity engine -----------------------------------------------------
     def try_start(self, day):
         setup_blocked, lot_blocked = set(), set()
@@ -648,6 +712,9 @@ class _Run:
                         if not p.ff_choice_failed:
                             setup_blocked.add(p.index)
                         continue
+                    if self.lot_fill_finish_contention and self.held_by_other(self.lot_at_ff, node_id, p):
+                        setup_blocked.add(p.index)  # fill-finish node finishes another programme's lot first
+                        continue
                     if self.offline(node_id):
                         continue  # pending: the fill-finish node is truly down
                 duration = self.duration(p, activity, scale_node)
@@ -658,8 +725,14 @@ class _Run:
                 self.log(day, "activity_start", p.prefix + aid,
                          f"{duration:.2f} d" + (f" at {node_id}" if node_id else ""))
                 self.push(day + duration, "activity_finish", programme=p.index, activity=aid, version=0)
-        # Follow-on lots: a programme that has waited for fewer lots goes first.
-        for p in sorted(self.programmes, key=lambda q: (len(q.lots), q.index)):
+        # Follow-on lots: opt-in fill-finish contention uses the active allocation policy;
+        # otherwise a programme with fewer lots goes first.
+        lot_candidates = (
+            self.lot_order(day)
+            if self.lot_fill_finish_contention
+            else sorted(self.programmes, key=lambda q: (len(q.lots), q.index))
+        )
+        for p in lot_candidates:
             self.try_start_lot(p, day, lot_blocked)
         if len(self.programmes) > 1:
             for p in self.programmes:
@@ -702,6 +775,12 @@ class _Run:
                 or self.held_by_other(self.lot_at_site, p.site_node, p)):
             blocked.add(p.index)
             return
+        if self.lot_fill_finish_contention and (
+            self.held_by_other(self.ff_holder, p.ff_node, p)
+            or self.held_by_other(self.lot_at_ff, p.ff_node, p)
+        ):
+            blocked.add(p.index)
+            return
         nodes = (p.site_node, p.ff_node) if p.ff_node != p.site_node else (p.site_node,)
         if any(self.offline(n) for n in nodes):
             return
@@ -713,6 +792,9 @@ class _Run:
                                         "remaining": p.lot_interval, "resumed_at": day, "version": 0,
                                         "paused_since": None}
         self.lot_at_site[p.site_node] = p.index
+        if self.lot_fill_finish_contention:
+            self.lot_at_ff[p.ff_node] = p.index
+            p.lot_request_since = None
         self.push(day + p.lot_interval, "activity_finish", programme=p.index, activity=key, version=0)
 
     def finish(self, day, index, aid, version):
@@ -723,6 +805,8 @@ class _Run:
         p = self.programmes[index]
         if aid.startswith("lot:"):
             self.lot_at_site.pop(p.site_node, None)
+            if self.lot_fill_finish_contention:
+                self.lot_at_ff.pop(p.ff_node, None)
             self.record_lot(p, day)
             return True
         p.finished[aid] = day
@@ -869,6 +953,9 @@ class _Run:
                                   f"{len(self.eligible_fill_finish(p))} eligible held by other programmes)")
                     elif p.ff_node is None:
                         reason = f"no eligible fill-finish node for {p.platform.value}"
+                    elif self.lot_fill_finish_contention and self.held_by_other(self.lot_at_ff, p.ff_node, p):
+                        reason = (f"waiting for fill-finish node {p.ff_node} (contention: running programme "
+                                  f"P{self.lot_at_ff[p.ff_node] + 1}'s lot)")
                     else:
                         reason = f"waiting for fill-finish node {p.ff_node} (offline)"
                 elif aid in self.gated and not self.sequence_released:
@@ -877,10 +964,19 @@ class _Run:
                     reason = "not started"
                 blockers.append(f"{aid}: {reason}")
         if p.lot_since is not None:
-            others = sorted({h for h in (self.site_holder.get(p.site_node), self.lot_at_site.get(p.site_node))
-                             if h is not None and h != p.index})
-            blockers.append(f"follow-on lots: waiting for site {p.site_node} (contention: held by programme "
-                            + ", ".join(f"P{h + 1}" for h in others) + ")")
+            site_others = sorted({h for h in (self.site_holder.get(p.site_node), self.lot_at_site.get(p.site_node))
+                                  if h is not None and h != p.index})
+            if site_others:
+                blockers.append(f"follow-on lots: waiting for site {p.site_node} (contention: held by programme "
+                                + ", ".join(f"P{h + 1}" for h in site_others) + ")")
+            if self.lot_fill_finish_contention:
+                ff_others = sorted({h for h in (self.ff_holder.get(p.ff_node), self.lot_at_ff.get(p.ff_node))
+                                    if h is not None and h != p.index})
+                if ff_others:
+                    blockers.append(
+                        f"follow-on lots: waiting for fill-finish node {p.ff_node} (contention: held by programme "
+                        + ", ".join(f"P{h + 1}" for h in ff_others) + ")"
+                    )
         return blockers
 
     def wait_days(self, total: float, since: Optional[float]) -> float:
@@ -975,6 +1071,7 @@ def simulate_programmes(
     observe_planner: bool = True,
     allocation_policy: str = DEFAULT_ALLOCATION_POLICY,
     allocation: Optional[AllocationConfig] = None,
+    lot_fill_finish_contention: bool = False,
 ) -> NetworkTimeline:
     """Run ``programmes`` programmes competing for the same nodes.
 
@@ -982,6 +1079,9 @@ def simulate_programmes(
     ``allocation_policy`` decides who binds a contested node first (see
     ``ALLOCATION_POLICIES``); ``mission_priority`` reads its weights from
     ``allocation`` (default: ``simulation/fixtures/allocation_policy.json``).
+    When ``lot_fill_finish_contention`` is True (opt-in, default False),
+    follow-on lots also contend for their bound fill-finish node (one lot at a
+    time per node) and waiting lots are ordered by ``allocation_policy``.
     With one programme the result carries exactly the run ``simulate_response``
     gives, under every policy.
     """
@@ -994,7 +1094,8 @@ def simulate_programmes(
         allocation = load_allocation_config()
     return _Run(scenario, nodes, draws, graph, twin, att, streams, extra_shocks, observe_planner,
                 programmes=programmes, platforms=platforms, allocation_policy=allocation_policy,
-                allocation=allocation).run().network_timeline()
+                allocation=allocation,
+                lot_fill_finish_contention=lot_fill_finish_contention).run().network_timeline()
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -1014,6 +1115,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                         help=f"programmes competing for the same nodes (1 to {MAX_PROGRAMMES}; default 1)")
     parser.add_argument("--allocation-policy", choices=ALLOCATION_POLICIES, default=DEFAULT_ALLOCATION_POLICY,
                         help="who binds a contested node first, with several programmes (default fixed_priority)")
+    parser.add_argument("--lot-fill-finish-contention", action="store_true",
+                        help="opt-in: follow-on lots contend for fill-finish nodes (one lot at a time per node), "
+                             "ordered by --allocation-policy")
     args = parser.parse_args(argv)
     if not 1 <= args.programmes <= MAX_PROGRAMMES:
         parser.error(f"--programmes must be between 1 and {MAX_PROGRAMMES}")
@@ -1026,7 +1130,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     twin = load_twin_config()
     if args.programmes > 1:
         network = simulate_programmes(scenario, nodes, draws, load_graph(twin.graph), twin, load_config(), streams,
-                                      programmes=args.programmes, allocation_policy=args.allocation_policy)
+                                      programmes=args.programmes, allocation_policy=args.allocation_policy,
+                                      lot_fill_finish_contention=args.lot_fill_finish_contention)
         if args.json:
             print(network.model_dump_json(indent=2))
             return 0

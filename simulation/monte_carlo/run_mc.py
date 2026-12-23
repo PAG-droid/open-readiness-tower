@@ -179,6 +179,9 @@ class ArmConfig(BaseModel):
     # Who binds a contested site or fill-finish node first when several programmes
     # compete (simulation/twin/des.py ALLOCATION_POLICIES); a governance choice.
     allocation_policy: AllocationPolicy = DEFAULT_ALLOCATION_POLICY
+    # Opt-in: follow-on lots also contend for fill-finish nodes (one lot at a time per node),
+    # ordered by allocation_policy. False by default so existing reports stay byte-identical.
+    lot_fill_finish_contention: bool = False
 
     @model_validator(mode="after")
     def _platforms(self) -> "ArmConfig":
@@ -351,7 +354,8 @@ def run_replicate(arm: ArmConfig, replicate: int, ctx: dict, stratum: Optional[d
         network = simulate_programmes(scenario, site_nodes, draws, ctx["graph"], ctx["twin"], ctx["att"], streams,
                                       programmes=arm.programmes, platforms=arm.programme_platforms,
                                       observe_planner=ctx["observe_planner"],
-                                      allocation_policy=arm.allocation_policy, allocation=ctx["allocation"])
+                                      allocation_policy=arm.allocation_policy, allocation=ctx["allocation"],
+                                      lot_fill_finish_contention=arm.lot_fill_finish_contention)
         timeline = network.programmes[0]  # top-level fields describe programme 1 (first to bind under fixed_priority)
     else:
         timeline = simulate_response(scenario, site_nodes, draws, ctx["graph"], ctx["twin"], ctx["att"], streams,
@@ -756,6 +760,8 @@ def arm_record(arm: ArmConfig, behaviour: BehaviourConfig) -> dict:
             record["programme_platforms"] = [p.value for p in arm.programme_platforms]
     if arm.allocation_policy != DEFAULT_ALLOCATION_POLICY:  # likewise written only for a non-default policy
         record["allocation_policy"] = arm.allocation_policy
+    if arm.lot_fill_finish_contention:  # written only when opted in, keeping default reports byte-identical
+        record["lot_fill_finish_contention"] = True
     return record
 
 
@@ -1014,6 +1020,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--allocation-policy", choices=ALLOCATION_POLICIES,
                         help="run every arm under this allocation policy (who binds a contested node first); "
                              "default: each arm's own setting (fixed_priority unless the arm file says otherwise)")
+    parser.add_argument("--lot-fill-finish-contention", action="store_true",
+                        help="opt-in: follow-on lots also contend for fill-finish nodes (one lot at a time per node), "
+                             "ordered by the active allocation policy")
     args = parser.parse_args(argv)
     if args.programmes is not None and not 1 <= args.programmes <= MAX_PROGRAMMES:
         parser.error(f"--programmes must be between 1 and {MAX_PROGRAMMES}")
@@ -1033,6 +1042,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                                                   programme_platforms=None)) for a in arms]
         if args.allocation_policy is not None:
             arms = [a.model_copy(update={"allocation_policy": args.allocation_policy}) for a in arms]
+        if args.lot_fill_finish_contention:
+            arms = [a.model_copy(update={"lot_fill_finish_contention": True}) for a in arms]
         register = load_register(args.register) if args.register else None
         if args.ledger:
             args.ledger.parent.mkdir(parents=True, exist_ok=True)

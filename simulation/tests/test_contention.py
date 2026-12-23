@@ -272,8 +272,92 @@ def test_single_programme_arms_keep_their_report_shape():
 
     arm = load_arm(ARMS / "arm_4_nodes.json")
     assert arm.programmes == 1 and arm.programme_platforms is None
-    assert "programmes" not in arm_record(arm, load_behaviour_config())
+    assert arm.lot_fill_finish_contention is False
+    rec = arm_record(arm, load_behaviour_config())
+    assert "programmes" not in rec
+    assert "lot_fill_finish_contention" not in rec
     with pytest.raises(ValidationError):
         ArmConfig.model_validate(dict(arm.model_dump(), programmes=2, programme_platforms=["MRNA"]))
     with pytest.raises(ValidationError):
         ArmConfig.model_validate(dict(arm.model_dump(), programmes=0))
+
+
+def world_with_fill_finish(mrna_sites: int, fill_finish_nodes: int, seed: int = 11):
+    """``mrna_sites`` regional mRNA sites (no fill-finish) plus ``fill_finish_nodes`` fill-finish CMOs."""
+    streams = RandomStreams(seed)
+    nodes = compose_federation(
+        FederationSpec(population={"regional_mrna_dcvm": mrna_sites, "cmo_fillfinish": fill_finish_nodes}),
+        load_archetypes(), streams,
+    )
+    draws = {n.id: sample_parameters(n, streams).model_copy(update={"tech_transfer_speed": 1.0,
+                                                                    "attestation_latency_days": 2.0})
+             for n in nodes}
+    sites = sorted(n.id for n in nodes if n.archetype == "regional_mrna_dcvm")
+    cmos = sorted(n.id for n in nodes if n.archetype == "cmo_fillfinish")
+    nodes = [n.model_copy(update={"capacity": n.capacity.model_copy(update={"fill_finish_capacity_per_day": None})})
+             if n.id in sites else n for n in nodes]
+    base, _ = generate_scenario(load_axes(), seed, 0, [n.id for n in nodes])
+    scenario = base.model_copy(update={
+        "platform": PlatformDecision(selection_mode="forced", candidate_platforms=["MRNA"], forced_platform="MRNA"),
+        "network_state": NetworkState(), "material_shocks": [], "data_maturity_overlay": {},
+        "pathogen": base.pathogen.model_copy(update={"sequence_available_day": 0}),
+    })
+    return nodes, draws, scenario, sites, cmos
+
+
+def test_followon_lots_contend_for_single_fill_finish_node_and_clear_with_two(twin):
+    # Two programmes on separate drug-substance sites sharing one fill-finish node.
+    nodes1, draws1, scenario1, _, (cmo,) = world_with_fill_finish(mrna_sites=2, fill_finish_nodes=1)
+    default = run(nodes1, draws1, scenario1, twin)
+    assert all(p.lot_contention_wait_days == 0.0 for p in default.programmes)
+
+    contended = run(nodes1, draws1, scenario1, twin, allocation_policy="first_ready",
+                    lot_fill_finish_contention=True)
+    p1, p2 = contended.programmes
+    assert p1.fill_finish_node == p2.fill_finish_node == cmo
+    # P1 finishes lot 1 on day 67 and waits 6 d while P2 finishes gmp_lot_released (days 67-73).
+    # On day 73 P1 runs lot 2 (73-87) while P2 waits 14 d; then they alternate under first_ready.
+    assert [lot.release_day for lot in p1.lots] == [67.0, 87.0, 115.0, 143.0, 171.0]
+    assert [lot.release_day for lot in p2.lots] == [73.0, 101.0, 129.0, 157.0]
+    assert p1.lot_contention_wait_days == 6.0 + 14.0 + 14.0 + 14.0 + 9.0  # open wait days 171-180
+    assert p2.lot_contention_wait_days == 14.0 + 14.0 + 14.0 + 14.0
+    assert any("follow-on lots: waiting for fill-finish node " + cmo in b for b in p1.blockers)
+    # Contention reduces doses released by day 100 compared to the uncontended default.
+    assert contended.doses_by_day(100) == 3000.0 < default.doses_by_day(100)
+
+    # With two fill-finish nodes each programme binds its own node: zero lot contention wait.
+    nodes2, draws2, scenario2, _, cmos2 = world_with_fill_finish(mrna_sites=2, fill_finish_nodes=2)
+    two_ff = run(nodes2, draws2, scenario2, twin, allocation_policy="first_ready",
+                 lot_fill_finish_contention=True)
+    q1, q2 = two_ff.programmes
+    assert {q1.fill_finish_node, q2.fill_finish_node} == set(cmos2)
+    assert q1.lot_contention_wait_days == 0.0 and q2.lot_contention_wait_days == 0.0
+    assert [lot.release_day for lot in q1.lots[:3]] == [67.0, 81.0, 95.0]
+    assert [lot.release_day for lot in q2.lots[:3]] == [67.0, 81.0, 95.0]
+    assert two_ff.doses_by_day(100) == 6000.0
+
+
+def test_lot_fill_finish_contention_is_opt_in_in_single_and_monte_carlo_runs(twin):
+    from simulation.monte_carlo.run_mc import arm_record, load_arm, report_bytes, run_experiment
+    from simulation.behaviour.negotiation import load_behaviour_config
+
+    nodes, draws, scenario, _, _ = world_with_fill_finish(mrna_sites=2, fill_finish_nodes=1)
+    single = simulate_response(scenario, nodes, draws, load_graph(twin.graph), twin, load_config(),
+                               RandomStreams(11), observe_planner=False)
+    (prog,) = run(nodes, draws, scenario, twin, programmes=1, lot_fill_finish_contention=True).programmes
+    assert prog.milestones == single.milestones and prog.lots == single.lots
+    assert prog.lot_contention_wait_days == 0.0
+
+    base = load_arm(ARMS / "arm_4_nodes.json").model_copy(update={"programmes": 2})
+    explicit_off = base.model_copy(update={"lot_fill_finish_contention": False})
+    r_base, _ = run_experiment([base], base_seed=11, n=14)
+    r_off, _ = run_experiment([explicit_off], base_seed=11, n=14)
+    assert report_bytes(r_base) == report_bytes(r_off)
+
+    on_arm = base.model_copy(update={"lot_fill_finish_contention": True})
+    assert arm_record(on_arm, load_behaviour_config())["lot_fill_finish_contention"] is True
+    r_on, _ = run_experiment([on_arm], base_seed=11, n=14)
+    assert r_on["arms"][0]["lot_fill_finish_contention"] is True
+    mean_off = r_base["arms"][0]["metrics"]["programmes"]["aggregate"]["lot_contention_wait_days_total"]["mean"]
+    mean_on = r_on["arms"][0]["metrics"]["programmes"]["aggregate"]["lot_contention_wait_days_total"]["mean"]
+    assert mean_on > mean_off
