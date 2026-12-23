@@ -32,8 +32,10 @@ def _raw(name="regional_mrna_dcvm"):
     return json.loads((ARCHETYPES_DIR / f"{name}.json").read_text(encoding="utf-8"))
 
 
-def test_library_has_exactly_the_eight_archetypes(library):
+def test_library_has_exactly_the_nine_archetypes(library):
+    assert len(library) == 9
     assert set(library) == set(get_args(ArchetypeName))
+    assert "regional_protein_site" in library
 
 
 @pytest.mark.parametrize("name", get_args(ArchetypeName))
@@ -60,6 +62,26 @@ def test_composing_a_population_yields_tagged_synthetic_nodes(library):
     assert sum(n.archetype == "cmo_fillfinish" for n in nodes) == 5
     assert all(n.label.startswith("Illustrative ") for n in nodes)
     assert {n.region for n in nodes} <= {"illustrative_region_A", "illustrative_region_B", "illustrative_region_C"}
+
+
+def test_composing_federation_with_regional_protein_site(library):
+    nodes = compose_federation(
+        FederationSpec(population={"regional_protein_site": 2, "regional_mrna_dcvm": 1}),
+        library,
+        RandomStreams(7),
+    )
+    assert len(nodes) == 3
+    protein_nodes = [n for n in nodes if n.archetype == "regional_protein_site"]
+    assert len(protein_nodes) == 2
+    for node in protein_nodes:
+        assert node.provenance == "synthetic"
+        assert node.calibration.source == "uncalibrated"
+        assert [p.value for p in node.capacity.platforms_installed] == ["RECOMBINANT_PROTEIN"]
+        assert node.data_maturity.state == "separate_systems"
+        assert node.data_maturity.machine_readable == "partial"
+        draw = sample_parameters(node, RandomStreams(7))
+        assert draw.provenance == "simulated"
+        assert set(draw.platform_fit) == set(node.capacity.platforms_installed)
 
 
 def test_composition_is_reproducible_and_draws_depend_only_on_node_id(library):

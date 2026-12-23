@@ -932,6 +932,174 @@
       "value_sha256": "bf970773d4fca4a38c60b891e3e601a575d21dd724daf98202f5674f2c6b5af1"
     },
     {
+      "id": "archetype.regional_protein_site.behaviour.negotiation_style",
+      "kind": "partner_archetype",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "51f5f6d4df3bb395b9e1de741436908179f5aaea03a7a396cad67e92dd72f0be"
+    },
+    {
+      "id": "archetype.regional_protein_site.behaviour.responsiveness_under_disruption",
+      "kind": "partner_archetype",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "66b29c66055dd41b9bec6a8b6546fabfb85a7fbb818bc259137f6ccdb934d596"
+    },
+    {
+      "id": "archetype.regional_protein_site.behaviour.running_cost_sensitivity",
+      "kind": "partner_archetype",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "b57c4299afe3cda154124bdb96ceaf618a9d8d9cd8d2c8f6580ff26faa5fe5ca"
+    },
+    {
+      "id": "archetype.regional_protein_site.behaviour.sharing_ladder_rung",
+      "kind": "partner_archetype",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35"
+    },
+    {
+      "id": "archetype.regional_protein_site.behaviour.trust_in_host",
+      "kind": "partner_archetype",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "bf7de5fb9929f62829efaa6db6b7834542159d708e642ef1d3a676258481525d"
+    },
+    {
+      "id": "archetype.regional_protein_site.behaviour.willingness_to_federate",
+      "kind": "partner_archetype",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "00cc3219ae5d18f3735c5951ac1857d8bcae03697efe99440c5e0b1d658a0d5c"
+    },
+    {
+      "id": "archetype.regional_protein_site.capability.deviation_rate",
+      "kind": "partner_archetype",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "38953967e666033d2184df6201833e2946a0b5b846670e9f2629dab5fd3f82f7"
+    },
+    {
+      "id": "archetype.regional_protein_site.capability.platform_fit.RECOMBINANT_PROTEIN",
+      "kind": "partner_archetype",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "4278f63ff1275e8ab14fabec9af4e7430c0d932f21e28b4e090958c6228ecb76"
+    },
+    {
+      "id": "archetype.regional_protein_site.capability.process_yield.RECOMBINANT_PROTEIN",
+      "kind": "partner_archetype",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "ff211723bf385baf47e63b00f1334f41e04cc58ac7f06dcd4dc53cb49cad4e8b"
+    },
+    {
+      "id": "archetype.regional_protein_site.capability.regulatory_maturity.review_time_days",
+      "kind": "partner_archetype",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "92f11afe4ccbab66732245ad675b55420a64d9db2a2819c81591c697a1b25938"
+    },
+    {
+      "id": "archetype.regional_protein_site.capability.tech_transfer_speed",
+      "kind": "partner_archetype",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "d5121d26a7d0ea3f5353a7cdbe42af8a45b9bde0defbeb975bd4e5a3c0ad5e17"
+    },
+    {
+      "id": "archetype.regional_protein_site.capacity.changeover_days",
+      "kind": "partner_archetype",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "e73d2296444aa561aa03e98baf7dc1e57dd434f8c15bbe33485dfa91d3b82b31"
+    },
+    {
+      "id": "archetype.regional_protein_site.capacity.drug_substance_capacity_per_run",
+      "kind": "partner_archetype",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "47d12869a217d891e71870dbdd1f41436d1e0df21791a25e632d2e8bb9781595"
+    },
+    {
+      "id": "archetype.regional_protein_site.capacity.fill_finish_capacity_per_day",
+      "kind": "partner_archetype",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "47d12869a217d891e71870dbdd1f41436d1e0df21791a25e632d2e8bb9781595"
+    },
+    {
+      "id": "archetype.regional_protein_site.capacity.lines",
+      "kind": "partner_archetype",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35"
+    },
+    {
+      "id": "archetype.regional_protein_site.capacity.platforms_installed",
+      "kind": "partner_archetype",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "c77926e3ed7a3231015c69a807440e005239d972e7cd22288a9f6c2672b1ccd4"
+    },
+    {
+      "id": "archetype.regional_protein_site.capacity.surge_multiplier",
+      "kind": "partner_archetype",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "8517ab2d0e5b3ea8feb2a5624533311aba044411d4dad3f1322de8f9ac439c44"
+    },
+    {
+      "id": "archetype.regional_protein_site.data_maturity.attestation_latency_days",
+      "kind": "partner_archetype",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "54a8886bbaa03c423f06d20d08d9a19f17669b52cfb45d66e15f8570a35a6f15"
+    },
+    {
+      "id": "archetype.regional_protein_site.data_maturity.completeness_fraction",
+      "kind": "partner_archetype",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "bcf6284dd756c66b812a89d8a8abe6d6b548342a75956293b68ae30902920afd"
+    },
+    {
+      "id": "archetype.regional_protein_site.data_maturity.machine_readable",
+      "kind": "partner_archetype",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "8ac24611cfe47c129e37108bc6adc6843c4fe8fb9c37c27fac8a1835ba660307"
+    },
+    {
+      "id": "archetype.regional_protein_site.data_maturity.state",
+      "kind": "partner_archetype",
+      "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "bf970773d4fca4a38c60b891e3e601a575d21dd724daf98202f5674f2c6b5af1"
+    },
+    {
       "id": "archetype.reluctant_sharer.behaviour.negotiation_style",
       "kind": "partner_archetype",
       "source": "Illustrative virtual-partner archetype parameter (design Part VI section 3; Appendix H.3). Not measured from any real partner.",

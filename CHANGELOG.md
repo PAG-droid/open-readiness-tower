@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add a ninth virtual-partner archetype, `regional_protein_site`
+  (`simulation/fixtures/archetypes/regional_protein_site.json`), representing a
+  synthetic recombinant-protein-only site with `separate_systems` data maturity
+  and `partial` machine-readability, with uncalibrated register entries.
+  Published artefacts and default agent-group outputs are unchanged.
 - Cost decision delay in simulated days in the mock Day-0 exercise
   (`simulation/day0/decision_delay.py`; `docs/decision-load.md`). Each burst
   item may name the activity its decision unblocks (`unblocks`). A decision
