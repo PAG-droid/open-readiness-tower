@@ -1,11 +1,16 @@
 {
   "schema_version": 1,
   "synthetic_only": true,
-  "note": "Illustrative human decision-load envelope and triage-policy settings for the mock Day-0 exercise (design failure mode 5, human overload; Part VIII decision-load envelope). The envelope is a governance choice, not a measured human limit; decision_delay.deferred_wait_days is the assumed wait before a deferred, never-decided blocker is escalated and decided outside the exercise. Every value is synthetic and uncalibrated.",
+  "note": "Illustrative human decision-load envelope and triage-policy settings for the mock Day-0 exercise (design failure mode 5, human overload; Part VIII decision-load envelope). The envelope is a governance choice, not a measured human limit; decision_delay.deferred_wait_days is the assumed wait before a deferred, never-decided blocker is escalated and decided outside the exercise; escalation_wait holds opt-in alternatives used only when a run asks for them (a triangular prior informed by docs/literature-priors.md section 2, and the fixed waits and number of sampled draws of the escalation sweep). Every value is synthetic and uncalibrated.",
   "envelope": {"max_decisions_per_role_per_day": 4},
   "kind_groups": {"reservation": "vaccine_platform_readiness", "fill_finish": "manufacturing_supply"},
   "priority_cap": {"surface_cap": 5},
   "per_role_daily_cap": {"cap_per_role_per_day": 4, "deferral_horizon_days": 2},
   "batch_low_priority": {"batch_priority_at_least": 3, "min_batch_size": 2},
-  "decision_delay": {"deferred_wait_days": 14}
+  "decision_delay": {"deferred_wait_days": 14},
+  "escalation_wait": {
+    "sampled": {"dist": "triangular", "low": 7, "mode": 14, "high": 30},
+    "sweep_days": [7, 14, 30, 90],
+    "sweep_draws": 20
+  }
 }

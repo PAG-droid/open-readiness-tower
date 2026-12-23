@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- Apply the escalation-wait prior from `docs/literature-priors.md` as an opt-in
+  option of the mock Day-0 exercise. The default stays a fixed 14-day wait for a
+  deferred, never-decided item, and default records, after-action reviews and
+  triage comparisons are byte-identical. `--escalation-wait sampled` on
+  `run_exercise.py` and `compare_triage.py` draws each deferred item's wait
+  from a triangular 7/14/30-day prior, rounded up to whole days, on its own
+  named stream `day0:escalation_wait:<proposal id>` (`--escalation-draw K`
+  picks the replicate; the world stays the seed's). `--escalation-wait DAYS`
+  accepts only a registered sweep value. `compare_triage.py
+  --escalation-sweep` reports days lost, first GMP lot and doses by day 100
+  for `priority_cap` and `per_role_daily_cap` at 7, 14, 30 and 90 days and
+  over 20 sampled draws (`artifacts/day0/escalation_sweep*.{json,md}`). On the
+  stress burst (seed 7) the global cap loses 7 / 14 / 30 days and passes the
+  horizon at 90 (sampled: mean 16.2, range 10-24); the per-role cap loses 1
+  day at every wait. Three new register entries,
+  `decision_load.escalation_wait.{sampled,sweep_days,sweep_draws}` (kind
+  `escalation_wait_option`, uncalibrated); Monte-Carlo figures and published
+  artefacts are unchanged, though an embedded register digest changes because
+  the register gained entries. Docs: `docs/decision-load.md` (escalation-wait
+  sensitivity), `docs/literature-priors.md` section 2.
 - Add literature-informed priors for five placeholder assumptions
   (`docs/literature-priors.md`: decision envelope, escalation wait, technology
   transfer, fill-finish lead time, emergency regulatory review), with

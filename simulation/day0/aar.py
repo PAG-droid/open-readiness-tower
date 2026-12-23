@@ -179,6 +179,21 @@ def render_roles(score: dict) -> List[str]:
     return lines
 
 
+def escalation_text(delay: dict) -> str:
+    """One sentence: how long a deferred item waited for escalation in this run (default, sampled or sweep)."""
+    esc = delay.get("escalation_wait")
+    if esc is None:
+        return (f"A deferred item is taken as escalated and decided {delay['deferred_wait_days']} days after it "
+                "arrived (registered, uncalibrated).")
+    if esc["mode"] == "sampled":
+        prior = esc["prior"]
+        return (f"Opt-in sampled escalation wait: each deferred item is decided after a wait drawn from a triangular "
+                f"{prior['low']:g}/{prior['mode']:g}/{prior['high']:g}-day prior, rounded up to whole days "
+                f"(draw {esc['draw']}; registered, uncalibrated; the default is a fixed {esc['default_days']} days).")
+    return (f"Escalation-sweep run: a deferred item is decided {esc['days']} days after it arrived (a registered sweep "
+            f"value, uncalibrated; the default is {esc['default_days']} days).")
+
+
 def render_delay(delay: dict) -> List[str]:
     """Markdown lines for the decision-delay section: days lost on the first GMP lot, per role and per item."""
     lost = delay["days_lost_first_gmp_lot"]
@@ -190,9 +205,8 @@ def render_delay(delay: dict) -> List[str]:
     if before[doses] is not None and after[doses] is not None:
         summary += (f" Illustrative doses by day {doses.rsplit('_', 1)[1]}: {before[doses]:g} undelayed, "
                     f"{after[doses]:g} with the delays.")
-    lines = ["## Decision delay", "", summary, "",
-             f"A deferred item is taken as escalated and decided {delay['deferred_wait_days']} days after it arrived "
-             "(registered, uncalibrated). Per-role and per-item figures re-run the response with only those delays.", ""]
+    lines = ["## Decision delay", "", summary, "", escalation_text(delay)
+             + " Per-role and per-item figures re-run the response with only those delays.", ""]
     lines += ["| Role | Days lost |", "|---|---|"]
     lines += [f"| {role} | {'past horizon' if v is None else f'{v:g}'} |" for role, v in delay["days_lost_by_role"].items()]
     if delay["items"]:

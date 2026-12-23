@@ -33,7 +33,7 @@ Conventions:
 | # | Placeholder | Default (unchanged) | Evidence strength | `pandemic_observed` (opt-in) |
 |---|---|---|---|---|
 | 1 | Decision envelope | 4 decisions per accountable role per day | None for the number; weak for the idea of a per-role bound | Not changed |
-| 2 | Escalation wait for a deferred decision | 14 days | Weak (analogues only) | Not changed (see section 2) |
+| 2 | Escalation wait for a deferred decision | 14 days | Weak (analogues only) | Not changed; a separate Day-0 option samples triangular 7/14/30 d and sweeps 7/14/30/90 d (section 2) |
 | 3 | Technology transfer | Second-site step 18 d (14.4/18/27); site set-up steps scaled by an archetype speed with median 0.74-1.35 | Moderate that transfers took months, not weeks; weak for any precise number | Site speed median doubled; second-site step 30/90/210 d |
 | 4 | Fill-finish lead time | `gmp_lot_released` 6 d (4.8/6/9); capacity pre-reserved | Weak | Not changed |
 | 5 | Emergency regulatory review | Keyed to site maturity: modes 30-75 d, lower maturity longer | Moderate to strong for the pandemic's review durations | Keyed to pathway: independent first review 15/22/60 d, reliance 2/7/30 d |
@@ -121,12 +121,19 @@ may understate decisions needing cross-organisation or political sign-off.
 
 **Evidence strength: weak** (adjacent analogues, not manufacturing governance).
 
-**Alternative used.** None in this change. A triangular 7/14/30-day wait, with
-an optional contested-governance tail to 90 days or more, is the suggested
-prior. It is not applied because the wait is a scalar read only by the mock
-Day-0 exercise (`simulation/day0/`), not by the Monte-Carlo runner, and turning
-it into a distribution is a change to that exercise's model. It is left for a
-follow-up that can extend the assumption-set mechanism to the Day-0 fixtures.
+**Alternative used.** Applied as an opt-in option of the mock Day-0 exercise,
+not through `pandemic_observed` (the wait is read only by `simulation/day0/`,
+not by the Monte-Carlo runner). The default stays a fixed 14 days and default
+outputs are unchanged. `--escalation-wait sampled` draws each deferred item's
+wait from a triangular 7/14/30-day prior
+(`decision_load.escalation_wait.sampled`, registered, uncalibrated), and
+`compare_triage.py --escalation-sweep` reports days lost, first GMP lot and
+doses by day 100 at fixed waits of 7, 14, 30 and 90 days, the 90-day point
+standing for the contested-governance tail, and over 20 sampled draws. On the
+constructed stress burst under the global priority cap the days lost track the
+wait one for one (7, 14, 30; past the horizon at 90 days); under the per-role
+daily cap, which defers nothing, they do not depend on the wait. Table and
+method: [decision load](decision-load.md#escalation-wait-sensitivity).
 
 ## 3. Technology transfer
 

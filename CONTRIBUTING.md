@@ -78,6 +78,7 @@ repository root; a test checks that each one exists.
 | Mock Day-0 exercise | `simulation/day0/`, `simulation/fixtures/day0/` | [walkthrough step 7](docs/walkthrough.md#7-a-mock-day-0-exercise) |
 | Decision load and burst-triage policies | `simulation/day0/decision_load.py`, `simulation/day0/compare_triage.py`, `simulation/fixtures/day0/decision_load.json` | [decision load](docs/decision-load.md) |
 | Time cost of late or deferred decisions | `simulation/day0/decision_delay.py` | [decision load](docs/decision-load.md#time-cost-of-decision-delay) |
+| Escalation wait of deferred decisions (sampled prior; sweep via `--escalation-sweep`) | `simulation/day0/decision_delay.py`, `simulation/day0/compare_triage.py`, `simulation/tests/test_escalation_wait.py` | [decision load](docs/decision-load.md#escalation-wait-sensitivity) |
 | Per-role players (teams) and their comparison | `simulation/day0/team.py`, `simulation/day0/compare_teams.py`, `simulation/fixtures/day0/teams/` | [per-role players](docs/day0-teams.md) |
 | Simulation MCP server | `simulation/mcp_server/server.py` | [MCP simulation server](docs/mcp-simulation.md) |
 | Partner connector contract and conformance suite | `services/connector_contract/models.py`, `services/connector_contract/conformance.py` | [connector contract](docs/connector-contract.md) |
