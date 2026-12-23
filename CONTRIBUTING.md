@@ -25,13 +25,41 @@ component to its code and its documentation.
 Start with the [newcomer issues](https://github.com/PAG-droid/open-readiness-tower/contribute)
 or the [help-wanted backlog](https://github.com/PAG-droid/open-readiness-tower/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22).
 Each issue explains the problem, relevant files, acceptance criteria, and checks.
-Comment with your intended approach so contributors can coordinate. If someone
-is already working on a task, ask how to collaborate or choose another issue.
 
-The earlier starter issue still open (#24) asks for an independent
-reproduction of the readiness benchmark. Open starter issues for the
-simulation layer are listed, and described in full, in
-[docs/starter-issues-simulation.md](docs/starter-issues-simulation.md).
+### Claiming a task
+
+1. **Comment on the issue** with a one- or two-line plan before you start.
+2. **The maintainer assigns the issue to you**, normally within a day. An
+   assigned issue is taken; pick another one rather than opening a competing
+   pull request.
+3. **One claimed issue at a time** per person, so tasks stay available for
+   others. Once your pull request is open, you may claim the next one.
+4. **A claim lapses after seven days** with no pull request or update; the
+   issue is then unassigned and free again. Say so in the issue if you need
+   longer.
+
+Pull requests are reviewed within about a day. Reviews ask for changes in
+plain terms; small fixes such as a CHANGELOG conflict may be made by the
+maintainer directly on your branch, and the review says so.
+
+### Three levels of task
+
+- **`good first issue`**: small, self-contained, one or two files, with the
+  checks spelled out.
+- **`intermediate`**: builds on a recently merged feature and touches the
+  model or the runner; read the feature's PR and doc first.
+- **`design discussion`**: an open modelling question. Comment with a proposal
+  before writing code; the agreed proposal becomes an implementation issue.
+
+Open simulation tasks are listed in
+[docs/starter-issues-simulation.md](docs/starter-issues-simulation.md); the
+earlier issue #24 asks for an independent reproduction of the readiness
+benchmark.
+
+### Credit
+
+Every merged contribution is credited by name and pull request in the
+CHANGELOG and in [Contributors](#contributors) below.
 
 Try the [synthetic demo](docs/demo.md) to understand current behavior. Use
 [Q&A](https://github.com/PAG-droid/open-readiness-tower/discussions/categories/q-a)
@@ -71,6 +99,7 @@ repository root; a test checks that each one exists.
 | Sensitivity analysis | `simulation/monte_carlo/sensitivity.py` | [architecture](docs/architecture.md#current-prototype) |
 | Opt-in fill-finish reservation (acquisition lead time for capacity not pre-reserved) and its comparison | `simulation/twin/des.py` (`FillFinishReservation`), `simulation/fixtures/fill_finish_reservation.json`, `simulation/monte_carlo/compare_fill_finish_reservation.py` | [literature priors](docs/literature-priors.md) section 4 |
 | Opt-in alternative assumption sets (literature-informed priors) and their comparison | `simulation/assumption_sets/overlay.py`, `simulation/fixtures/assumption_sets/`, `simulation/monte_carlo/compare_assumption_sets.py` | [literature priors](docs/literature-priors.md) |
+| Opt-in authorisation step (review time as a milestone after the dossier) | `simulation/twin/authorisation.py`, `simulation/fixtures/authorisation_step.json` | [literature priors](docs/literature-priors.md#the-authorisation-step) |
 | Calibration data contract and backtest harness | `simulation/calibration/contract.py`, `simulation/calibration/backtest.py`, `simulation/fixtures/calibration/` | [calibration contract](docs/calibration-contract.md) |
 | Evidence record and the hard rule | `services/evidence_record/ledger.py` | [walkthrough step 6](docs/walkthrough.md#6-the-hard-rule) |
 | Operating states | `packages/fsm_engine/open_readiness_fsm/operating_state.py`, `simulation/twin/operating_states.py`, `simulation/fixtures/operating_policy.json` | [walkthrough step 2](docs/walkthrough.md#2-operating-states) |
@@ -79,6 +108,7 @@ repository root; a test checks that each one exists.
 | Mock Day-0 exercise | `simulation/day0/`, `simulation/fixtures/day0/` | [walkthrough step 7](docs/walkthrough.md#7-a-mock-day-0-exercise) |
 | Decision load and burst-triage policies | `simulation/day0/decision_load.py`, `simulation/day0/compare_triage.py`, `simulation/fixtures/day0/decision_load.json` | [decision load](docs/decision-load.md) |
 | Time cost of late or deferred decisions | `simulation/day0/decision_delay.py` | [decision load](docs/decision-load.md#time-cost-of-decision-delay) |
+| Escalation wait of deferred decisions (sampled prior; sweep via `--escalation-sweep`) | `simulation/day0/decision_delay.py`, `simulation/day0/compare_triage.py`, `simulation/tests/test_escalation_wait.py` | [decision load](docs/decision-load.md#escalation-wait-sensitivity) |
 | Per-role players (teams) and their comparison | `simulation/day0/team.py`, `simulation/day0/compare_teams.py`, `simulation/fixtures/day0/teams/` | [per-role players](docs/day0-teams.md) |
 | Simulation MCP server | `simulation/mcp_server/server.py` | [MCP simulation server](docs/mcp-simulation.md) |
 | Partner connector contract and conformance suite | `services/connector_contract/models.py`, `services/connector_contract/conformance.py` | [connector contract](docs/connector-contract.md) |
@@ -202,6 +232,17 @@ for the current implementation boundaries.
   and players, sensitivity studies, and tests for the network model.
 - Bounded agent manifests and unstructured-input parsing.
 - Documentation of the simulation layer for newcomers and domain reviewers.
+
+## Contributors
+
+Thank you to everyone who has contributed to OpenReadiness:
+
+- [@rishav-raj-genx](https://github.com/rishav-raj-genx): #15, the first external contribution.
+- [@abubokkor-cse](https://github.com/abubokkor-cse): #66-#77 (tests, docs, a Day-0 player and a tour step), #90 (the ninth virtual-partner archetype), #91 and #93 (follow-on lot contention for fill-finish capacity).
+- [@AndresBarriosProgramacion26](https://github.com/AndresBarriosProgramacion26): #99 (register source citations must point to existing files).
+
+The maintainer adds each new contributor here when their first pull request
+merges.
 
 ## Community expectations
 

@@ -33,14 +33,17 @@ scenarios.
 - **Ask a question or propose a scenario:** [Join Discussions](https://github.com/PAG-droid/open-readiness-tower/discussions).
 
 Every starter issue has acceptance criteria and pointers to the relevant files.
-Read [CONTRIBUTING.md](CONTRIBUTING.md), comment on an issue with your approach,
-and submit a focused pull request. Domain feedback is welcome without coding.
+Read [CONTRIBUTING.md](CONTRIBUTING.md), comment on an issue to claim it (the
+maintainer assigns it to you, normally within a day), and submit a focused pull
+request. Tasks come in three levels: `good first issue`, `intermediate` and
+`design discussion`. Every merged contribution is credited in the CHANGELOG and
+in [CONTRIBUTING.md](CONTRIBUTING.md#contributors). Domain feedback is welcome
+without coding.
 
-**[Break this plan: the two-week contribution challenge](docs/contribution-challenge.md).**
-Use the report's authoring form to change one input and export a small scenario
-proposal. Submit it without coding, or validate and evaluate it with
+The scenario-authoring form from the [contribution challenge](docs/contribution-challenge.md)
+(29 November to 12 December 2026) still works: change one input, export a small
+scenario proposal, and validate it with
 `python simulation/readiness_benchmark/contribution.py scenario-proposal.json`.
-The browser checks the form; Python validates the full plan and runs the solver.
 
 ## Design principles
 

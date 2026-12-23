@@ -24,6 +24,59 @@
   `report.html` and published artefacts are unchanged; default `report.json`
   differs only in the embedded register digest, because the register gained
   an entry.
+- Contributor process: claiming rules (comment, maintainer assigns, one claim at a
+  time, claims lapse after seven days), three task levels (`good first issue`,
+  `intermediate`, `design discussion`) and a Contributors list in
+  CONTRIBUTING.md; README points to both. Six new issues (#103-#108) listed in
+  `docs/starter-issues-simulation.md`.
+- Apply the escalation-wait prior from `docs/literature-priors.md` as an opt-in
+  option of the mock Day-0 exercise. The default stays a fixed 14-day wait for a
+  deferred, never-decided item, and default records, after-action reviews and
+  triage comparisons are byte-identical. `--escalation-wait sampled` on
+  `run_exercise.py` and `compare_triage.py` draws each deferred item's wait
+  from a triangular 7/14/30-day prior, rounded up to whole days, on its own
+  named stream `day0:escalation_wait:<proposal id>` (`--escalation-draw K`
+  picks the replicate; the world stays the seed's). `--escalation-wait DAYS`
+  accepts only a registered sweep value. `compare_triage.py
+  --escalation-sweep` reports days lost, first GMP lot and doses by day 100
+  for `priority_cap` and `per_role_daily_cap` at 7, 14, 30 and 90 days and
+  over 20 sampled draws (`artifacts/day0/escalation_sweep*.{json,md}`). On the
+  stress burst (seed 7) the global cap loses 7 / 14 / 30 days and passes the
+  horizon at 90 (sampled: mean 16.2, range 10-24); the per-role cap loses 1
+  day at every wait. Three new register entries,
+  `decision_load.escalation_wait.{sampled,sweep_days,sweep_draws}` (kind
+  `escalation_wait_option`, uncalibrated); Monte-Carlo figures and published
+  artefacts are unchanged, though an embedded register digest changes because
+  the register gained entries. Docs: `docs/decision-load.md` (escalation-wait
+  sensitivity), `docs/literature-priors.md` section 2.
+- Add an opt-in authorisation step to the network model
+  (`simulation/twin/authorisation.py`, inputs in
+  `simulation/fixtures/authorisation_step.json`; `run_mc.py
+  --authorisation-step`, `ArmConfig.authorisation_step`, `authorisation=` on
+  `simulate_response` / `simulate_programmes`). Review time becomes a real
+  milestone, `days_to_authorisation`: the EUA-dossier day plus the bound
+  site's sampled review time, or, for an archetype on the reliance pathway,
+  plus a programme-level reference authority's independent first review
+  (triangular 15/22/60 days, its own random stream) before the site's
+  reliance review. The runner reports authorisation p10/p50/p90, the share
+  authorised within a registered 120-day window and pathway shares; the
+  comparison script (`compare_assumption_sets.py --authorisation-step`)
+  replaces its post-hoc dossier-plus-review figure with the milestone.
+  `pandemic_observed` gains one patch (`authorisation.reliance_archetypes`,
+  group `regulatory_pathway`) naming the same five archetypes as its
+  reliance review times; it is read only with the step on. With the step on,
+  seed 7, the default authorisation p50 is 136.11 / 140.72 / 144.709 days on
+  the three standard arms (the post-hoc figure, within rounding) and
+  161.571 / 162.929 / 164.262 under `pandemic_observed`; the pathway-keyed
+  review alone shortens authorisation by about 12 to 15 days, not the 32 to
+  40 days of the post-hoc figure, because reliance now waits for the
+  reference decision. Four new register entries (uncalibrated). Off, every
+  output is unchanged: default `report.json` differs only in the embedded
+  register digest, `report.html` is byte-identical, and published artefacts
+  are unchanged.
+- Test that every repository-relative `docs/...`, `simulation/...`, and
+  `services/...` path cited in `simulation/register/register.json` `source`
+  fields exists on disk.
 - Add literature-informed priors for five placeholder assumptions
   (`docs/literature-priors.md`: decision envelope, escalation wait, technology
   transfer, fill-finish lead time, emergency regulatory review), with

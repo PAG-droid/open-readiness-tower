@@ -46,7 +46,9 @@ from typing import Dict, List, Literal, Optional, Sequence, Tuple
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "packages/schemas")]
 
-from pydantic import BaseModel, ConfigDict, Field  # noqa: E402
+from pydantic import BaseModel, ConfigDict, Field, field_validator  # noqa: E402
+
+from open_readiness_schemas.simulation import Triangular  # noqa: E402
 
 from simulation.day0.injects import BurstItem, ExerciseConfig, Proposal, TriagePolicy  # noqa: E402
 
@@ -83,6 +85,33 @@ class DecisionDelay(_Strict):
     deferred_wait_days: int = Field(ge=0, le=180)
 
 
+class EscalationWait(_Strict):
+    """Opt-in alternatives to the fixed escalation wait, for sensitivity only (``decision_delay.py``).
+
+    ``sampled`` is the literature-informed prior (docs/literature-priors.md, section 2), drawn per deferred item
+    only when a run asks for it (``--escalation-wait sampled``). ``sweep_days`` are the fixed waits and
+    ``sweep_draws`` the number of sampled draws in the escalation sweep (``compare_triage.py --escalation-sweep``).
+    """
+
+    sampled: Triangular
+    sweep_days: List[int] = Field(min_length=1)
+    sweep_draws: int = Field(ge=1, le=500)
+
+    @field_validator("sampled")
+    @classmethod
+    def _in_horizon(cls, dist: Triangular) -> Triangular:
+        if dist.low < 0 or dist.high > 180:
+            raise ValueError("sampled escalation wait must lie within 0-180 days")
+        return dist
+
+    @field_validator("sweep_days")
+    @classmethod
+    def _sweep(cls, days: List[int]) -> List[int]:
+        if any(d < 0 or d > 180 for d in days) or days != sorted(set(days)):
+            raise ValueError("sweep_days must be strictly increasing whole days within 0-180")
+        return days
+
+
 class DecisionLoadConfig(_Strict):
     schema_version: Literal[1] = 1
     synthetic_only: Literal[True] = True
@@ -93,6 +122,7 @@ class DecisionLoadConfig(_Strict):
     per_role_daily_cap: PerRoleDailyCap
     batch_low_priority: BatchLowPriority
     decision_delay: DecisionDelay
+    escalation_wait: EscalationWait
 
 
 class _StressBurst(_Strict):
@@ -276,6 +306,6 @@ def critical_effects(load: dict, record_proposals: Sequence[dict], truth: dict) 
 
 
 __all__ = [
-    "DecisionLoadConfig", "POLICIES", "batch_proposals", "critical_effects", "group_of", "load_decision_load_config",
+    "DecisionLoadConfig", "EscalationWait", "POLICIES", "batch_proposals", "critical_effects", "group_of", "load_decision_load_config",
     "load_owners", "measure", "owner_of", "triage", "with_policy", "with_stress_burst",
 ]

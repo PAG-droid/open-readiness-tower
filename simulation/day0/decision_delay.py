@@ -10,7 +10,18 @@ put to a human. This module turns that timing into simulated days:
    days. An item triage deferred and never put to a human is treated as
    escalated outside the exercise after ``decision_delay.deferred_wait_days``
    (registered, uncalibrated): the blocked work stalls, its owner raises it, and
-   it is decided then. A batched item is decided on the batch's day.
+   it is decided then. A batched item is decided on the batch's day. Two opt-in
+   alternatives exist for sensitivity, and the record names which was used
+   (``escalation_wait`` in the block; absent for the default): a wait drawn per
+   deferred item from the registered prior ``escalation_wait.sampled``
+   (triangular, informed by docs/literature-priors.md section 2), rounded up to
+   whole days, on the named stream ``day0:escalation_wait:<proposal id>`` of
+   ``RandomStreams(seed, draw)``; or a fixed override taken from the registered
+   ``escalation_wait.sweep_days``. Each deferred item has its own stream, so an
+   item's draw does not depend on which other items were deferred, and draw
+   ``k`` gives every policy and player the same wait for the same item (common
+   random numbers). The world itself is drawn from ``RandomStreams(seed, 0)``
+   and does not change with ``draw``.
 3. **Hold.** In the undelayed run (the network model's truth run, which knows
    nothing of the burst) every unblocking decision is taken to land just in
    time for its activity. A delay of ``d`` days on an item therefore holds its
@@ -37,12 +48,25 @@ Synthetic, illustrative and uncalibrated throughout; not a forecast.
 
 from __future__ import annotations
 
-from typing import Callable, Dict, List, Mapping, Optional, Sequence
+import math
+from typing import Callable, Dict, List, Mapping, Optional, Sequence, Union
 
+from open_readiness_schemas.simulation import RandomStreams, Triangular
 from simulation.day0.injects import ExerciseConfig, Proposal
 
 Respond = Callable[[Mapping[str, float]], object]  # activity holds -> Timeline
+Wait = Union[int, Callable[[str], int]]  # days, or proposal id -> days
 MILESTONE = "days_to_first_gmp_lot"
+ESCALATION_STREAM = "day0:escalation_wait"
+
+
+def sampled_wait(dist: Triangular, seed: int, draw: int = 0) -> Callable[[str], int]:
+    """Proposal id -> escalation wait in whole days, drawn from ``dist`` on the item's own named stream.
+
+    Rounded up: a wait of 7.2 days is decided on the eighth day. Deterministic for (seed, draw, proposal id).
+    """
+    streams = RandomStreams(seed, draw)
+    return lambda proposal_id: math.ceil(dist.sample(streams.stream(f"{ESCALATION_STREAM}:{proposal_id}")))
 
 
 def _r(value: Optional[float]) -> Optional[float]:
@@ -50,8 +74,13 @@ def _r(value: Optional[float]) -> Optional[float]:
 
 
 def delayed_items(slots: Sequence[dict], burst: Sequence[Proposal], cfg: ExerciseConfig,
-                  deferred_wait_days: int) -> List[dict]:
-    """One row per burst item that unblocks an activity: its role, arrival, decision day and delay in days."""
+                  deferred_wait_days: Wait) -> List[dict]:
+    """One row per burst item that unblocks an activity: its role, arrival, decision day and delay in days.
+
+    ``deferred_wait_days`` is the escalation wait of a deferred item: a number of days, or a function of the
+    item's proposal id (``sampled_wait``).
+    """
+    wait_of = deferred_wait_days if callable(deferred_wait_days) else (lambda _pid: deferred_wait_days)
     unblocks = {b.item: b.unblocks for b in cfg.burst_items}
     item_of = {p.proposal_id: str(p.evidence["item"]) for p in burst}
     rows = []
@@ -60,7 +89,7 @@ def delayed_items(slots: Sequence[dict], burst: Sequence[Proposal], cfg: Exercis
         if item is None or not unblocks.get(item):
             continue
         deferred = s["surfaced_day"] is None
-        delay = deferred_wait_days if deferred else s["surfaced_day"] - s["arrival_day"]
+        delay = wait_of(s["proposal_id"]) if deferred else s["surfaced_day"] - s["arrival_day"]
         rows.append({"item": item, "proposal_id": s["proposal_id"], "role": s["role"], "activity": unblocks[item],
                      "arrival_day": s["arrival_day"], "decided_day": s["arrival_day"] + delay if deferred
                      else s["surfaced_day"], "deferred": deferred, "delay_days": delay})
@@ -102,9 +131,13 @@ def _lost(base: Optional[float], late: Optional[float]) -> Optional[float]:
     return round(late - base, 3) if base is not None else 0.0
 
 
-def time_cost(rows: List[dict], undelayed, respond: Respond, roles: Sequence[str], deferred_wait_days: int,
-              window: int) -> tuple:
-    """(record block, delayed timeline). ``respond(holds)`` re-runs the response with those activity holds."""
+def time_cost(rows: List[dict], undelayed, respond: Respond, roles: Sequence[str],
+              deferred_wait_days: Optional[int], window: int, escalation: Optional[dict] = None) -> tuple:
+    """(record block, delayed timeline). ``respond(holds)`` re-runs the response with those activity holds.
+
+    ``escalation`` describes an opt-in escalation wait (sampled or a sweep override) and is recorded as
+    ``escalation_wait``; with the default fixed wait it is None and the block is unchanged.
+    """
     holds = holds_for(rows, undelayed)
     delayed = respond(holds) if holds else undelayed
     base = undelayed.milestones.get(MILESTONE)
@@ -134,6 +167,8 @@ def time_cost(rows: List[dict], undelayed, respond: Respond, roles: Sequence[str
         "holds": {a: _r(d) for a, d in holds.items()},
         "caused_by": causes,
     }
+    if escalation is not None:
+        block["escalation_wait"] = escalation
     return block, delayed
 
 
@@ -145,4 +180,4 @@ def costs_days(block: Optional[dict]) -> bool:
     return block["first_lot_beyond_horizon"] or (lost is not None and lost > 1e-9)
 
 
-__all__ = ["costs_days", "delayed_items", "holds_for", "time_cost"]
+__all__ = ["ESCALATION_STREAM", "costs_days", "delayed_items", "holds_for", "sampled_wait", "time_cost"]

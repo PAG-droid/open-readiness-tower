@@ -277,9 +277,33 @@ results exchanged instead of proprietary source documents.
   today, `pandemic_observed`, slows site technology transfer and the
   second-site transfer to timescales reported in the 2020-2022 pandemic and
   keys review time to the regulatory pathway (independent first review or
-  reliance). It informs priors and calibrates nothing. The network model does
-  not consume review time, so the comparison shows it only as an illustrative
-  EUA-dossier day plus review time.
+  reliance). It informs priors and calibrates nothing. By default the network
+  model does not consume review time, so the comparison shows it only as an
+  illustrative EUA-dossier day plus review time; with the opt-in authorisation
+  step below it reports the real milestone instead
+  (`compare_assumption_sets.py --authorisation-step`).
+- Opt-in authorisation step (`simulation/twin/authorisation.py`, inputs in
+  `simulation/fixtures/authorisation_step.json`; `run_mc.py
+  --authorisation-step`, an arm's `authorisation_step`, or `authorisation=` on
+  `simulate_response` / `simulate_programmes`). When a programme's EUA dossier
+  is ready, the authority of the bound drug-substance site's jurisdiction
+  (represented by the site's archetype) reviews it, and the network model
+  reaches the milestone `days_to_authorisation` at the dossier day plus the
+  site's sampled `review_time_days` (independent first review, every archetype
+  by default). An archetype listed in `reliance_archetypes` (none by default;
+  five under `pandemic_observed`) relies on a reference authorisation: a
+  programme-level reference authority starts an independent first review when
+  the dossier is ready (`reference_review_time_days`, triangular 15/22/60,
+  drawn from its own named stream), and the site's review time then counts as
+  the reliance review from that reference decision. The reference authority is
+  not a node (no capacity, queue, outage or attestation); rolling review,
+  requests for information and further jurisdictions are not modelled. An
+  authorisation past the horizon is not reached. The runner reports p10/p50/p90,
+  the share authorised within the registered `authorisation.window_days`
+  (120), pathway shares and paired differences, for programme 1; convergence
+  still tracks the first GMP lot. The three inputs are registered
+  (`authorisation.*`, uncalibrated) and recorded in `config.authorisation`.
+  Off, the run, its events and every report keep their bytes.
 - Opt-in fill-finish reservation (`FillFinishReservation` in
   `simulation/twin/des.py`; the arm fields `fill_finish_reserved_share` and
   `fill_finish_lead_time_clock`, or `run_mc.py --fill-finish-reserved-share S`

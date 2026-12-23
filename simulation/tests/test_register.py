@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 from random import Random
+import re
 import sys
 
 import pytest
@@ -188,3 +189,14 @@ def test_archetype_fixtures_still_validate_with_fraction_types():
     for path in (ROOT / "simulation/fixtures/archetypes").glob("*.json"):
         PartnerArchetype.model_validate_json(path.read_text(encoding="utf-8"))
     assert json.loads(DEFAULT_REGISTER.read_text(encoding="utf-8"))["synthetic_only"] is True
+
+
+def test_every_register_source_citation_points_to_an_existing_file():
+    pattern = re.compile(r"\b(?:docs|simulation|services)/[A-Za-z0-9_./-]+")
+    missing = [
+        (entry.id, match.rstrip(".,;:)]"))
+        for entry in load_register().entries
+        for match in pattern.findall(entry.source)
+        if not (ROOT / match.rstrip(".,;:)]")).exists()
+    ]
+    assert not missing, f"Register source citations point to missing files: {missing}"

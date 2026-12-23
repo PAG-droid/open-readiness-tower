@@ -14,7 +14,10 @@ Each modelling input is split into parameters with stable ids:
 - ``operating_policy.<field>``: the illustrative operating-state policy.
 - ``allocation.<field>``: inputs of the site-allocation policies between programmes (mission weights).
 - ``decision_load.<field>``: the mock Day-0 decision-load envelope and triage-policy settings, and
-  ``decision_load.decision_delay``: the assumption that costs a deferred decision in simulated days.
+  ``decision_load.decision_delay``: the assumption that costs a deferred decision in simulated days, and
+  ``decision_load.escalation_wait.*``: its opt-in sampled prior and the escalation-sweep settings.
+- ``authorisation.<field>``: inputs of the opt-in authorisation step (reference review, reliance
+  archetypes, reporting window); used only by runs that switch the step on.
 - ``fill_finish_reservation.<field>``: the opt-in fill-finish acquisition lead-time prior, read only
   when a run sets a reserved share of fill-finish capacity.
 - ``assumption_set.<set>.<id>``: an opt-in alternative value for parameter ``<id>`` from a named
@@ -64,7 +67,8 @@ META_KEYS = {"schema_version", "synthetic_only", "assumptions_note", "note", "ar
 
 Kind = Literal["scenario_axis", "partner_archetype", "activity_graph", "twin_config", "attestation_config",
                "behaviour_policy", "operating_policy", "allocation_policy", "decision_load_policy",
-               "decision_delay_assumption", "assumption_set", "fill_finish_reservation"]
+               "decision_delay_assumption", "escalation_wait_option", "assumption_set", "authorisation_step",
+               "fill_finish_reservation"]
 Calibration = Literal["uncalibrated", "expert_reviewed", "calibrated_against_pilot"]
 
 DEFAULT_SOURCE = {
@@ -78,6 +82,8 @@ DEFAULT_SOURCE = {
     "allocation_policy": "Illustrative input of a site-allocation policy between competing programmes (a governance choice; docs/allocation-policies.md). Not a recommendation or a property of any real programme.",
     "decision_load_policy": "Illustrative human decision-load envelope or triage-policy setting for the mock Day-0 exercise (a governance choice; docs/decision-load.md). Not a measured human limit.",
     "decision_delay_assumption": "Illustrative assumption for costing late or deferred decisions in the mock Day-0 exercise (docs/decision-load.md). Not a measured escalation time or a property of any real response.",
+    "escalation_wait_option": "Opt-in escalation-wait prior or sweep setting for the mock Day-0 exercise, used only when a run passes --escalation-wait sampled or --escalation-sweep (docs/decision-load.md). Prior informed by published analogues: docs/literature-priors.md section 2. Uncalibrated, calibrates nothing; not a measured escalation time or a property of any real response.",
+    "authorisation_step": "Illustrative input of the opt-in authorisation step (simulation/twin/authorisation.py), used only when a run passes --authorisation-step. Review-time prior informed by docs/literature-priors.md section 5. Uncalibrated; not a property of any real regulator or programme.",
     "fill_finish_reservation": "Opt-in prior of the fill-finish acquisition lead time for capacity not reserved in advance (simulation/fixtures/fill_finish_reservation.json), used only when a run sets a reserved share of fill-finish capacity. Rationale and published grey-literature sources: docs/literature-priors.md section 4. Informs a prior only; uncalibrated, and not measured from any real manufacturer or programme.",
     "assumption_set": "Opt-in alternative value from a named assumption set (simulation/fixtures/assumption_sets/), used only when a run passes --assumption-set. Rationale and published sources: docs/literature-priors.md. Informs a prior only; uncalibrated, calibrates nothing, and not measured from any real partner, regulator or programme.",
 }
@@ -222,6 +228,7 @@ def collect_parameters(
     operating_policy: Optional[BaseModel] = None,
     allocation: Optional[BaseModel] = None,
     decision_load: Optional[BaseModel] = None,
+    authorisation: Optional[BaseModel] = None,
     fill_finish_reservation: Optional[BaseModel] = None,
 ) -> Dict[str, Parameter]:
     params: Dict[str, Parameter] = {}
@@ -254,8 +261,12 @@ def collect_parameters(
             add("allocation." + ".".join(path), "allocation_policy", value)
     if decision_load is not None:
         for path, value in _leaves(_dump(decision_load), ()):
-            kind: Kind = "decision_delay_assumption" if path[0] == "decision_delay" else "decision_load_policy"
+            kind: Kind = {"decision_delay": "decision_delay_assumption",
+                          "escalation_wait": "escalation_wait_option"}.get(path[0], "decision_load_policy")
             add("decision_load." + ".".join(path), kind, value)
+    if authorisation is not None:
+        for path, value in _leaves(_dump(authorisation), ()):
+            add("authorisation." + ".".join(path), "authorisation_step", value)
     if fill_finish_reservation is not None:
         for path, value in _leaves(_dump(fill_finish_reservation), ()):
             add("fill_finish_reservation." + ".".join(path), "fill_finish_reservation", value)
@@ -366,12 +377,13 @@ def write_register(register: Register, path: Path) -> None:
 
 def default_parameters() -> Dict[str, Parameter]:
     """Parameters of the default fixtures: axes, all archetypes, the twin's graph, twin, adapter, behaviour,
-    operating-policy, allocation-policy, Day-0 decision-load and fill-finish reservation configs, plus every opt-in assumption set's
-    patched parameters under their own ids."""
+    operating-policy, allocation-policy, Day-0 decision-load, authorisation-step and fill-finish reservation
+    configs, plus every opt-in assumption set's patched parameters under their own ids."""
     from simulation.behaviour.negotiation import load_behaviour_config
     from simulation.day0.decision_load import load_decision_load_config
     from simulation.scenarios.generator import load_axes
     from simulation.twin.attestation import load_config
+    from simulation.twin.authorisation import load_authorisation_config
     from simulation.twin.des import (load_allocation_config, load_fill_finish_reservation_config, load_graph,
                                      load_twin_config)
     from simulation.twin.federation import load_archetypes
@@ -383,6 +395,7 @@ def default_parameters() -> Dict[str, Parameter]:
     params = collect_parameters(load_axes(), load_archetypes(), load_graph(twin.graph), twin, load_config(),
                                 load_behaviour_config(), operating_policy=load_policy(),
                                 allocation=load_allocation_config(), decision_load=load_decision_load_config(),
+                                authorisation=load_authorisation_config(),
                                 fill_finish_reservation=load_fill_finish_reservation_config())
     for name in available():  # opt-in alternative values, each under its own assumption_set.<name>.* id
         params.update(assumption_set_parameters(load_assumption_set(name)))

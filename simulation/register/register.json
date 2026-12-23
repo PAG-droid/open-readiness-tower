@@ -1764,6 +1764,14 @@
       "value_sha256": "a67ca6e1404f2150ed908dcf521d2b673cc78d1b006b3c2dc151719481a5849e"
     },
     {
+      "id": "assumption_set.pandemic_observed.authorisation.reliance_archetypes",
+      "kind": "assumption_set",
+      "source": "Opt-in alternative value from the pandemic_observed assumption set, used only when a run passes both --assumption-set pandemic_observed and --authorisation-step: the five archetypes whose default review mode is 45 days or more go on the reliance pathway, matching the set's review-time patches. Rationale and published sources: docs/literature-priors.md section 5 (maturity predicted the pathway more than the speed; the 45-day cut-off is read from the defaults, not the literature). Informs a prior only; uncalibrated, calibrates nothing, and not measured from any real partner, regulator or programme.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "fa1729d63dfcf7431828eadec5b2f5b3a6f9e486ac7f9ad4409e399234da53db"
+    },
+    {
       "id": "assumption_set.pandemic_observed.graph.reference_100d_sampled.tech_transfer_second_site.duration",
       "kind": "assumption_set",
       "source": "Opt-in alternative value from a named assumption set (simulation/fixtures/assumption_sets/), used only when a run passes --assumption-set. Rationale and published sources: docs/literature-priors.md. Informs a prior only; uncalibrated, calibrates nothing, and not measured from any real partner, regulator or programme.",
@@ -1818,6 +1826,30 @@
       "calibration": "uncalibrated",
       "calibration_reference": null,
       "value_sha256": "6f4b6612125fb3a0daecd2799dfd6c9c299424fd920f9b308110a2c1fbd8f443"
+    },
+    {
+      "id": "authorisation.reference_review_time_days",
+      "kind": "authorisation_step",
+      "source": "Opt-in authorisation step (simulation/twin/authorisation.py), used only when a run passes --authorisation-step: the programme-level reference authority's independent first emergency review, which a reliance archetype waits for. Triangular 15/22/60 days, the same prior as pandemic_observed's independent first review, informed by published review durations of first emergency reviews by mature regulators (docs/literature-priors.md section 5). Unused while reliance_archetypes is empty (the default). Informs a prior only; uncalibrated, and not a property of any real regulator or programme.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "7f417de52d832b40c01af8db5d5cfad1a24c2a5aac9dc505ba5387a3b2540f4f"
+    },
+    {
+      "id": "authorisation.reliance_archetypes",
+      "kind": "authorisation_step",
+      "source": "Opt-in authorisation step (simulation/twin/authorisation.py): archetypes whose authority relies on a reference authorisation instead of reviewing independently. Empty by default, so every bound site's own maturity-keyed review time counts from the dossier day (the defaults' design). A modelling choice; uncalibrated, and not a property of any real regulator.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    {
+      "id": "authorisation.window_days",
+      "kind": "authorisation_step",
+      "source": "Opt-in authorisation step (simulation/twin/authorisation.py): reporting threshold for the share of replicates authorised on or before this day. 120 days is illustrative: the 100-day window plus about the three-week median first emergency review reported in docs/literature-priors.md section 5. A reporting choice, not a target or a property of any real programme; uncalibrated.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "2abaca4911e68fa9bfbf3482ee797fd5b9045b841fdff7253557c5fe15de6477"
     },
     {
       "id": "axes.data_maturity.per_node_override_probability",
@@ -2074,6 +2106,30 @@
       "calibration": "uncalibrated",
       "calibration_reference": null,
       "value_sha256": "bfb6b74b648edddc6ec598d2cbe14f175c6ed6dd08f2dc55bf7bd66b867835c7"
+    },
+    {
+      "id": "decision_load.escalation_wait.sampled",
+      "kind": "escalation_wait_option",
+      "source": "Opt-in escalation-wait prior or sweep setting for the mock Day-0 exercise, used only when a run passes --escalation-wait sampled or --escalation-sweep (docs/decision-load.md). Prior informed by published analogues: docs/literature-priors.md section 2. Uncalibrated, calibrates nothing; not a measured escalation time or a property of any real response.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "d82f80846fd7814af7baee69f628f62c877d7f353f2b8c8bc98df7b910d06c47"
+    },
+    {
+      "id": "decision_load.escalation_wait.sweep_days",
+      "kind": "escalation_wait_option",
+      "source": "Opt-in escalation-wait prior or sweep setting for the mock Day-0 exercise, used only when a run passes --escalation-wait sampled or --escalation-sweep (docs/decision-load.md). Prior informed by published analogues: docs/literature-priors.md section 2. Uncalibrated, calibrates nothing; not a measured escalation time or a property of any real response.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "be08892259579b90f9b6e940bf4df313bdcfa7e04bbee33d949293af1cc66e0f"
+    },
+    {
+      "id": "decision_load.escalation_wait.sweep_draws",
+      "kind": "escalation_wait_option",
+      "source": "Opt-in escalation-wait prior or sweep setting for the mock Day-0 exercise, used only when a run passes --escalation-wait sampled or --escalation-sweep (docs/decision-load.md). Prior informed by published analogues: docs/literature-priors.md section 2. Uncalibrated, calibrates nothing; not a measured escalation time or a property of any real response.",
+      "calibration": "uncalibrated",
+      "calibration_reference": null,
+      "value_sha256": "f5ca38f748a1d6eaf726b8a42fb575c3c71f1864a8143301782de13da2d9202b"
     },
     {
       "id": "decision_load.kind_groups",

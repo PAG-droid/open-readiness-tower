@@ -1,9 +1,10 @@
 # Starter tasks on the simulation layer
 
 > **Open tasks.** Each task below is an open GitHub issue, linked in its
-> heading. Comment on the issue before you start. Tasks #56-#62 were
+> heading. Comment on the issue before you start. Tasks #56-#63 and #85 were
 > completed by an outside contributor (@abubokkor-cse) and are removed here;
-> when an issue closes, the maintainer removes its task from this file.
+> when an issue closes, the maintainer removes its task from this file. The
+> full problem statement, file list and checks for each task are in the issue.
 
 Each task is small, uses synthetic data only, and can be checked by a command.
 Before starting, run the tour (`python simulation/tour.py`), read
@@ -17,45 +18,51 @@ python -m pytest -q
 
 ---
 
-## 8. Add a ninth virtual-partner archetype, with register entries ([#63](https://github.com/PAG-droid/open-readiness-tower/issues/63))
+## 9. Add a tour step showing the `pandemic_observed` assumption set ([#95](https://github.com/PAG-droid/open-readiness-tower/issues/95))
 
 **Suggested labels:** `help wanted`
 
-### Problem
+The opt-in assumption set from [the literature note](literature-priors.md) is
+the largest sensitivity in the model, but the newcomer tour does not show it.
+Add a short tour step that runs the 4-node arm under the default and under
+`pandemic_observed` with a small replicate count and prints first-GMP-lot p50
+and share within 100 days for each. Relevant files: `simulation/tour.py`,
+`simulation/monte_carlo/run_mc.py` (`--assumption-set`),
+`simulation/assumption_sets/overlay.py`.
 
-The federation draws partners from eight archetypes. The only
-recombinant-protein-only archetype is `paper_records_site`, which attests
-nothing machine-readable, so a federation cannot include a protein-only site
-that attests its status the way `regional_mrna_dcvm` does for mRNA. A
-`regional_protein_site` archetype (recombinant protein only, data maturity
-`separate_systems`, machine-readable `partial`) would fill that gap. Adding one
-archetype exercises the whole register workflow and is a good introduction to
-the virtual partners.
+## 10. Add Day-0 teams with a careless quality lead and a trusting regulatory lead ([#96](https://github.com/PAG-droid/open-readiness-tower/issues/96))
 
-### Relevant files
+**Suggested labels:** `help wanted`
 
-- `packages/schemas/open_readiness_schemas/partners.py` (`ArchetypeName` is a closed list)
-- `simulation/fixtures/archetypes/*.json` (copy one; the file name must equal the `archetype` field)
-- `simulation/twin/federation.py` (`load_archetypes`)
-- `simulation/tests/test_federation.py` (`test_library_has_exactly_the_eight_archetypes`)
-- `simulation/register/register.json`, `simulation/register/check.py`
-- `docs/architecture.md`, `docs/walkthrough.md` (both say "eight archetypes")
+The example [Day-0 teams](day0-teams.md) only vary the platform and supply
+leads. Add `quality_rubber_stamp` and `regulatory_trusting` teams, include
+them in `compare_teams.py`, pin each verdict with a test, and report what
+happens, including if a desk receives no decision that can go wrong.
+Relevant files: `simulation/fixtures/day0/teams/`, `simulation/day0/team.py`,
+`simulation/day0/compare_teams.py`, `simulation/tests/test_teams.py`.
 
-### Acceptance criteria
+## 11. Test that every register source citation points to an existing file ([#97](https://github.com/PAG-droid/open-readiness-tower/issues/97))
 
-- [ ] A new archetype name in `ArchetypeName` and a matching fixture, `simulation/fixtures/archetypes/regional_protein_site.json` (start from `regional_mrna_dcvm.json`). Every number is a distribution or an `illustrative_batch` quantity, and `calibration.source` is `uncalibrated`. No real organisation, place or capacity figure.
-- [ ] `python simulation/register/check.py` first fails naming the new parameters; after `python simulation/register/check.py --write` it passes, and the new entries are `uncalibrated`.
-- [ ] The federation test expects nine archetypes, and a test composes a federation that includes the new archetype.
-- [ ] Docs that count archetypes say nine. The CHANGELOG has a line under "Unreleased".
-- [ ] The published query page and the agent-group test set are unchanged (the default arms and seeds do not use the new archetype). If either check fails, explain why in the pull request rather than re-recording silently.
+**Suggested labels:** `help wanted`, `good first issue`
 
-### Checks
+Many register entries cite a document in their `source` text. Add a test that
+every repository path a `source` cites exists, failing with the register id
+and the missing path. Relevant files: `simulation/register/register.json`,
+`simulation/register/check.py`, `simulation/tests/test_register.py`.
 
-```bash
-python simulation/register/check.py
-python simulation/twin/federation.py --seed 7 --population regional_protein_site=1 regional_mrna_dcvm=1
-python simulation/query/build.py --check docs/query.html
-python simulation/agents/run_groups.py --check
-python -m pytest -q simulation/tests/test_federation.py simulation/tests/test_register.py
-python simulation/tour.py
-```
+---
+
+## Next-level tasks
+
+These build on features merged in December 2026. Claim one the same way:
+comment on the issue and wait to be assigned. Tasks marked "after #102" start
+once that pull request has merged.
+
+| Issue | Level | Task |
+|---|---|---|
+| [#103](https://github.com/PAG-droid/open-readiness-tower/issues/103) | good first issue | Check whether the allocation-policy readings hold across seeds |
+| [#104](https://github.com/PAG-droid/open-readiness-tower/issues/104) | help wanted | Show the authorisation milestone in the local dashboard |
+| [#105](https://github.com/PAG-droid/open-readiness-tower/issues/105) | intermediate, after #102 | Report authorisation per programme when programmes compete |
+| [#106](https://github.com/PAG-droid/open-readiness-tower/issues/106) | intermediate, after #102 | Explain a pending authorisation in the horizon blockers |
+| [#107](https://github.com/PAG-droid/open-readiness-tower/issues/107) | intermediate, after #102 | Count the fill-finish acquisition wait in critical-path and bottleneck figures |
+| [#108](https://github.com/PAG-droid/open-readiness-tower/issues/108) | design discussion | Should one rubber-stamping desk fail the Day-0 exercise on its own? |
