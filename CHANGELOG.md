@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- Add an opt-in authorisation step to the network model
+  (`simulation/twin/authorisation.py`, inputs in
+  `simulation/fixtures/authorisation_step.json`; `run_mc.py
+  --authorisation-step`, `ArmConfig.authorisation_step`, `authorisation=` on
+  `simulate_response` / `simulate_programmes`). Review time becomes a real
+  milestone, `days_to_authorisation`: the EUA-dossier day plus the bound
+  site's sampled review time, or, for an archetype on the reliance pathway,
+  plus a programme-level reference authority's independent first review
+  (triangular 15/22/60 days, its own random stream) before the site's
+  reliance review. The runner reports authorisation p10/p50/p90, the share
+  authorised within a registered 120-day window and pathway shares; the
+  comparison script (`compare_assumption_sets.py --authorisation-step`)
+  replaces its post-hoc dossier-plus-review figure with the milestone.
+  `pandemic_observed` gains one patch (`authorisation.reliance_archetypes`,
+  group `regulatory_pathway`) naming the same five archetypes as its
+  reliance review times; it is read only with the step on. With the step on,
+  seed 7, the default authorisation p50 is 136.11 / 140.72 / 144.709 days on
+  the three standard arms (the post-hoc figure, within rounding) and
+  161.571 / 162.929 / 164.262 under `pandemic_observed`; the pathway-keyed
+  review alone shortens authorisation by about 12 to 15 days, not the 32 to
+  40 days of the post-hoc figure, because reliance now waits for the
+  reference decision. Four new register entries (uncalibrated). Off, every
+  output is unchanged: default `report.json` differs only in the embedded
+  register digest, `report.html` is byte-identical, and published artefacts
+  are unchanged.
 - Test that every repository-relative `docs/...`, `simulation/...`, and
   `services/...` path cited in `simulation/register/register.json` `source`
   fields exists on disk.

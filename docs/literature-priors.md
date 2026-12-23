@@ -249,9 +249,10 @@ triangular (low/mode/high): `cmo_fillfinish` 15/30/75,
 `physics_informed_site` 20/40/100, `regional_mrna_dcvm` and
 `regional_protein_site` 20/45/120, `paper_records_site` 25/50/120,
 `thin_data_site` 30/60/150, `unsettled_science_site` 40/75/180. Lower maturity
-means a longer review. The network model samples this value but does not
-consume it: `days_to_eua_dossier` is the day the dossier is ready, not an
-authorisation.
+means a longer review. By default the network model samples this value but
+does not consume it: `days_to_eua_dossier` is the day the dossier is ready, not
+an authorisation. The opt-in [authorisation step](#the-authorisation-step)
+turns it into the milestone `days_to_authorisation`.
 
 **What the evidence says.**
 
@@ -304,13 +305,16 @@ time is keyed to the pathway, not to site maturity:
   more: `regional_mrna_dcvm`, `regional_protein_site`, `paper_records_site`,
   `thin_data_site`, `unsettled_science_site`).
 
-The reliance pathway assumes a reference authorisation already exists when the
-dossier is ready; the model does not check that some other site went first.
-The 45-day cut-off is read from the defaults, not from the literature.
+Without the authorisation step, the post-hoc figure below assumes a reference
+authorisation already exists when the dossier is ready. With the step, the set
+also lists the same five archetypes in `authorisation.reliance_archetypes`
+(same group), so their review starts only after a programme-level reference
+authorisation. The 45-day cut-off is read from the defaults, not from the
+literature.
 
 ## The `pandemic_observed` assumption set
 
-`simulation/fixtures/assumption_sets/pandemic_observed.json` holds 19 patches in
+`simulation/fixtures/assumption_sets/pandemic_observed.json` holds 20 patches in
 three groups (`site_transfer_speed`, `second_site_transfer`,
 `regulatory_pathway`). The mechanism, `simulation/assumption_sets/overlay.py`,
 is general: a patch names the register id it replaces and gives a value of the
@@ -332,6 +336,51 @@ their source text, still `uncalibrated`. A run under the set records it in
 `config.assumption_set` and says so in its notice. Without the flag nothing
 changes: default reports are byte-identical except for the embedded register
 digest, which changes because the register gained entries.
+
+## The authorisation step
+
+`simulation/twin/authorisation.py` adds an opt-in milestone after the dossier,
+so review time is consumed by the network model instead of being added post
+hoc. It is off by default; switch it on with `run_mc.py --authorisation-step`
+(or `authorisation_step` on an arm) and, for the comparison,
+`compare_assumption_sets.py --authorisation-step`.
+
+    python simulation/monte_carlo/compare_assumption_sets.py --n 280 --base-seed 7 \
+        --authorisation-step
+
+Design choices (interpretation and modelling choices, not findings):
+
+- **Whose review counts.** The authority of the bound drug-substance site's
+  jurisdiction, represented by that site's archetype; its review time is the
+  site's sampled `review_time_days`, already drawn for every node. One
+  authorisation per programme; other jurisdictions, and a WHO-style listing as
+  such, are not modelled.
+- **Independent first review** (every archetype by default): authorisation on
+  the dossier day plus that review time. Under the defaults the step therefore
+  reproduces the post-hoc "dossier + review" figure exactly (to rounding)
+  wherever it falls inside the 180-day horizon.
+- **Reliance** (archetypes in `authorisation.reliance_archetypes`: none by
+  default; the five lower-maturity archetypes under `pandemic_observed`):
+  reliance needs a reference authorisation of the same product. Each programme
+  has one programme-level reference authority that starts an independent first
+  review when the dossier is ready, taking `authorisation.reference_review_time_days`
+  (triangular 15/22/60, the same prior as the set's independent first review,
+  drawn from its own named stream so no other draw shifts). The site's review
+  time then counts as the reliance review from the reference decision, matching
+  the stated evidence that reliance approvals followed within about 15 days of a
+  listing. Authorisation = dossier + reference review + reliance review.
+- An authorisation after the horizon is "not reached", like every other
+  milestone. `authorisation.window_days = 120` (the 100-day window plus about
+  the three-week median first emergency review) is the reporting threshold for
+  the share authorised; it is not a target.
+
+The three inputs are registered as `authorisation.*` (uncalibrated) and the
+set's `reliance_archetypes` value as
+`assumption_set.pandemic_observed.authorisation.reliance_archetypes`. Not
+modelled: the reference authority as a node (no capacity, queue, outage or
+attestation), rolling review before the dossier is complete, requests for
+information, and authorisations in further jurisdictions. The step describes
+programme 1 of a multi-programme run and does not drive convergence.
 
 ## Default versus `pandemic_observed`
 
@@ -356,8 +405,34 @@ doses (illustrative batches times a registered conversion), not a real count.
 The mean first-lot difference covers replicates where both runs reach the lot
 (20 replicates per arm reach it only under the defaults).
 
+**With the authorisation step** (`--authorisation-step`, same seed, arms and
+224 replicates; the first-lot and dose columns are unchanged and omitted).
+"Beyond horizon" means past day 180; the mean difference covers replicates where
+both runs are authorised by day 180.
+
+| Arm | Assumptions | Authorisation p50 (d) | p90 (d) | Share authorised within 120 d | Reliance share | Authorisation vs default (mean d) |
+|---|---|---|---|---|---|---|
+| 4 nodes | default | 136.11 | beyond horizon | 0.2363 | 0 | |
+| 4 nodes | pandemic_observed | 161.571 | beyond horizon | 0.0291 | 0.5905 | +21.816 |
+| 4 + 20 nodes | default | 140.72 | 177.541 | 0.2011 | 0 | |
+| 4 + 20 nodes | pandemic_observed | 162.929 | beyond horizon | 0.0437 | 0.5501 | +18.492 |
+| 4 + 20 nodes, negotiation-gated | default | 144.709 | beyond horizon | 0.1847 | 0 | |
+| 4 + 20 nodes, negotiation-gated | pandemic_observed | 164.262 | beyond horizon | 0.0328 | 0.7203 | +17.484 |
+
+| Arm | Patch group | Authorisation (d) | Authorisation reachability changed |
+|---|---|---|---|
+| 4 nodes | `site_transfer_speed` | +33.473 | 61 |
+| 4 nodes | `regulatory_pathway` | -11.556 | 13 |
+| 4 nodes | `second_site_transfer` | 0 | 0 |
+| 4 + 20 nodes | `site_transfer_speed` | +32.502 | 94 |
+| 4 + 20 nodes | `regulatory_pathway` | -14.34 | 13 |
+| 4 + 20 nodes | `second_site_transfer` | 0 | 0 |
+| 4 + 20 nodes, negotiation-gated | `site_transfer_speed` | +32.939 | 87 |
+| 4 + 20 nodes, negotiation-gated | `regulatory_pathway` | -15.286 | 23 |
+| 4 + 20 nodes, negotiation-gated | `second_site_transfer` | 0 | 0 |
+
 **What drives the difference** (each group alone, paired mean differences
-against the default):
+against the default, without the authorisation step):
 
 | Arm | Patch group | First lot (d) | Doses by day 100 | Dossier + review (d) |
 |---|---|---|---|---|
@@ -378,9 +453,15 @@ about 32 to 40 days, because bound sites whose archetype the defaults treat
 as lower maturity move to the reliance pathway; combined with the slower
 transfer, the dossier-plus-review median ends within about 8 days of the
 default. The second-site step
-changes nothing reported, because no milestone depends on it. All of this is a
-property of the model and its assumptions, not evidence about any real
-response.
+changes nothing reported, because no milestone depends on it. With the
+authorisation step the direction holds but the pathway effect shrinks: the
+pathway-keyed review shortens authorisation by about 12 to 15 days instead of
+32 to 40, because a reliance site now waits for the reference authority's
+first review (median about 22 days) before its own short review. Combined with
+the slower transfer, authorisation comes about 17 to 22 days later than under
+the defaults, and the share authorised within 120 days falls from about 0.18 to
+0.24 to about 0.03 to 0.04. All of this is a property of the model and its
+assumptions, not evidence about any real response.
 
 ## Limits
 
@@ -397,9 +478,12 @@ response.
   retrieved.
 - The doubling of site speed is a derived reading of the reported timescale,
   not a measured multiplier, and it is applied uniformly across archetypes.
-- The review-time effect is shown only post hoc; the network model has no
-  authorisation step, and the reliance pathway does not check that a reference
-  authorisation exists.
+- By default the review-time effect is shown only post hoc. The opt-in
+  authorisation step makes it a milestone and makes reliance wait for a
+  reference authorisation, but that reference authority is a single
+  programme-level assumption (no queue, no rolling review, no further
+  jurisdictions), and its 15/22/60-day prior reuses the first-review evidence
+  above.
 - Not consulted: CEPI's 2026 report *Realising the 100 Days Mission* and the
   IPPS implementation reports (2024-2026), which may hold target sub-timelines.
 

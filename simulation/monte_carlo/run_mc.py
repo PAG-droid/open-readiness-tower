@@ -79,6 +79,19 @@ Design choices:
   keeps every random stream aligned, so a run with and without a set shares
   common random numbers.
 
+- Authorisation step (opt-in: an arm's ``authorisation_step``, or
+  ``--authorisation-step`` for every arm): the network model adds
+  ``days_to_authorisation``, the EUA-dossier day plus the bound site's review
+  time, or for a reliance archetype a programme-level reference review plus the
+  site's reliance review (``simulation/twin/authorisation.py``). Each replicate
+  row gains the milestone and its pathway; the arm gains an ``authorisation``
+  block (p10/p50/p90, share authorised within the registered
+  ``authorisation.window_days``, pathway shares) and comparisons a paired
+  difference. Its inputs (``simulation/fixtures/authorisation_step.json``) are
+  registered and recorded under ``config.authorisation``. It describes
+  programme 1 and does not drive convergence. Without it nothing is added, so
+  existing reports keep their bytes.
+
 Doses by day 100 come from the network model's lots (illustrative doses; zero
 when the first lot comes after day 100). They are reported as ``not_modelled``
 only when the twin config does not model lots.
@@ -127,6 +140,7 @@ from services.evidence_record.ledger import EvidenceLedger  # noqa: E402
 from simulation.assumption_sets.overlay import (  # noqa: E402
     AssumptionSet,
     apply as apply_assumption_set,
+    apply_authorisation,
     load_assumption_set,
     registered_parameters,
 )
@@ -147,6 +161,11 @@ from simulation.register.check import (  # noqa: E402
 )
 from simulation.scenarios.generator import axes_digest, generate_scenario, load_axes  # noqa: E402
 from simulation.twin.attestation import AttestationConfig, attests, load_config  # noqa: E402
+from simulation.twin.authorisation import (  # noqa: E402
+    MILESTONE as AUTHORISATION_MILESTONE,
+    AuthorisationConfig,
+    load_authorisation_config,
+)
 from simulation.twin.des import (  # noqa: E402
     ALLOCATION_POLICIES,
     DEFAULT_ALLOCATION_POLICY,
@@ -199,6 +218,9 @@ class ArmConfig(BaseModel):
     # Opt-in: follow-on lots also contend for fill-finish nodes (one lot at a time per node),
     # ordered by allocation_policy. False by default so existing reports stay byte-identical.
     lot_fill_finish_contention: bool = False
+    # Opt-in: the network model adds days_to_authorisation (simulation/twin/authorisation.py).
+    # False by default so existing reports stay byte-identical.
+    authorisation_step: bool = False
 
     @model_validator(mode="after")
     def _platforms(self) -> "ArmConfig":
@@ -367,16 +389,18 @@ def run_replicate(arm: ArmConfig, replicate: int, ctx: dict, stratum: Optional[d
                                      ctx["policy"], behaviour.agreement_window_days)
     site_nodes, gated_out = gate_sites(nodes, negotiation) if arm.negotiation_gates_sites else (nodes, [])
     network = None
+    authorisation = ctx["authorisation"] if arm.authorisation_step else None
     if arm.programmes > 1:
         network = simulate_programmes(scenario, site_nodes, draws, ctx["graph"], ctx["twin"], ctx["att"], streams,
                                       programmes=arm.programmes, platforms=arm.programme_platforms,
                                       observe_planner=ctx["observe_planner"],
                                       allocation_policy=arm.allocation_policy, allocation=ctx["allocation"],
-                                      lot_fill_finish_contention=arm.lot_fill_finish_contention)
+                                      lot_fill_finish_contention=arm.lot_fill_finish_contention,
+                                      authorisation=authorisation)
         timeline = network.programmes[0]  # top-level fields describe programme 1 (first to bind under fixed_priority)
     else:
         timeline = simulate_response(scenario, site_nodes, draws, ctx["graph"], ctx["twin"], ctx["att"], streams,
-                                     observe_planner=ctx["observe_planner"])
+                                     observe_planner=ctx["observe_planner"], authorisation=authorisation)
     graph_r, state, slots = static_view(scenario, site_nodes, draws, ctx["graph"], ctx["twin"],
                                         RandomStreams(base_seed, replicate))
     path = solve(graph_r, state)
@@ -411,6 +435,10 @@ def run_replicate(arm: ArmConfig, replicate: int, ctx: dict, stratum: Optional[d
     if arm.negotiation_gates_sites:  # only on gated arms, so ungated reports keep their exact bytes
         row["sites_gated_out"] = len(gated_out)
         row["gated_out_nodes"] = gated_out
+    if authorisation is not None:  # only with the opt-in authorisation step, so other reports keep their bytes
+        row["milestones"][AUTHORISATION_MILESTONE] = metrics.rnd(timeline.milestones.get(AUTHORISATION_MILESTONE))
+        site = next((n for n in site_nodes if n.id == timeline.site_node), None)
+        row["authorisation_pathway"] = None if site is None else authorisation.pathway(site.archetype)
     if network is not None:  # only with several programmes, so single-programme reports keep their bytes
         row["programmes"] = [programme_row(network, prog.programme, milestones, ctx["window_days"])
                              for prog in network.programmes]
@@ -447,7 +475,8 @@ def replicate_weights(rows: Sequence[dict], strata: Dict[str, dict]) -> List[flo
 
 def summarise_arm(rows: Sequence[dict], weights: Sequence[float], horizon: int, window: int,
                   milestones: Sequence[str], gates_sites: bool = False,
-                  allocation_policy: str = DEFAULT_ALLOCATION_POLICY) -> dict:
+                  allocation_policy: str = DEFAULT_ALLOCATION_POLICY,
+                  authorisation_window: Optional[int] = None) -> dict:
     out = {m: metrics.duration_summary([r["milestones"][m] for r in rows], weights, horizon, window) for m in milestones}
     doses = [r.get("doses_by_day_100") for r in rows]
     if any(d is None for d in doses):
@@ -512,6 +541,8 @@ def summarise_arm(rows: Sequence[dict], weights: Sequence[float], horizon: int, 
             "drug-substance capacity; this arm gates sites, so only joined nodes keep their drug-substance and "
             "fill-finish capacity for the network model and the static critical path")
         reach["sites_gated_out"] = metrics.count_summary([r["sites_gated_out"] for r in rows], weights)
+    if rows and "authorisation_pathway" in rows[0]:  # opt-in authorisation step only
+        out["authorisation"] = authorisation_summary(rows, weights, horizon, authorisation_window)
     if rows and "programmes" in rows[0]:  # several programmes; absent otherwise, so old reports keep their bytes
         out["programmes"] = summarise_programmes(rows, weights, horizon, window, milestones, allocation_policy)
         if "definition" in out["doses_by_day_100"]:
@@ -519,6 +550,29 @@ def summarise_arm(rows: Sequence[dict], weights: Sequence[float], horizon: int, 
                 "Single programme, no contention, yield or lot failure",
                 "Programme 1 of several competing for sites (see programmes); no yield or lot failure")
     return out
+
+
+AUTHORISATION_DEFINITION = (
+    "per replicate (programme 1), the day the network model's opt-in authorisation step authorises the product: the "
+    "EUA-dossier day plus the sampled review_time_days of the bound drug-substance site's archetype (independent "
+    "first review), or, for an archetype on the reliance pathway, the dossier day plus a programme-level reference "
+    "authority's independent first review plus the site's review_time_days read as the reliance review. Null when "
+    "not reached by the horizon. Illustrative; not a forecast of any real regulatory decision")
+
+
+def authorisation_summary(rows: Sequence[dict], weights: Sequence[float], horizon: int, window: int) -> dict:
+    """Distribution of the opt-in authorisation milestone, with the share within its registered window."""
+    summary = metrics.duration_summary([r["milestones"][AUTHORISATION_MILESTONE] for r in rows], weights, horizon,
+                                       window)
+    return {
+        "label": metrics.LABEL,
+        "definition": AUTHORISATION_DEFINITION,
+        "window_days": window,
+        "share_authorised_within_window": summary["fraction_within_window"],
+        AUTHORISATION_MILESTONE: summary,
+        "pathway_frequency": metrics.frequency([[r["authorisation_pathway"]] if r["authorisation_pathway"] else []
+                                                for r in rows], weights),
+    }
 
 
 PROGRAMMES_DEFINITION = (
@@ -639,12 +693,17 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
                    behaviour: Optional[BehaviourConfig] = None,
                    behaviour_policy: Optional[object] = None,
                    allocation: Optional[AllocationConfig] = None,
-                   assumption_set: Optional[AssumptionSet] = None) -> Tuple[dict, dict]:
+                   assumption_set: Optional[AssumptionSet] = None,
+                   authorisation: Optional[AuthorisationConfig] = None) -> Tuple[dict, dict]:
     """Return ``(report, timing)``. ``report`` is deterministic in its inputs.
 
     ``assumption_set`` (opt-in) patches the archetype library and the graph
     before the run; its patched parameters must be registered under
     ``assumption_set.<name>.<id>``.
+
+    ``authorisation`` overrides the authorisation-step inputs (default
+    ``simulation/fixtures/authorisation_step.json``); they are read, registered
+    and recorded only when an arm has ``authorisation_step``.
 
     Unless ``check_register`` is false (sensitivity variants only), every
     parameter the run uses must be in the simulation register with an unchanged
@@ -673,8 +732,13 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
     # The allocation-policy inputs are used, and so must be registered, only when an arm reads them.
     uses_allocation = any(a.allocation_policy == "mission_priority" for a in arms)
     allocation = (allocation or load_allocation_config()) if uses_allocation else None
+    # Likewise the authorisation-step inputs, only when an arm switches the step on.
+    uses_authorisation = any(a.authorisation_step for a in arms)
+    authorisation = (authorisation or load_authorisation_config()) if uses_authorisation else None
+    if authorisation is not None and assumption_set is not None:
+        authorisation = apply_authorisation(assumption_set, authorisation)
     params = collect_parameters(axes, {a: library[a] for a in used_archetypes}, graph, twin, att, behaviour,
-                                allocation=allocation)
+                                allocation=allocation, authorisation=authorisation)
     if assumption_set is not None:
         params = registered_parameters(params, assumption_set)
     if check_register:
@@ -700,7 +764,7 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
         "base_seed": base_seed, "axes": axes, "twin": twin, "att": att,
         "graph": graph, "archetypes": library, "observe_planner": observe_planner,
         "window_days": DEFAULT_WINDOW_DAYS, "behaviour": behaviour,
-        "policy": policy, "allocation": allocation,
+        "policy": policy, "allocation": allocation, "authorisation": authorisation,
     }
     strata_list = build_strata(axes) if sampling == "stratified" else []
     strata = {s["key"]: s for s in strata_list}
@@ -752,6 +816,8 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
     }
     if allocation is not None:  # only when an arm reads it, so other reports keep their bytes
         raw["allocation"] = json.loads(allocation.model_dump_json())
+    if authorisation is not None:  # only when an arm uses the authorisation step
+        raw["authorisation"] = json.loads(authorisation.model_dump_json())
     if assumption_set is not None:  # only when a run opts in, so default reports keep their bytes
         raw["assumption_set"] = assumption_set.record(
             [p for p in params if p.startswith(f"assumption_set.{assumption_set.name}.")])
@@ -791,6 +857,8 @@ def arm_record(arm: ArmConfig, behaviour: BehaviourConfig) -> dict:
         record["allocation_policy"] = arm.allocation_policy
     if arm.lot_fill_finish_contention:  # written only when opted in, keeping default reports byte-identical
         record["lot_fill_finish_contention"] = True
+    if arm.authorisation_step:  # likewise written only when opted in
+        record["authorisation_step"] = True
     return record
 
 
@@ -817,7 +885,8 @@ def assemble_report(raw: dict) -> dict:
             metrics={k: dict(v, confidence=confidence)
                      for k, v in summarise_arm(rows[arm["name"]], w, horizon, window, milestones,
                                                arm.get("negotiation_gates_sites", False),
-                                               arm.get("allocation_policy", DEFAULT_ALLOCATION_POLICY)).items()},
+                                               arm.get("allocation_policy", DEFAULT_ALLOCATION_POLICY),
+                                               raw.get("authorisation", {}).get("window_days")).items()},
             replicates=[dict(r, weight=metrics.rnd(wi, 8)) for r, wi in zip(rows[arm["name"]], w)],
         ))
     comparisons = []
@@ -830,6 +899,11 @@ def assemble_report(raw: dict) -> dict:
                                                         [r["milestones"][m] for r in rows[arm["name"]]], w)
                            for m in milestones},
         }
+        if rows[first] and all(AUTHORISATION_MILESTONE in r["milestones"]
+                               for r in (rows[first][0], rows[arm["name"]][0])):  # both arms use the step
+            comparison["milestones"][AUTHORISATION_MILESTONE] = metrics.paired_difference(
+                [r["milestones"][AUTHORISATION_MILESTONE] for r in rows[first]],
+                [r["milestones"][AUTHORISATION_MILESTONE] for r in rows[arm["name"]]], w)
         base_doses = [r.get("doses_by_day_100") for r in rows[first]]
         other_doses = [r.get("doses_by_day_100") for r in rows[arm["name"]]]
         if None not in base_doses and None not in other_doses:  # absent in runs recorded before lots existed
@@ -865,6 +939,8 @@ def assemble_report(raw: dict) -> dict:
     }
     if "allocation" in raw:  # mission_priority weights, recorded only when an arm used them
         report["config"]["allocation"] = raw["allocation"]
+    if "authorisation" in raw:  # authorisation-step inputs, recorded only when an arm used the step
+        report["config"]["authorisation"] = raw["authorisation"]
     if "assumption_set" in raw:  # opt-in alternative assumptions, recorded only when used
         report["config"]["assumption_set"] = raw["assumption_set"]
         report["notice"] += (f" Run under the opt-in assumption set {raw['assumption_set']['name']!r} "
@@ -954,6 +1030,19 @@ def _programmes_table(block: dict, cfg: dict, table) -> str:
                   "Share with a contention blocker"], rows)
 
 
+def _authorisation_tables(block: dict, cfg: dict, table) -> str:
+    d = block[AUTHORISATION_MILESTONE]
+    pathways = ", ".join(f"{k} {v:g}" for k, v in block["pathway_frequency"].items()) or "none"
+    summary = table("Authorisation (opt-in step; — = beyond the horizon)",
+                    ["Milestone", "p10", "p50", "p90", f"Share authorised within {block['window_days']} d",
+                     f"Share not reached by day {cfg['twin']['until_day']}", "Pathway shares"],
+                    [[AUTHORISATION_MILESTONE, d["p10"], d["p50"], d["p90"], block["share_authorised_within_window"],
+                      d["fraction_not_reached_by_horizon"], pathways]])
+    hist = table(f"Distribution of {AUTHORISATION_MILESTONE}", ["Days", "Weighted share"],
+                 list(d["histogram"]["weighted_share"].items()))
+    return summary + "\n" + hist
+
+
 def render_html(report: dict) -> str:
     cfg = report["config"]
     conf = report["confidence"]["level"]
@@ -1000,6 +1089,8 @@ def render_html(report: dict) -> str:
             summary_rows.append(["Mean sites gated out by the negotiation (network model and critical path)",
                                  m["reachable_capacity_fraction"]["sites_gated_out"]["mean"]])
         parts.append(table("Blocking count and false readiness", ["Metric", "Value"], summary_rows))
+        if "authorisation" in m:
+            parts.append(_authorisation_tables(m["authorisation"], cfg, table))
         if "programmes" in m:
             parts.append(_programmes_table(m["programmes"], cfg, table))
     for comp in report["comparisons"]:
@@ -1056,6 +1147,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--lot-fill-finish-contention", action="store_true",
                         help="opt-in: follow-on lots also contend for fill-finish nodes (one lot at a time per node), "
                              "ordered by the active allocation policy")
+    parser.add_argument("--authorisation-step", action="store_true",
+                        help="opt-in: add the days_to_authorisation milestone (dossier plus the bound site's review, "
+                             "or reliance on a reference authorisation; simulation/twin/authorisation.py)")
     parser.add_argument("--assumption-set", metavar="NAME",
                         help="opt-in: run under a named alternative assumption set from "
                              "simulation/fixtures/assumption_sets/ (for example pandemic_observed; "
@@ -1081,6 +1175,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             arms = [a.model_copy(update={"allocation_policy": args.allocation_policy}) for a in arms]
         if args.lot_fill_finish_contention:
             arms = [a.model_copy(update={"lot_fill_finish_contention": True}) for a in arms]
+        if args.authorisation_step:
+            arms = [a.model_copy(update={"authorisation_step": True}) for a in arms]
         register = load_register(args.register) if args.register else None
         aset = load_assumption_set(args.assumption_set) if args.assumption_set else None
         if args.ledger:
@@ -1122,6 +1218,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if "status" not in doses:
             print(f"    illustrative doses by day {cfg['window_days']}: p10 {doses['p10']:g} p50 {doses['p50']:g} "
                   f"p90 {doses['p90']:g} (share zero {doses['share_zero']})")
+        auth = arm["metrics"].get("authorisation")
+        if auth:
+            ad = auth[AUTHORISATION_MILESTONE]
+            print(f"    {AUTHORISATION_MILESTONE} p50 {ad['p50']} p90 {ad['p90']}, share authorised within "
+                  f"{auth['window_days']} d {auth['share_authorised_within_window']}")
         progs = arm["metrics"].get("programmes")
         if progs:
             prim = cfg["primary_milestone"]
