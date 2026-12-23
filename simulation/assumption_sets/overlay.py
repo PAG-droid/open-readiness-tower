@@ -14,7 +14,10 @@ that parameter's registered value:
   ``duration`` distribution;
 - ``authorisation.<field>``: an input of the opt-in authorisation step
   (``simulation/fixtures/authorisation_step.json``), applied by
-  ``apply_authorisation`` and used only when a run also switches that step on.
+  ``apply_authorisation`` and used only when a run also switches that step on;
+- ``site_licensure.<field>``: an input of the opt-in site-licensure step
+  (``simulation/fixtures/site_licensure_step.json``), applied by
+  ``apply_site_licensure`` and used only when a run also switches that step on.
 
 A patch gives its value inline (``value``) or names one of the set's
 ``definitions`` (``value_ref``), so a shared value (one review-time distribution
@@ -56,7 +59,7 @@ class _Strict(BaseModel):
 
 class Patch(_Strict):
     target: str = Field(pattern=r"^(archetype\.[a-z_]+\.[A-Za-z0-9_.]+|graph\.[a-z0-9_]+\.[a-z0-9_]+\.duration"
-                               r"|authorisation\.[a-z_]+)$")
+                               r"|authorisation\.[a-z_]+|site_licensure\.[a-z_]+)$")
     group: str = Field(pattern=r"^[a-z0-9_]+$")
     value: Optional[Any] = None
     value_ref: Optional[str] = None
@@ -153,7 +156,8 @@ def apply(aset: AssumptionSet, archetypes: Mapping[str, PartnerArchetype],
 
     A patch on an archetype the library does not hold, or on another graph, is
     an error; so is a target that names no existing field. Inputs are not modified.
-    ``authorisation.*`` patches are left to ``apply_authorisation``.
+    ``authorisation.*`` and ``site_licensure.*`` patches are left to ``apply_authorisation`` and
+    ``apply_site_licensure``.
     """
     library = dict(archetypes)
     dumps: Dict[str, dict] = {}
@@ -199,6 +203,22 @@ def apply_authorisation(aset: AssumptionSet, config):
     return AuthorisationConfig.model_validate(data) if changed else config
 
 
+def apply_site_licensure(aset: AssumptionSet, config):
+    """Return a copy of a ``SiteLicensureConfig`` with the set's ``site_licensure.*`` patches applied.
+
+    A target naming no field of the config is an error. The input is not modified.
+    """
+    from simulation.twin.site_licensure import SiteLicensureConfig
+
+    data = json.loads(config.model_dump_json())
+    changed = False
+    for target, value in aset.values().items():
+        if target.startswith("site_licensure."):
+            _set_path(data, target.split(".")[1:], json.loads(json.dumps(value)), target)
+            changed = True
+    return SiteLicensureConfig.model_validate(data) if changed else config
+
+
 def registered_parameters(params: Mapping[str, Any], aset: AssumptionSet) -> Dict[str, Any]:
     """Rename the patched parameters of a run to their own register ids (``assumption_set.<name>.<target>``).
 
@@ -225,11 +245,13 @@ def assumption_set_parameters(aset: AssumptionSet) -> Dict[str, Any]:
     from simulation.twin.authorisation import load_authorisation_config
     from simulation.twin.des import load_graph, load_twin_config
     from simulation.twin.federation import load_archetypes
+    from simulation.twin.site_licensure import load_site_licensure_config
 
     twin = load_twin_config()
     library, graph = apply(aset, load_archetypes(), load_graph(twin.graph))
     params = collect_parameters(load_axes(), library, graph, twin, load_config(),
-                                authorisation=apply_authorisation(aset, load_authorisation_config()))
+                                authorisation=apply_authorisation(aset, load_authorisation_config()),
+                                site_licensure=apply_site_licensure(aset, load_site_licensure_config()))
     missing = sorted(set(aset.values()) - set(params))
     if missing:
         raise ValueError(f"{aset.name}: targets that are not register parameters: {missing}")
