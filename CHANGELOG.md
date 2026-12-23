@@ -27,6 +27,9 @@
   output is unchanged: default `report.json` differs only in the embedded
   register digest, `report.html` is byte-identical, and published artefacts
   are unchanged.
+- Test that every repository-relative `docs/...`, `simulation/...`, and
+  `services/...` path cited in `simulation/register/register.json` `source`
+  fields exists on disk.
 - Add literature-informed priors for five placeholder assumptions
   (`docs/literature-priors.md`: decision envelope, escalation wait, technology
   transfer, fill-finish lead time, emergency regulatory review), with
