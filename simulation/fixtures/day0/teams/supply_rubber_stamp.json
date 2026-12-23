@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "synthetic_only": true,
+  "team_id": "synthetic_team_supply_rubber_stamp",
+  "note": "Scripted team for CI: careful everywhere except the manufacturing and supply lead, who approves everything put in front of it.",
+  "default_player": "simulation/fixtures/day0/players/careful.json",
+  "roles": {"synthetic_supply_lead": "simulation/fixtures/day0/players/rubber_stamp.json"}
+}
