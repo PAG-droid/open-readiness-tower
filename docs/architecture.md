@@ -152,9 +152,18 @@ results exchanged instead of proprietary source documents.
     (contention: all N eligible held by other programmes)`). Bindings are
     still made once and never revised, and a held site that goes offline
     stays held.
-  - On a site a waiting set-up campaign goes before follow-on lots, and the
-    follow-on lots of several programmes alternate, the programme with fewer
-    lots first.
+  - On a site a waiting set-up campaign goes before follow-on lots, and by
+    default the follow-on lots of several programmes alternate on a shared
+    site (fewest lots first) while sharing fill-finish nodes without
+    contention. With the opt-in `lot_fill_finish_contention` setting (on
+    `simulate_programmes`, `ArmConfig`, `des.py --lot-fill-finish-contention`,
+    or `run_mc.py --lot-fill-finish-contention`; off by default so existing
+    reports remain byte-identical), each follow-on lot holds its bound
+    fill-finish node exclusively for its lot interval (one lot at a time per
+    node, symmetric to `lot_at_site`), a waiting set-up fill step still waits
+    for an in-flight follow-on lot rather than pre-empting it, and waiting
+    follow-on lots are ordered by the active allocation policy. Wait days on a
+    contested fill-finish node are recorded in `lot_contention_wait_days`.
   - Gating (`negotiation_gates_sites`), outages and attestation apply exactly
     as for one programme: a gated-out node is never eligible, so gating removes
     contended capacity.
@@ -188,9 +197,12 @@ results exchanged instead of proprietary source documents.
     more programmes running in parallel).
   - `most_delayed`: most set-up contention days already lost, then earliest
     request (a compensating fairness rule).
-  The policy only orders binding. Set-up work still goes before follow-on lots
-  and lot alternation (fewest lots first) is the same under every policy;
-  there is no pre-emption or reservation. With one programme every policy is
+  The policy orders node binding, and—when `lot_fill_finish_contention` is
+  enabled—also orders waiting follow-on lots contending for a shared
+  fill-finish node. Set-up work still goes before follow-on lots, and with
+  `lot_fill_finish_contention` off (the default) lot alternation on a shared
+  site (fewest lots first) is the same under every policy; there is no
+  pre-emption or reservation. With one programme every policy is
   the single-programme run, and the default leaves every existing output byte
   for byte unchanged. Durations come from per-programme named streams, so runs
   under different policies share common random numbers.

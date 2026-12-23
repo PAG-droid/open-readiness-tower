@@ -352,3 +352,83 @@ def test_cli_accepts_an_allocation_policy(tmp_path):
     assert "allocation policy first_ready" in result.stdout and "not a forecast" in result.stdout
     fixture = json.loads((ROOT / "simulation/fixtures/allocation_policy.json").read_text(encoding="utf-8"))
     assert fixture["synthetic_only"] is True
+
+
+def test_allocation_policy_orders_waiting_followon_lots_at_fill_finish(twin):
+    """When lot_fill_finish_contention is on, waiting follow-on lots follow the active policy."""
+    nodes, draws, scenario, _, cmo = world()
+
+    fixed = run(nodes, draws, scenario, twin, allocation_policy="fixed_priority",
+                lot_fill_finish_contention=True)
+    # Under fixed_priority, P1 keeps winning the freed fill-finish node ahead of P2.
+    assert len(fixed.programmes[0].lots) > len(fixed.programmes[1].lots)
+    assert fixed.programmes[1].lot_contention_wait_days == 180.0 - 73.0
+
+    first_ready = run(nodes, draws, scenario, twin, allocation_policy="first_ready",
+                      lot_fill_finish_contention=True)
+    # Under first_ready, P1 and P2 alternate follow-on lots by earliest request day.
+    assert [lot.release_day for lot in first_ready.programmes[0].lots] == [67.0, 87.0, 115.0, 143.0, 171.0]
+    assert [lot.release_day for lot in first_ready.programmes[1].lots] == [73.0, 101.0, 129.0, 157.0]
+
+    mission = run(nodes, draws, scenario, twin, allocation_policy="mission_priority",
+                  lot_fill_finish_contention=True)
+    # Under mission_priority (P2 weighted 2 vs P1 weighted 1), P2 wins follow-on lots ahead of P1.
+    assert len(mission.programmes[1].lots) > len(mission.programmes[0].lots)
+    assert mission.programmes[0].lot_contention_wait_days > mission.programmes[1].lot_contention_wait_days
+
+    delayed = run(nodes, draws, scenario, twin, allocation_policy="most_delayed",
+                  lot_fill_finish_contention=True)
+    # Under most_delayed, P2 (having waited 6 d setup + 14 d lot = 20 d by day 87) takes lot 2 ahead of P1.
+    assert [lot.release_day for lot in delayed.programmes[1].lots[:2]] == [73.0, 101.0]
+    assert delayed.programmes[0].fill_finish_node == delayed.programmes[1].fill_finish_node == cmo
+
+    # fewest_options: P1 (MRNA, 2 eligible fill-finish nodes: cmo_a and cmo_b) and P2 (VIRAL_VECTOR,
+    # 1 eligible fill-finish node: cmo_a) both bind cmo_a because P3 holds cmo_b. P1 finishes lot 1
+    # earlier (asks for lot 2 first) and has lower programme index, so fixed_priority and first_ready
+    # give P1 lot 2 first; fewest_options gives P2 lot 2 first because P2 has fewer eligible nodes.
+    streams = RandomStreams(11)
+    ff2_nodes = compose_federation(
+        FederationSpec(population={"regional_mrna_dcvm": 3, "cmo_fillfinish": 2}),
+        load_archetypes(), streams,
+    )
+    ff2_sites = sorted(n.id for n in ff2_nodes if n.archetype == "regional_mrna_dcvm")
+    cmo_a, cmo_b = sorted(n.id for n in ff2_nodes if n.archetype == "cmo_fillfinish")
+    speeds = {ff2_sites[0]: 0.9, ff2_sites[1]: 1.0, ff2_sites[2]: 0.5}
+    ff2_draws = {}
+    for n in ff2_nodes:
+        d = sample_parameters(n, streams).model_copy(update={
+            "tech_transfer_speed": speeds.get(n.id, 1.0),
+            "attestation_latency_days": 2.0,
+        })
+        if n.id == ff2_sites[1]:
+            d = d.model_copy(update={"platform_fit": dict(d.platform_fit, VIRAL_VECTOR=0.9)})
+        ff2_draws[n.id] = d
+    updated = []
+    for n in ff2_nodes:
+        if n.id == ff2_sites[1]:
+            n = n.model_copy(update={"capacity": n.capacity.model_copy(
+                update={"fill_finish_capacity_per_day": None, "platforms_installed": ["VIRAL_VECTOR"]})})
+        elif n.id in ff2_sites:
+            n = n.model_copy(update={"capacity": n.capacity.model_copy(update={"fill_finish_capacity_per_day": None})})
+        elif n.id == cmo_b:
+            n = n.model_copy(update={"capacity": n.capacity.model_copy(update={"platforms_installed": ["MRNA"]})})
+        updated.append(n)
+    # cmo_a is down days 0-50 so P3 (ready day 43.5) binds cmo_b; cmo_b then goes down days 45-95 so
+    # P3 holds cmo_b while P1 (ready ~57.5) and P2 (ready 61) both bind cmo_a.
+    shocks = scenario.model_copy(update={"network_state": NetworkState(offline_schedule=[
+        OfflineWindow(node=cmo_a, from_day=0, to_day=50),
+        OfflineWindow(node=cmo_b, from_day=45, to_day=95),
+    ])})
+    plats = [ProductionPlatform.MRNA, ProductionPlatform.VIRAL_VECTOR, ProductionPlatform.MRNA]
+    as_first = run(updated, ff2_draws, shocks, twin, programmes=3, platforms=plats,
+                   allocation_policy="first_ready", lot_fill_finish_contention=True)
+    as_fewest = run(updated, ff2_draws, shocks, twin, programmes=3, platforms=plats,
+                    allocation_policy="fewest_options", lot_fill_finish_contention=True)
+    assert as_first.programmes[0].fill_finish_node == as_first.programmes[1].fill_finish_node == cmo_a
+    assert as_fewest.programmes[0].fill_finish_node == as_fewest.programmes[1].fill_finish_node == cmo_a
+    # P1 asked for lot 2 before P2, so first_ready runs P1's lot 2 first; fewest_options runs P2's
+    # follow-on lots ahead of P1 because P2 has only 1 eligible fill-finish node vs P1's 2.
+    assert as_first.programmes[0].lots[1].release_day < as_first.programmes[1].lots[1].release_day
+    assert as_fewest.programmes[1].lots[1].release_day < as_first.programmes[1].lots[1].release_day
+    assert len(as_fewest.programmes[1].lots) > len(as_fewest.programmes[0].lots)
+    assert as_fewest.programmes[0].lot_contention_wait_days > as_fewest.programmes[1].lot_contention_wait_days
