@@ -15,6 +15,9 @@ Each modelling input is split into parameters with stable ids:
 - ``allocation.<field>``: inputs of the site-allocation policies between programmes (mission weights).
 - ``decision_load.<field>``: the mock Day-0 decision-load envelope and triage-policy settings, and
   ``decision_load.decision_delay``: the assumption that costs a deferred decision in simulated days.
+- ``assumption_set.<set>.<id>``: an opt-in alternative value for parameter ``<id>`` from a named
+  assumption set (``simulation/assumption_sets/overlay.py``), registered under its own id so the
+  default entry and its value hash stay unchanged.
 
 A register entry stores the SHA-256 of the parameter's canonical JSON value, so
 editing a value makes it unregistered until the register is updated on purpose.
@@ -59,7 +62,7 @@ META_KEYS = {"schema_version", "synthetic_only", "assumptions_note", "note", "ar
 
 Kind = Literal["scenario_axis", "partner_archetype", "activity_graph", "twin_config", "attestation_config",
                "behaviour_policy", "operating_policy", "allocation_policy", "decision_load_policy",
-               "decision_delay_assumption"]
+               "decision_delay_assumption", "assumption_set"]
 Calibration = Literal["uncalibrated", "expert_reviewed", "calibrated_against_pilot"]
 
 DEFAULT_SOURCE = {
@@ -73,6 +76,7 @@ DEFAULT_SOURCE = {
     "allocation_policy": "Illustrative input of a site-allocation policy between competing programmes (a governance choice; docs/allocation-policies.md). Not a recommendation or a property of any real programme.",
     "decision_load_policy": "Illustrative human decision-load envelope or triage-policy setting for the mock Day-0 exercise (a governance choice; docs/decision-load.md). Not a measured human limit.",
     "decision_delay_assumption": "Illustrative assumption for costing late or deferred decisions in the mock Day-0 exercise (docs/decision-load.md). Not a measured escalation time or a property of any real response.",
+    "assumption_set": "Opt-in alternative value from a named assumption set (simulation/fixtures/assumption_sets/), used only when a run passes --assumption-set. Rationale and published sources: docs/literature-priors.md. Informs a prior only; uncalibrated, calibrates nothing, and not measured from any real partner, regulator or programme.",
 }
 
 
@@ -355,7 +359,8 @@ def write_register(register: Register, path: Path) -> None:
 
 def default_parameters() -> Dict[str, Parameter]:
     """Parameters of the default fixtures: axes, all archetypes, the twin's graph, twin, adapter, behaviour,
-    operating-policy, allocation-policy and Day-0 decision-load configs."""
+    operating-policy, allocation-policy and Day-0 decision-load configs, plus every opt-in assumption set's
+    patched parameters under their own ids."""
     from simulation.behaviour.negotiation import load_behaviour_config
     from simulation.day0.decision_load import load_decision_load_config
     from simulation.scenarios.generator import load_axes
@@ -364,10 +369,15 @@ def default_parameters() -> Dict[str, Parameter]:
     from simulation.twin.federation import load_archetypes
     from simulation.twin.operating_states import load_policy
 
+    from simulation.assumption_sets.overlay import assumption_set_parameters, available, load_assumption_set
+
     twin = load_twin_config()
-    return collect_parameters(load_axes(), load_archetypes(), load_graph(twin.graph), twin, load_config(),
-                              load_behaviour_config(), operating_policy=load_policy(),
-                              allocation=load_allocation_config(), decision_load=load_decision_load_config())
+    params = collect_parameters(load_axes(), load_archetypes(), load_graph(twin.graph), twin, load_config(),
+                                load_behaviour_config(), operating_policy=load_policy(),
+                                allocation=load_allocation_config(), decision_load=load_decision_load_config())
+    for name in available():  # opt-in alternative values, each under its own assumption_set.<name>.* id
+        params.update(assumption_set_parameters(load_assumption_set(name)))
+    return dict(sorted(params.items()))
 
 
 NOTE = ("Simulation register (design Part VI section 7.4). One entry per modelling assumption, with its source, "

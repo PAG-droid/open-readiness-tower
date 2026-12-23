@@ -242,6 +242,7 @@ services/evidence_record/       Append-only SQLite evidence ledger and hard rule
 services/connector_contract/    Partner connector contract models and conformance suite
 apps/control-dashboard/         Local exercise dashboard, decision queue and views
 simulation/agents/              Nine deterministic agent groups over simulation MCP
+simulation/assumption_sets/     Opt-in alternative assumption sets (literature-informed priors)
 simulation/behaviour/           Rule-based and replay-only LLM partner behaviour policies
 simulation/calibration/         Calibration data contract and synthetic backtest harness
 simulation/commitment_change/   100-day commitment-change demonstration

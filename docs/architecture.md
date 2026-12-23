@@ -262,6 +262,24 @@ results exchanged instead of proprietary source documents.
   not read shows a swing of exactly zero. Rows are ranked into a tornado, and an
   uncalibrated parameter that moves the p50 by at least two days is flagged as
   driving low confidence.
+- Opt-in alternative assumption sets (`simulation/assumption_sets/overlay.py`,
+  sets in `simulation/fixtures/assumption_sets/`; see
+  [literature priors](literature-priors.md)). A set replaces chosen register
+  parameters (archetype fields, activity durations) with alternative values
+  before a Monte-Carlo run, only when the run asks for it
+  (`run_mc.py --assumption-set NAME`). Each patched value is registered under
+  its own id, `assumption_set.<name>.<id>`, as `uncalibrated`, so the default
+  entries and their value hashes are untouched; the report records the set in
+  `config.assumption_set`, and without it default reports keep their bytes.
+  Patches that change a distribution's parameters within its family keep every
+  random stream aligned, so `compare_assumption_sets.py` compares the default
+  and the set, and each patch group alone, on the same replicates. The one set
+  today, `pandemic_observed`, slows site technology transfer and the
+  second-site transfer to timescales reported in the 2020-2022 pandemic and
+  keys review time to the regulatory pathway (independent first review or
+  reliance). It informs priors and calibrates nothing. The network model does
+  not consume review time, so the comparison shows it only as an illustrative
+  EUA-dossier day plus review time.
 - A calibration data contract (`simulation/calibration/contract.py`, see
   [calibration contract](calibration-contract.md)) fixes what a pilot partner
   would share to calibrate a registered parameter: an attested, signed summary

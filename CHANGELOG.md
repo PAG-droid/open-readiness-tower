@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+- Add literature-informed priors for five placeholder assumptions
+  (`docs/literature-priors.md`: decision envelope, escalation wait, technology
+  transfer, fill-finish lead time, emergency regulatory review), with
+  published sources, evidence strength and limits. They inform priors and
+  calibrate nothing; every register entry stays `uncalibrated` and no default
+  value changes. Add an opt-in assumption-set overlay
+  (`simulation/assumption_sets/overlay.py`, sets in
+  `simulation/fixtures/assumption_sets/`, `run_mc.py --assumption-set NAME`)
+  and one set, `pandemic_observed`: the median site technology-transfer
+  multiplier doubled (the bound site's set-up steps take twice as long),
+  second-site transfer 30/90/210 days, and review
+  time keyed to the regulatory pathway (independent first review 15/22/60
+  days, reliance 2/7/30 days for archetypes the defaults treat as lower
+  maturity). Its 19 values are registered under
+  `assumption_set.pandemic_observed.*` (uncalibrated); 20 default entries now
+  point to the note in their source text, value hashes unchanged.
+  `compare_assumption_sets.py` compares the default and the set, and each
+  patch group alone, under common random numbers: on the three standard arms
+  (seed 7) the first-GMP-lot p50 moves from 79.441 / 78.14 / 78.66 to
+  118.561 / 116.86 / 118.284 days and the share within 100 days from about
+  0.85 to about 0.22, all from site transfer speed. Default runs, published
+  artefacts and Monte-Carlo figures are unchanged; default `report.json`
+  differs only in the embedded register digest, because the register gained
+  entries.
 - Add a ninth virtual-partner archetype, `regional_protein_site`
   (`simulation/fixtures/archetypes/regional_protein_site.json`), representing a
   synthetic recombinant-protein-only site with `separate_systems` data maturity
