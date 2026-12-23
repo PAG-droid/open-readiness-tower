@@ -11,7 +11,10 @@ that parameter's registered value:
 - ``archetype.<archetype>.<path>``: a partner-archetype field (for example
   ``capability.tech_transfer_speed``);
 - ``graph.<graph_id>.<activity>.duration``: an activity's ``duration_days`` and
-  ``duration`` distribution.
+  ``duration`` distribution;
+- ``authorisation.<field>``: an input of the opt-in authorisation step
+  (``simulation/fixtures/authorisation_step.json``), applied by
+  ``apply_authorisation`` and used only when a run also switches that step on.
 
 A patch gives its value inline (``value``) or names one of the set's
 ``definitions`` (``value_ref``), so a shared value (one review-time distribution
@@ -52,7 +55,8 @@ class _Strict(BaseModel):
 
 
 class Patch(_Strict):
-    target: str = Field(pattern=r"^(archetype\.[a-z_]+\.[A-Za-z0-9_.]+|graph\.[a-z0-9_]+\.[a-z0-9_]+\.duration)$")
+    target: str = Field(pattern=r"^(archetype\.[a-z_]+\.[A-Za-z0-9_.]+|graph\.[a-z0-9_]+\.[a-z0-9_]+\.duration"
+                               r"|authorisation\.[a-z_]+)$")
     group: str = Field(pattern=r"^[a-z0-9_]+$")
     value: Optional[Any] = None
     value_ref: Optional[str] = None
@@ -149,6 +153,7 @@ def apply(aset: AssumptionSet, archetypes: Mapping[str, PartnerArchetype],
 
     A patch on an archetype the library does not hold, or on another graph, is
     an error; so is a target that names no existing field. Inputs are not modified.
+    ``authorisation.*`` patches are left to ``apply_authorisation``.
     """
     library = dict(archetypes)
     dumps: Dict[str, dict] = {}
@@ -161,7 +166,7 @@ def apply(aset: AssumptionSet, archetypes: Mapping[str, PartnerArchetype],
                 raise ValueError(f"{target}: unknown archetype {name!r}")
             data = dumps.setdefault(name, library[name].model_dump(mode="json", by_alias=True))
             _set_path(data, path.split("."), json.loads(json.dumps(value)), target)
-        else:
+        elif kind == "graph":
             graph_id, activity_id, _ = rest.split(".")
             if graph_id != graph.graph_id:
                 raise ValueError(f"{target}: the run uses graph {graph.graph_id!r}")
@@ -176,6 +181,22 @@ def apply(aset: AssumptionSet, archetypes: Mapping[str, PartnerArchetype],
     for name, data in dumps.items():
         library[name] = PartnerArchetype.model_validate(data)
     return library, (ActivityGraph.model_validate(graph_data) if graph_data is not None else graph)
+
+
+def apply_authorisation(aset: AssumptionSet, config):
+    """Return a copy of an ``AuthorisationConfig`` with the set's ``authorisation.*`` patches applied.
+
+    A target naming no field of the config is an error. The input is not modified.
+    """
+    from simulation.twin.authorisation import AuthorisationConfig
+
+    data = json.loads(config.model_dump_json())
+    changed = False
+    for target, value in aset.values().items():
+        if target.startswith("authorisation."):
+            _set_path(data, target.split(".")[1:], json.loads(json.dumps(value)), target)
+            changed = True
+    return AuthorisationConfig.model_validate(data) if changed else config
 
 
 def registered_parameters(params: Mapping[str, Any], aset: AssumptionSet) -> Dict[str, Any]:
@@ -201,12 +222,14 @@ def assumption_set_parameters(aset: AssumptionSet) -> Dict[str, Any]:
     from simulation.register.check import collect_parameters
     from simulation.scenarios.generator import load_axes
     from simulation.twin.attestation import load_config
+    from simulation.twin.authorisation import load_authorisation_config
     from simulation.twin.des import load_graph, load_twin_config
     from simulation.twin.federation import load_archetypes
 
     twin = load_twin_config()
     library, graph = apply(aset, load_archetypes(), load_graph(twin.graph))
-    params = collect_parameters(load_axes(), library, graph, twin, load_config())
+    params = collect_parameters(load_axes(), library, graph, twin, load_config(),
+                                authorisation=apply_authorisation(aset, load_authorisation_config()))
     missing = sorted(set(aset.values()) - set(params))
     if missing:
         raise ValueError(f"{aset.name}: targets that are not register parameters: {missing}")

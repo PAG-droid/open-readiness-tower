@@ -65,6 +65,9 @@
      "note": "Default review mode 45 days or more: reliance pathway."},
     {"target": "archetype.unsettled_science_site.capability.regulatory_maturity.review_time_days", "group": "regulatory_pathway",
      "value_ref": "review_reliance",
-     "note": "Default review mode 45 days or more: reliance pathway."}
+     "note": "Default review mode 45 days or more: reliance pathway."},
+    {"target": "authorisation.reliance_archetypes", "group": "regulatory_pathway",
+     "value": ["paper_records_site", "regional_mrna_dcvm", "regional_protein_site", "thin_data_site", "unsettled_science_site"],
+     "note": "The same five archetypes on the reliance pathway. Read only by the opt-in authorisation step: their review then starts from a programme-level reference authorisation (an independent first review) instead of the dossier day."}
   ]
 }

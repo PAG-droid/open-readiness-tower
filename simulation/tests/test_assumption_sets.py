@@ -14,6 +14,7 @@ from open_readiness_schemas.simulation import Dist, RandomStreams  # noqa: E402
 from simulation.assumption_sets.overlay import (  # noqa: E402
     AssumptionSet,
     apply,
+    apply_authorisation,
     assumption_set_parameters,
     available,
     load_assumption_set,
@@ -23,6 +24,7 @@ from simulation.monte_carlo import compare_assumption_sets, run_mc  # noqa: E402
 from simulation.register.check import RegisterError, collect_parameters, default_parameters, load_register  # noqa: E402
 from simulation.scenarios.generator import load_axes  # noqa: E402
 from simulation.twin.attestation import load_config  # noqa: E402
+from simulation.twin.authorisation import load_authorisation_config  # noqa: E402
 from simulation.twin.des import load_graph, load_twin_config  # noqa: E402
 from simulation.twin.federation import compose_federation, load_archetypes, sample_parameters  # noqa: E402
 
@@ -36,9 +38,10 @@ def aset() -> AssumptionSet:
     return load_assumption_set(SET)
 
 
-def _all_params(library, graph):
+def _all_params(library, graph, authorisation=None):
     twin = load_twin_config()
-    return collect_parameters(load_axes(), library, graph, twin, load_config())
+    return collect_parameters(load_axes(), library, graph, twin, load_config(),
+                              authorisation=authorisation or load_authorisation_config())
 
 
 def test_the_set_is_available_synthetic_and_points_to_its_sources(aset):
@@ -63,13 +66,15 @@ def test_the_overlay_changes_exactly_the_patched_parameters(aset):
     library, graph = load_archetypes(), load_graph(load_twin_config().graph)
     before = _all_params(library, graph)
     new_library, new_graph = apply(aset, library, graph)
-    after = _all_params(new_library, new_graph)
+    after = _all_params(new_library, new_graph, apply_authorisation(aset, load_authorisation_config()))
     assert set(before) == set(after)
     changed = {pid for pid in before if before[pid].value_sha256 != after[pid].value_sha256}
     assert changed == set(aset.values())
     for target, value in aset.values().items():
         if target.startswith("archetype."):
             assert DIST.validate_python(after[target].value) == DIST.validate_python(value)
+        elif target.startswith("authorisation."):
+            assert after[target].value == value
         else:
             assert after[target].value["duration_days"] == value["duration_days"]
             assert DIST.validate_python(after[target].value["duration"]) == DIST.validate_python(value["duration"])
@@ -103,7 +108,8 @@ def test_reliance_pathway_shortens_review_for_a_low_maturity_site(aset):
             > defaults["established_dcvm_highvolume"].capability.regulatory_maturity.review_time_days.mode)
     assert (patched["thin_data_site"].capability.regulatory_maturity.review_time_days.mode
             < patched["established_dcvm_highvolume"].capability.regulatory_maturity.review_time_days.mode)
-    pathway = {p.target.split(".")[1]: p.value_ref for p in aset.patches if p.group == "regulatory_pathway"}
+    pathway = {p.target.split(".")[1]: p.value_ref for p in aset.patches
+               if p.group == "regulatory_pathway" and p.target.startswith("archetype.")}
     for name, ref in pathway.items():  # the pathway follows the default review mode (lower maturity relies)
         mode = defaults[name].capability.regulatory_maturity.review_time_days.mode
         assert ref == ("review_reliance" if mode >= 45 else "review_independent_first"), name
