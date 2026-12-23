@@ -49,3 +49,20 @@ Many register entries cite a document in their `source` text. Add a test that
 every repository path a `source` cites exists, failing with the register id
 and the missing path. Relevant files: `simulation/register/register.json`,
 `simulation/register/check.py`, `simulation/tests/test_register.py`.
+
+---
+
+## Next-level tasks
+
+These build on features merged in December 2026. Claim one the same way:
+comment on the issue and wait to be assigned. Tasks marked "after #102" start
+once that pull request has merged.
+
+| Issue | Level | Task |
+|---|---|---|
+| [#103](https://github.com/PAG-droid/open-readiness-tower/issues/103) | good first issue | Check whether the allocation-policy readings hold across seeds |
+| [#104](https://github.com/PAG-droid/open-readiness-tower/issues/104) | help wanted | Show the authorisation milestone in the local dashboard |
+| [#105](https://github.com/PAG-droid/open-readiness-tower/issues/105) | intermediate, after #102 | Report authorisation per programme when programmes compete |
+| [#106](https://github.com/PAG-droid/open-readiness-tower/issues/106) | intermediate, after #102 | Explain a pending authorisation in the horizon blockers |
+| [#107](https://github.com/PAG-droid/open-readiness-tower/issues/107) | intermediate, after #102 | Count the fill-finish acquisition wait in critical-path and bottleneck figures |
+| [#108](https://github.com/PAG-droid/open-readiness-tower/issues/108) | design discussion | Should one rubber-stamping desk fail the Day-0 exercise on its own? |
