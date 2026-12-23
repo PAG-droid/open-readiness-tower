@@ -28,6 +28,9 @@ Conventions:
   literature was retrieved directly. Several journal papers were read only as
   abstracts or full-text excerpts; this is flagged where it matters.
 
+How the model's Day 0 and day-100 milestones compare with the public 100 Days
+Mission definitions is explained in [milestone definitions](milestone-definitions.md).
+
 ## Summary
 
 | # | Placeholder | Default (unchanged) | Evidence strength | `pandemic_observed` (opt-in) |
