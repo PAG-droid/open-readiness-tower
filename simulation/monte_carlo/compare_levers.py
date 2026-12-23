@@ -17,6 +17,9 @@ run used, changing one setting at a time:
 - authorisation pathway: with the authorisation step on, the
   ``regulatory_pathway`` group (compared with the step on under the default
   assumptions; its outcome is days to authorisation, not the first lot);
+- site licensure (reported, not ranked): the opt-in site-licensure step, whose
+  outcome is the first lot released for supply, not the first GMP lot; its
+  approval-time prior rests on weak evidence (one documented case);
 - competing programmes: 3 instead of 1 (``fixed_priority``);
 - allocation rule at 3 programmes: ``first_ready`` and ``mission_priority``
   (compared with 3 programmes under ``fixed_priority``);
@@ -58,6 +61,7 @@ from simulation.monte_carlo import metrics  # noqa: E402
 from simulation.monte_carlo.run_mc import ArmConfig, load_arm, run_experiment  # noqa: E402
 from simulation.register.check import load_register  # noqa: E402
 from simulation.twin.authorisation import MILESTONE as AUTHORISATION  # noqa: E402
+from simulation.twin.site_licensure import LICENSURE_MILESTONE, SUPPLY_MILESTONE  # noqa: E402
 
 ARMS_DIR = ROOT / "simulation/fixtures/monte_carlo"
 DEFAULT_ARMS = (ARMS_DIR / "arm_4_nodes.json", ARMS_DIR / "arm_4_plus_20_nodes.json",
@@ -109,6 +113,9 @@ LEVERS: Tuple[Lever, ...] = (
     Lever("regulatory_pathway", "Authorisation pathway",
           "review keyed to the pathway (pandemic_observed: regulatory_pathway)",
           reference="authorisation_step", update={"authorisation_step": True}, groups=("regulatory_pathway",)),
+    Lever("site_licensure_step", "Site licensure (supply outcome, reported separately)",
+          "site-licensure step on (lots go to supply only once the site is approved)",
+          update={"site_licensure_step": True}, ranked=False),
     Lever("programmes_3", "Competing programmes",
           "3 programmes instead of 1 (fixed_priority)", update={"programmes": 3}),
     Lever("allocation_first_ready", "Allocation rule at 3 programmes",
@@ -199,6 +206,14 @@ def summarise(arm_report: dict, primary: str, window: int) -> dict:
             "latest_first_lot_p50": agg["all_programmes_" + primary]["p50"],
             "total_doses_by_day_100_mean": None if total is None else total["mean"],
         }
+    if "site_licensure" in m:
+        lic = m["site_licensure"]
+        supply = lic.get("supply_doses_by_day_100")
+        out["site_licensure"] = {"licensure_p50": lic[LICENSURE_MILESTONE]["p50"],
+                                 "first_supply_lot_p50": lic[SUPPLY_MILESTONE]["p50"],
+                                 "first_supply_lot_p90": lic[SUPPLY_MILESTONE]["p90"],
+                                 "share_first_supply_lot_within_window": lic["share_first_supply_lot_within_window"],
+                                 "supply_doses_by_day_100_mean": None if supply is None else supply["mean"]}
     if "authorisation" in m:
         auth = m["authorisation"]
         out["authorisation"] = {"p50": auth[AUTHORISATION]["p50"], "p90": auth[AUTHORISATION]["p90"],
@@ -226,6 +241,23 @@ def paired(ref: dict, other: dict, primary: str, window: int) -> dict:
         doses = metrics.paired_quantity_difference(b_doses, o_doses, weights)
         out["doses_by_day_100_mean_difference"] = doses["mean_difference"]
         out["doses_by_day_100_std_error"] = doses["std_error"]
+    if SUPPLY_MILESTONE in other["replicates"][0]["milestones"]:
+        # The supply outcome against the reference's first GMP lot: what the site approval adds before supply.
+        refs = [r["milestones"][primary] for r in ref["replicates"]]
+        sup = [r["milestones"][SUPPLY_MILESTONE] for r in other["replicates"]]
+        days = metrics.paired_difference(refs, sup, weights)
+        within = [[100.0 if d is not None and d <= window else 0.0 for d in ds] for ds in (refs, sup)]
+        share = metrics.paired_quantity_difference(within[0], within[1], weights)
+        block = {"mean_difference_days": days["mean_difference_days"], "std_error_days": days["std_error_days"],
+                 "reachability_changed": days["replicates_reachability_changed"],
+                 "share_within_window_change_pp": share["mean_difference"],
+                 "share_within_window_change_std_error_pp": share["std_error"]}
+        o_supply = [r.get("supply_doses_by_day_100") for r in other["replicates"]]
+        if None not in b_doses and None not in o_supply:
+            doses = metrics.paired_quantity_difference(b_doses, o_supply, weights)
+            block["supply_doses_versus_reference_doses_mean_difference"] = doses["mean_difference"]
+            block["supply_doses_versus_reference_doses_std_error"] = doses["std_error"]
+        out["first_supply_lot_versus_reference_first_lot"] = block
     if AUTHORISATION in ref["replicates"][0]["milestones"] and AUTHORISATION in other["replicates"][0]["milestones"]:
         auth = metrics.paired_difference([r["milestones"][AUTHORISATION] for r in ref["replicates"]],
                                          [r["milestones"][AUTHORISATION] for r in other["replicates"]], weights)
@@ -405,6 +437,26 @@ def render_markdown(comparison: dict) -> str:
                 r["setting"], f"{_fmt(r['authorisation']['p50'])} / {_fmt(r['authorisation']['p90'])}",
                 _fmt(r["authorisation"]["share_within_window"]), ref_label[r["reference"]],
                 _pm(v.get("authorisation_mean_difference_days"), v.get("authorisation_std_error_days"))]) + " |")
+    lic = [k for k in rows if "site_licensure" in rows[k]]
+    if lic:
+        lines += ["", "## First supply lot (opt-in site-licensure step; reported, not ranked)", "",
+                  "Outcome: the first lot released for supply, which waits for the site's approval. The first GMP "
+                  "lot does not change. Changes compare the supply outcome with the reference row's first GMP lot. "
+                  "The approval-time prior rests on weak evidence (one documented case; docs/literature-priors.md).",
+                  ""]
+        head = ["Row", "Site licensure p50 (d)", "First supply lot p50 / p90 (d)", f"Share supplied within {w} d",
+                "Change versus reference first lot (mean d)", "Share change (pp)", f"Supply doses by day {w} (mean)"]
+        lines += ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+        for key in lic:
+            r, s = rows[key], rows[key]["site_licensure"]
+            v = r["versus_reference"].get("first_supply_lot_versus_reference_first_lot", {})
+            lines.append("| " + " | ".join([
+                r["setting"], _fmt(s["licensure_p50"]),
+                f"{_fmt(s['first_supply_lot_p50'])} / {_fmt(s['first_supply_lot_p90'])}",
+                _fmt(s["share_first_supply_lot_within_window"]),
+                _pm(v.get("mean_difference_days"), v.get("std_error_days")),
+                _pm(v.get("share_within_window_change_pp"), v.get("share_within_window_change_std_error_pp")),
+                _fmt(s["supply_doses_by_day_100_mean"])]) + " |")
     if comparison["interactions"]:
         lines += ["", "## Two-way interaction", "",
                   "Both settings at once against the baseline. Interaction: the joint change minus the sum of the two "

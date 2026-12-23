@@ -25,6 +25,7 @@ INTENDED = {
     "fill_finish_reserved_50_day0": ({"fill_finish_reserved_share", "fill_finish_lead_time_clock"}, set()),
     "authorisation_step": ({"authorisation_step"}, set()),
     "regulatory_pathway": (set(), {"regulatory_pathway"}),
+    "site_licensure_step": ({"site_licensure_step"}, set()),
     "programmes_3": ({"programmes"}, set()),
     "allocation_first_ready": ({"allocation_policy"}, set()),
     "allocation_mission_priority": ({"allocation_policy"}, set()),
@@ -116,6 +117,12 @@ def test_rows_are_ranked_and_the_reference_rows_behave(comparison):
     assert auth["first_lot_mean_difference_days"] == 0 and auth["share_within_window_change_pp"] == 0
     assert "authorisation" in rows["regulatory_pathway"] and "authorisation" not in rows[cl.BASELINE]
     assert "authorisation_mean_difference_days" in rows["regulatory_pathway"]["versus_reference"]
+    # The site-licensure step gates supply only: the first GMP lot is unchanged, the supply lot is not earlier.
+    lic = rows["site_licensure_step"]["versus_reference"]
+    assert lic["first_lot_mean_difference_days"] == 0 and lic["share_within_window_change_pp"] == 0
+    supply = lic["first_supply_lot_versus_reference_first_lot"]
+    assert supply["mean_difference_days"] >= 0 and supply["share_within_window_change_pp"] <= 0
+    assert "site_licensure" in rows["site_licensure_step"] and "site_licensure" not in rows[cl.BASELINE]
     # Allocation rules are compared at three programmes, and also against the baseline.
     for key in ("allocation_first_ready", "allocation_mission_priority"):
         assert rows[key]["reference"] == "programmes_3" and "versus_baseline" in rows[key]
@@ -140,7 +147,7 @@ def test_markdown_lists_every_row(comparison):
     md = cl.render_markdown(comparison)
     for key in comparison["ranking"]:
         assert comparison["rows"][key]["setting"] in md
-    assert "Two-way interaction" in md and "days to authorisation" in md
+    assert "Two-way interaction" in md and "days to authorisation" in md and "First supply lot" in md
     assert "uncalibrated" in md
 
 

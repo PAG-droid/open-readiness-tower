@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- Rank every opt-in lever on one seed and one replicate set:
+  `simulation/monte_carlo/compare_levers.py` runs the default experiment
+  (seed 7, `--n 280`, converged at 224 replicates) and reruns the
+  `4 + 20 nodes` arm over exactly those replicates, changing one setting at a
+  time: tech-transfer speed (`pandemic_observed` group `site_transfer_speed`),
+  fill-finish reserved share 0 / 0.5 (and 0.5 with the Day-0 clock),
+  authorisation pathway (`regulatory_pathway` with the authorisation step on),
+  3 competing programmes, the allocation rule at 3 programmes, negotiation
+  gating and network size (the default run's other arms), plus the
+  site-licensure step reported separately (supply outcome, weak evidence) and
+  one interaction (tech transfer x half reservation). Each row reports
+  first-GMP-lot p50/p90, the share within 100 days, illustrative doses by day
+  100 and, where relevant, authorisation or first-supply-lot figures, with
+  paired differences and standard errors (`metrics.paired_difference`), ranked
+  by the absolute change in the 100-day share; writes
+  `artifacts/levers/comparison.{json,md}` (deterministic; about three
+  minutes). New public page `docs/what-moves-the-answer.md` (ranked table,
+  one paragraph per lever, Day-0 triage and escalation-wait results in a
+  separate section, caveats, commands), linked from the README, the docs
+  index and `docs/literature-priors.md`. On seed 7: no fill-finish reserved
+  -85.6 pp, slower tech transfer -62.4 pp, 3 programmes -8.6 pp, half
+  reserved -7.8 pp; network size, gating and the allocation rule are within
+  about 3 pp. No new mechanism, register entry or default change; published
+  artefacts are unchanged.
+
 - Add an opt-in site-licensure step: a newly set-up drug-substance site must be
   approved by its authority (facility licensure, or adding the site to the
   authorisation) before its lots go to supply
