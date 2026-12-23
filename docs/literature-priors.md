@@ -28,6 +28,9 @@ Conventions:
   literature was retrieved directly. Several journal papers were read only as
   abstracts or full-text excerpts; this is flagged where it matters.
 
+How the model's Day 0 and day-100 milestones compare with the public 100 Days
+Mission definitions is explained in [milestone definitions](milestone-definitions.md).
+
 ## Summary
 
 | # | Placeholder | Default (unchanged) | Evidence strength | `pandemic_observed` (opt-in) |
@@ -384,7 +387,7 @@ literature.
 
 ## The `pandemic_observed` assumption set
 
-`simulation/fixtures/assumption_sets/pandemic_observed.json` holds 20 patches in
+`simulation/fixtures/assumption_sets/pandemic_observed.json` holds 21 patches in
 three groups (`site_transfer_speed`, `second_site_transfer`,
 `regulatory_pathway`). The mechanism, `simulation/assumption_sets/overlay.py`,
 is general: a patch names the register id it replaces and gives a value of the
@@ -451,6 +454,119 @@ modelled: the reference authority as a node (no capacity, queue, outage or
 attestation), rolling review before the dossier is complete, requests for
 information, and authorisations in further jurisdictions. The step describes
 programme 1 of a multi-programme run and does not drive convergence.
+
+## The site-licensure step
+
+**Synthetic, illustrative, uncalibrated; weak evidence.** A site that has just
+received a process cannot supply until its authority has approved it as a
+producer: facility licensure, or adding the site to the product's
+authorisation. The defaults have no such step: a lot counts as soon as
+`gmp_lot_released` finishes. `simulation/twin/site_licensure.py` adds it as an
+opt-in step, off by default; switch it on with `run_mc.py --site-licensure-step`
+(or `site_licensure_step` on an arm).
+
+Evidence (all from the 2020-2022 pandemic or from policy reports):
+
+- IPPS (2026), p71 (stated): "Fragmented regulatory frameworks, uneven NRA
+  maturity, and limited reliance or emergency-use mechanisms delay facility
+  licensure and product release." It names the delay; it gives no duration.
+- Case study, a 2021 drug-substance transfer to a public manufacturer.
+  Massard da Fonseca et al. (2023), excerpts (stated): the cell lines were
+  received in June 2021, the manufacturer "estimated a period of three months
+  to achieve the first batch", batches ran "initially test batches for
+  inspection of the manufacturing process, then for validation, and finally,
+  once approved, batches that could be delivered", and "In January 2022,
+  [the national regulator] approved the request to include [the manufacturer]
+  as a drug substance producer". *Interpretation:* about 7 months (about 210
+  days) from starting materials to approval of the new site, about 4 months
+  after the estimated first batch. Soares et al. (2023) report the whole
+  transfer at 16 months. This is the single documented case.
+- CEPI (2022), p11 (stated): pandemic-era "regulatory filing, review and
+  approval was very short (less than a month for [pandemic] vaccines versus
+  12 months for other vaccines)". That is product review, not site licensure.
+- CEPI, RAND Europe and Brown University (2026), p17 (stated): reliance
+  addresses "the time lost when products that are sufficiently mature for
+  emergency use in one jurisdiction must still pass through separate reviews
+  before they can be used elsewhere". No duration for a site.
+
+Design choices (interpretation and modelling choices, not findings):
+
+- **What it gates: supply only.** `days_to_site_licensure` is the approval
+  day; `days_to_first_supply_lot` is the later of the first GMP lot and that
+  approval. A lot released by QC before the approval is held and goes to
+  supply on the approval day. That is an assumption: the case describes
+  deliverable batches only after the approval and says nothing about earlier
+  ones, so the variant where pre-approval lots are never supplied would give
+  fewer supply doses. `days_to_first_gmp_lot`, follow-on lots, the EUA dossier
+  (which needs the first lot's data, not its supply) and the authorisation step
+  keep their meaning and their values. The runner reports
+  `supply_doses_by_day_100` beside the unchanged `doses_by_day_100`. Making
+  the step gate `gmp_lot_released` itself would also have delayed the dossier,
+  which the evidence does not support.
+- **When the clock starts.** When the bound site finishes `process_setup`
+  (`site_licensure.start_activity`): the process is in place, so the site can
+  be inspected and conformance lots made while the review runs. In the case
+  above the clock would start a little after the starting materials arrived.
+- **Approval time.** Independent review `site_licensure.review_time_days`,
+  triangular 30/75/180 days. The high end is about the case's 7 months minus
+  about a month of set-up; the low end is the pandemic's "less than a month"
+  product review plus an inspection; the mode is a design choice. Every
+  archetype reviews independently by default.
+- **Reliance variant.** Archetypes in `site_licensure.reliance_archetypes`
+  (none by default; under `pandemic_observed` the same five lower-maturity
+  archetypes as the authorisation step's reliance list) rely on a reference
+  authority's inspection or listing of the site, assumed already in place, and
+  take `site_licensure.reliance_review_time_days`, triangular 14/30/90 days.
+  No source gives a duration for this; the values only encode "shorter than an
+  independent review".
+- One draw per programme from the named stream `site_licensure:review`
+  (`programme:<n>:site_licensure:review` from programme 2), so no other draw
+  shifts. An approval past the horizon is "not reached".
+
+The four inputs are registered as `site_licensure.*` (uncalibrated, source
+pointing here) and the set's list as
+`assumption_set.pandemic_observed.site_licensure.reliance_archetypes`. Not
+modelled: the inspection as its own event, approval conditions or requests for
+information, conformance lots that can never be supplied, licensure in further
+jurisdictions, and any link between site approval and product authorisation.
+The step describes programme 1 and does not drive convergence.
+
+**Default versus the step** (seed 7, `--n 280`, the three standard arms; all
+runs use the default run's 224 replicates, the `pandemic_observed` rows with
+`--n 224 --no-early-stop`). The first-lot and dose columns do not change with
+the step on; they are repeated for comparison. "Beyond horizon" means past day
+180. Supply doses are illustrative doses in lots released for supply by day
+100.
+
+| Arm | Assumptions | First GMP lot p50 (d) | Share within 100 d | Doses by day 100 mean | Site licensure p50 (d) | First supply lot p50 (d) | p90 (d) | Share within 100 d | Supply doses by day 100 mean | Reliance share |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 4 nodes | default, step off | 79.441 | 0.8289 | 4300.4 | | | | | | |
+| 4 nodes | default, step on | 79.441 | 0.8289 | 4300.4 | 131.348 | 131.586 | beyond horizon | 0.1535 | 904.893 | 0 |
+| 4 nodes | `pandemic_observed`, step on | 118.561 | 0.2151 | 687.041 | 110.492 | 132.111 | beyond horizon | 0.093 | 143.691 | 0.5905 |
+| 4 + 20 nodes | default, step off | 78.14 | 0.8621 | 4087.72 | | | | | | |
+| 4 + 20 nodes | default, step on | 78.14 | 0.8621 | 4087.72 | 128.306 | 129.369 | beyond horizon | 0.1706 | 829.064 | 0 |
+| 4 + 20 nodes | `pandemic_observed`, step on | 116.86 | 0.2377 | 725.807 | 110.667 | 132.596 | beyond horizon | 0.0901 | 103.258 | 0.5501 |
+| 4 + 20 nodes, negotiation-gated | default, step off | 78.66 | 0.8594 | 3745.56 | | | | | | |
+| 4 + 20 nodes, negotiation-gated | default, step on | 78.66 | 0.8594 | 3745.56 | 128.207 | 130.189 | 176.247 | 0.1621 | 705.982 | 0 |
+| 4 + 20 nodes, negotiation-gated | `pandemic_observed`, step on | 118.284 | 0.2137 | 609.643 | 104.287 | 127.358 | beyond horizon | 0.1047 | 130.969 | 0.7203 |
+
+    python simulation/monte_carlo/run_mc.py --n 280 --base-seed 7 \
+        --arm simulation/fixtures/monte_carlo/arm_4_nodes.json \
+        --arm simulation/fixtures/monte_carlo/arm_4_plus_20_nodes.json \
+        --arm simulation/fixtures/monte_carlo/arm_4_plus_20_gated.json \
+        --site-licensure-step
+
+**Reading (interpretation).** Under the defaults the approval, not the
+manufacturing, sets the first supply lot: its median moves from about 79 days
+(first GMP lot) to about 130, and the share of runs supplying by day 100 falls
+from about 0.83-0.86 to about 0.15-0.17. Under `pandemic_observed` the slower
+transfer and the approval overlap: reliance shortens the approval for over
+half the bound sites, so the first-supply-lot median stays near 130 days, while
+the share supplying by day 100 falls to about 0.09-0.10. The prior rests on one
+documented case and on statements without durations, so the size of the effect
+is weak evidence; the direction (a new site's first lots wait for its approval)
+is what the sources support. All of this is a property of the model and its
+assumptions, not evidence about any real response.
 
 ## Default versus `pandemic_observed`
 
@@ -560,8 +676,11 @@ them by their change in the share within 100 days.
   programme-level assumption (no queue, no rolling review, no further
   jurisdictions), and its 15/22/60-day prior reuses the first-review evidence
   above.
-- Not consulted: CEPI's 2026 report *Realising the 100 Days Mission* and the
-  IPPS implementation reports (2024-2026), which may hold target sub-timelines.
+- CEPI's 2026 report *Realising the 100 Days Mission* and the 2026 IPPS
+  implementation report were consulted only for the site-licensure step; they
+  name facility licensure and separate reviews as delays but give no
+  durations. The site-licensure prior rests on one documented site-addition
+  case.
 
 ## References
 
@@ -572,6 +691,14 @@ Global Health*. https://doi.org/10.1016/S2214-109X(23)00133-X
 
 CEPI. (2020, August 3). *COVAX Drug Product Workshop, Part 2* [Presentation].
 https://media.tghn.org/medialibrary/2020/11/20200803_DP_Workshop_2_presentation.pdf
+
+CEPI. (2022). *Delivering pandemic vaccines in 100 days: What will it take?*
+https://static.cepi.net/downloads/2024-02/CEPI-100-Days-Report-Digital-Version_29-11-22.pdf
+
+CEPI, RAND Europe, & Pandemic Center, Brown University School of Public
+Health. (2026). *Realising the 100 Days Mission: Accelerating defence and
+health capabilities for medical countermeasures readiness* [Policy report].
+https://static.cepi.net/downloads/2026-08/Policy%20report_Realising%20the%20100%20Days%20Mission_August%202026.pdf
 
 Federal Emergency Management Agency. (2017). *National Incident Management
 System* (3rd ed.). U.S. Department of Homeland Security.
@@ -587,6 +714,10 @@ https://gavi.org/vaccineswork/cepi-expands-global-manufacturing-network-reservin
 
 Gil Abinader, L. (2021, February 22). [Title names a pathogen; see URL.]
 Knowledge Ecology International. https://www.keionline.org/35364
+
+International Pandemic Preparedness Secretariat. (2026). *100 Days Mission
+implementation report: Progress in 2025 & priorities for 2026* (27 January
+2026). https://anrs.fr/wp-content/uploads/2026/01/ipps-implementation-report-2026-v6-web.pdf
 
 Li, Q., Jin, L., et al. (2021). [Title names a pathogen; see DOI.] *Infectious
 Diseases of Poverty*. https://doi.org/10.1186/s40249-020-00789-x (consulted;
@@ -620,6 +751,9 @@ Planning*. https://doi.org/10.1093/heapol/czag094
 Shroff, R., & Vamvourellis, K. (2022). Pretrial release judgments and decision
 fatigue. *Judgment and Decision Making*.
 https://doi.org/10.1017/S1930297500009384
+
+Soares, P. F., Medeiros, M. Z., Abreu, J. L., et al. (2023). [Title names a
+pathogen; see DOI.] *Production, 33*. https://doi.org/10.1590/0103-6513.20220111
 
 Suphap, S., Luksameesate, P., Nerapusee, O., et al. (2025). [Title names a
 pathogen; see DOI.] *Journal of Pharmaceutical Policy and Practice*.

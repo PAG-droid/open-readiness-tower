@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+- Add an opt-in site-licensure step: a newly set-up drug-substance site must be
+  approved by its authority (facility licensure, or adding the site to the
+  authorisation) before its lots go to supply
+  (`simulation/twin/site_licensure.py`, inputs
+  `simulation/fixtures/site_licensure_step.json`; `run_mc.py
+  --site-licensure-step`, arm field `site_licensure_step`, or
+  `site_licensure=` on `simulate_response` / `simulate_programmes`). The
+  approval starts when the bound site finishes `process_setup` and takes an
+  independent review (triangular 30/75/180 days) or, for archetypes on the
+  reliance pathway, a reliance review (triangular 14/30/90 days), drawn from
+  the named stream `site_licensure:review`. New milestones
+  `days_to_site_licensure` and `days_to_first_supply_lot` (the later of the
+  first GMP lot and the approval; earlier lots are held until it) and
+  `supply_doses_by_day_100`; the first GMP lot, the dossier, the
+  authorisation step and `doses_by_day_100` are unchanged. `pandemic_observed`
+  gains `site_licensure.reliance_archetypes` (group `regulatory_pathway`, the
+  same five archetypes as the authorisation step), read only with the step on;
+  the overlay accepts `site_licensure.<field>` targets. Five new
+  `uncalibrated` register entries. The prior rests on weak evidence (one
+  documented site-addition case of about 7 months from starting materials to
+  approval, and policy reports naming facility licensure as a delay without
+  durations; `docs/literature-priors.md`, "The site-licensure step"). Seed 7,
+  224 replicates, three standard arms: the first-supply-lot p50 is 131.586 /
+  129.369 / 130.189 days against a first GMP lot of 79.441 / 78.14 / 78.66,
+  and the share supplying within 100 days 0.1535 / 0.1706 / 0.1621 against
+  0.8289 / 0.8621 / 0.8594. Off by default: default runs, `report.html` and
+  published artefacts are unchanged; default `report.json` differs only in the
+  embedded register digest.
+- Add `docs/milestone-definitions.md`: the model's Day 0, first-GMP-lot, dossier
+  and authorisation milestones next to the public 100 Days Mission definitions
+  (IPPS 2023 and 2026 implementation reports, CEPI 2022), with how to compare
+  them. Docs only.
 - Add an opt-in fill-finish acquisition lead time for capacity that was not
   reserved in advance (`FillFinishReservation` in `simulation/twin/des.py`;
   arm fields `fill_finish_reserved_share` and `fill_finish_lead_time_clock`;
