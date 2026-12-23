@@ -40,6 +40,21 @@
   allocation policy, and waits are recorded in `lot_contention_wait_days` and
   horizon blockers. Default runs, published artefacts and existing Monte-Carlo
   reports remain byte-identical.
+- Allow a different scripted player per accountable role in the mock Day-0
+  exercise (`simulation/day0/team.py`; `docs/day0-teams.md`). A team fixture
+  (`simulation/fixtures/day0/teams/`) maps roles from the dashboard role book
+  to player files, with a default; `run_exercise.py --team` is mutually
+  exclusive with `--player`, which is unchanged byte for byte. Each proposal
+  and batch is decided by the player of the role the decision-load routing
+  sends it to. The outcome row records decisions per role (system view); the
+  review scores per-role decision quality against the revealed truth and
+  names the role(s) responsible for each human-decision dimension below 3,
+  in the verdict and findings. Four example teams and
+  `simulation/day0/compare_teams.py`: at seed 7 a trusting platform lead fails
+  on false readiness and a rubber-stamping supply lead on double counting,
+  each named; a trusting supply lead passes, because stale and unverified
+  evidence never reaches the supply desk. Default verdicts, published
+  artefacts, the register and Monte-Carlo results are unchanged.
 - Cost decision delay in simulated days in the mock Day-0 exercise
   (`simulation/day0/decision_delay.py`; `docs/decision-load.md`). Each burst
   item may name the activity its decision unblocks (`unblocks`). A decision

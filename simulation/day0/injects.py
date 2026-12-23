@@ -12,7 +12,8 @@ The exercise has three roles in code:
   check.
 - **Players**: a scripted player decides on each proposal from rules
   (``careful``, ``trusting``, ``rubber_stamp`` fixtures). Agents never commit;
-  every proposal waits for a player decision.
+  every proposal waits for a player decision. A team
+  (``simulation/day0/team.py``) seats a different player at each accountable role.
 
 Inject kinds: ``connectivity_drop`` (the node attests UNKNOWN from Day 0; a
 mid-response drop is not modelled), ``stale_attestation`` and

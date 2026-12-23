@@ -432,3 +432,37 @@ def test_allocation_policy_orders_waiting_followon_lots_at_fill_finish(twin):
     assert as_fewest.programmes[1].lots[1].release_day < as_first.programmes[1].lots[1].release_day
     assert len(as_fewest.programmes[1].lots) > len(as_fewest.programmes[0].lots)
     assert as_fewest.programmes[0].lot_contention_wait_days > as_fewest.programmes[1].lot_contention_wait_days
+
+
+def test_followon_lot_fill_finish_tradeoff_on_four_node_arm():
+    """Pin the documented seed-7 n=56 trade-off in docs/allocation-policies.md."""
+    from simulation.monte_carlo.run_mc import load_arm, run_experiment
+
+    base = load_arm(ARMS / "arm_4_nodes.json").model_copy(update={"programmes": 2})
+    off_report, _ = run_experiment([base], base_seed=7, n=56, early_stop=False)
+    fixed_report, _ = run_experiment(
+        [base.model_copy(update={"lot_fill_finish_contention": True, "allocation_policy": "fixed_priority"})],
+        base_seed=7, n=56, early_stop=False,
+    )
+    first_report, _ = run_experiment(
+        [base.model_copy(update={"lot_fill_finish_contention": True, "allocation_policy": "first_ready"})],
+        base_seed=7, n=56, early_stop=False,
+    )
+
+    off_doses = off_report["arms"][0]["metrics"]["programmes"]["aggregate"]["doses_by_day_100_total"]["mean"]
+    fixed_progs = fixed_report["arms"][0]["metrics"]["programmes"]
+    first_progs = first_report["arms"][0]["metrics"]["programmes"]
+
+    fixed_p1 = fixed_progs["per_programme"][0]["lot_contention_wait_days"]["mean"]
+    fixed_p2 = fixed_progs["per_programme"][1]["lot_contention_wait_days"]["mean"]
+    first_p1 = first_progs["per_programme"][0]["lot_contention_wait_days"]["mean"]
+    first_p2 = first_progs["per_programme"][1]["lot_contention_wait_days"]["mean"]
+    on_doses = fixed_progs["aggregate"]["doses_by_day_100_total"]["mean"]
+
+    # Under fixed_priority, P2 carries most of the follow-on lot wait (~29 d vs ~7 d for P1).
+    assert fixed_p2 > 25.0 and fixed_p1 < 10.0
+    # Under first_ready, follow-on lot wait is split much more evenly across programmes.
+    assert abs(first_p1 - first_p2) < 5.0 < abs(fixed_p2 - fixed_p1)
+    # Total illustrative doses by day 100 drop ~3% compared to lot_fill_finish_contention off.
+    drop_fraction = (off_doses - on_doses) / off_doses
+    assert 0.02 < drop_fraction < 0.04

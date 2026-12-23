@@ -431,8 +431,19 @@ results exchanged instead of proprietary source documents.
   item is missed, delayed or batched or decision delay cost days, 3 otherwise),
   and `simulation/day0/compare_triage.py`
   compares the policies for one seed and the three scripted players. The
-  envelope is a governance choice, not a measured human limit; one scripted
-  player still stands in for every role, and gate-1 proposals are never triaged.
+  envelope is a governance choice, not a measured human limit, and gate-1
+  proposals are never triaged.
+- By default one scripted player decides for every role. A team
+  (`simulation/day0/team.py`, `simulation/fixtures/day0/teams/`, `--team`; see
+  [per-role players](day0-teams.md)) puts a different scripted player at each
+  accountable role, and each proposal or batch is decided by the player of the
+  role the decision-load routing sends it to. The outcome row records per role
+  who decided and what (no hidden truth); after the truth is revealed the
+  rubric keeps its nine dimensions and adds per-role decision quality
+  (decisions matching the truth, false-readiness approvals, double-booked
+  lines), names the role(s) behind each human-decision dimension below 3 in
+  the verdict and findings, and `simulation/day0/compare_teams.py` compares
+  mixed teams. The single-player path is unchanged byte for byte.
 - A simulation-mode MCP server (`simulation/mcp_server/server.py`, see
   [MCP simulation server](mcp-simulation.md)) is the tool layer for the agent
   groups: the public scenario, the synthetic node list, attested status, the

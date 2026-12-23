@@ -8,7 +8,8 @@
 4. DIAGNOSE each dimension below 3 as a model, software, agent, human or data
    gap, attributed from what the record shows (for example, a trap the system
    flagged but the player approved is a human gap; an unflagged trap is a
-   software gap).
+   software gap). When a team played, a human-decision finding also names the
+   accountable role(s) whose player caused it.
 5. ACTIONS: each finding becomes a PROPOSED action with a synthetic owner and a
    due date, appended to the evidence record as ``simulated``.
 6. RECALIBRATE: model-gap findings name the register entries to calibrate first.
@@ -63,6 +64,8 @@ def reconstruct(ledger: EvidenceLedger, exercise_id: str) -> dict:
             if row.body["decision"] in ("approve", "decline"):
                 decisions[row.body["proposal_id"]] = row.body["decision"]
     body = outcome.body
+    team = {"team": header.body["team"], "decisions_by_role": body["decisions_by_role"]} \
+        if "team" in header.body else {}
     return {
         "exercise_id": exercise_id,
         "seed": header.body["seed"],
@@ -86,6 +89,7 @@ def reconstruct(ledger: EvidenceLedger, exercise_id: str) -> dict:
             "all_simulated_with_scenario": all(r.provenance == "simulated" and r.scenario_id for r in rows),
             "proposals_without_decision": sum(1 for p in proposals if p["proposal_id"] not in decided),
         },
+        **team,
     }
 
 
@@ -118,8 +122,13 @@ def after_action(ledger: EvidenceLedger, exercise_id: str, truth: dict, cfg: Exe
         if result["score"] >= 3:
             continue
         gap = diagnose(dimension, result, record, truth)
-        findings.append({"dimension": dimension, "score": result["score"], "gap": gap, "owner": cfg.aar_owners[gap],
-                         "finding": result["reason"], "recalibrate": RECALIBRATE.get(dimension, []) if gap == "model_gap" else []})
+        finding = {"dimension": dimension, "score": result["score"], "gap": gap, "owner": cfg.aar_owners[gap],
+                   "finding": result["reason"], "recalibrate": RECALIBRATE.get(dimension, []) if gap == "model_gap" else []}
+        roles = scored.get("responsible_roles", {}).get(dimension)
+        if roles:
+            finding["roles"] = roles
+            finding["finding"] += f" (responsible role(s): {', '.join(roles)})"
+        findings.append(finding)
     actions = []
     with ledger.transaction():
         for n, finding in enumerate(findings, start=1):
@@ -155,6 +164,21 @@ def render_load(load: dict) -> List[str]:
     return lines
 
 
+def render_roles(score: dict) -> List[str]:
+    """Markdown lines for the per-role decision-quality section (team play only)."""
+    lines = ["## Decisions by role", "",
+             "Each accountable role's player, scored against the revealed truth. A shared-line booking is judged "
+             "at the role that decided it.", "",
+             "| Role | Player | Decisions | Matched truth | Deferred | False-readiness approvals | Double-booked |",
+             "|---|---|---|---|---|---|---|"]
+    for role, r in score["by_role"].items():
+        lines.append(f"| {role} | {r['player_id']} | {r['decisions']} | {r['matched_truth']} | {r['deferred']} | "
+                     f"{', '.join(r['false_readiness_approvals']) or '-'} | {', '.join(r['double_booked']) or '-'} |")
+    for dim, roles in score["responsible_roles"].items():
+        lines.append(f"- {dim.replace('_', ' ')}: responsible role(s) {', '.join(roles)}.")
+    return lines
+
+
 def render_delay(delay: dict) -> List[str]:
     """Markdown lines for the decision-delay section: days lost on the first GMP lot, per role and per item."""
     lost = delay["days_lost_first_gmp_lot"]
@@ -185,7 +209,9 @@ def render_markdown(aar: dict) -> str:
     lines = [f"# After-action review: {aar['exercise_id']}", "",
              "SYNTHETIC / ILLUSTRATIVE / provenance: simulated. Not a forecast; authorizes nothing.", "",
              f"**Result: {'PASS' if s['passed'] else 'FAIL'}** ({s['verdict']}).", "",
-             f"Player `{rec['player_id']}`, scenario `{rec['scenario_id']}`, seed {rec['seed']}.", "",
+             (f"Team `{rec['team']['team_id']}` (default player `{rec['team']['default_player']}`)"
+              if rec.get("team") else f"Player `{rec['player_id']}`")
+             + f", scenario `{rec['scenario_id']}`, seed {rec['seed']}.", "",
              "## Answer versus outcome", "",
              f"- System answer after gate 1: {rec['answers']['after_gate1']['days_to_first_gmp_lot']} days "
              f"from {rec['answers']['after_gate1']['from_sites']}",
@@ -193,6 +219,8 @@ def render_markdown(aar: dict) -> str:
              f"(site {rec['outcome']['site_node']})", "",
              "## Rubric", "", "| Dimension | Score | Reason |", "|---|---|---|"]
     lines += [f"| {d.replace('_', ' ')} | {v['score']} | {v['reason']} |" for d, v in s["dimensions"].items()]
+    if s.get("by_role"):
+        lines += [""] + render_roles(s)
     lines += [""] + render_load(rec["decision_load"])
     if rec.get("decision_delay"):
         lines += [""] + render_delay(rec["decision_delay"])
@@ -208,4 +236,5 @@ def render_markdown(aar: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-__all__ = ["after_action", "diagnose", "reconstruct", "render_delay", "render_load", "render_markdown"]
+__all__ = ["after_action", "diagnose", "reconstruct", "render_delay", "render_load", "render_markdown",
+           "render_roles"]
