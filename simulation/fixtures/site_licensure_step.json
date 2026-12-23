@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "synthetic_only": true,
+  "assumptions_note": "Illustrative inputs of the opt-in site-licensure step (simulation/twin/site_licensure.py; docs/literature-priors.md section 'The site-licensure step'). The bound drug-substance site's authority approves the site a sampled time after start_activity finishes; lots go to supply only from that approval. review_time_days is an independent review, reliance_review_time_days a review that relies on a reference authority's inspection or listing of the site, used only for archetypes listed in reliance_archetypes (none by default). Weak evidence: one documented site-addition case and policy statements without durations. Uncalibrated; not a property of any real regulator, site or programme.",
+  "start_activity": "process_setup",
+  "review_time_days": {"dist": "triangular", "low": 30, "mode": 75, "high": 180},
+  "reliance_review_time_days": {"dist": "triangular", "low": 14, "mode": 30, "high": 90},
+  "reliance_archetypes": []
+}

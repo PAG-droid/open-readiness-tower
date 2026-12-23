@@ -103,6 +103,18 @@ Design choices:
   nodes after attested status. The static critical path does not include the
   lead time. Without a share nothing is added, so existing reports keep their
   bytes; ``compare_fill_finish_reservation.py`` compares shares.
+- Site-licensure step (opt-in: an arm's ``site_licensure_step``, or
+  ``--site-licensure-step`` for every arm): the network model adds
+  ``days_to_site_licensure`` (approval of the bound site, a sampled time after
+  process set-up) and ``days_to_first_supply_lot`` (the later of the first GMP
+  lot and that approval) (``simulation/twin/site_licensure.py``). Each
+  replicate row gains both milestones, the pathway and
+  ``supply_doses_by_day_100``; the arm gains a ``site_licensure`` block and
+  comparisons paired differences. Existing milestones and
+  ``doses_by_day_100`` are unchanged. Inputs
+  (``simulation/fixtures/site_licensure_step.json``) are registered and
+  recorded under ``config.site_licensure``. Without it nothing is added, so
+  existing reports keep their bytes.
 
 Doses by day 100 come from the network model's lots (illustrative doses; zero
 when the first lot comes after day 100). They are reported as ``not_modelled``
@@ -153,6 +165,7 @@ from simulation.assumption_sets.overlay import (  # noqa: E402
     AssumptionSet,
     apply as apply_assumption_set,
     apply_authorisation,
+    apply_site_licensure,
     load_assumption_set,
     registered_parameters,
 )
@@ -201,6 +214,7 @@ from simulation.twin.des import (  # noqa: E402
     simulate_response,
 )
 from simulation.twin.federation import compose_federation, load_archetypes, sample_parameters  # noqa: E402
+from simulation.twin import site_licensure as licensure  # noqa: E402
 
 TEMPLATE = Path(__file__).with_name("report.html")
 OFFLINE_STRATA = ("0", "1", "2", "3+")
@@ -244,6 +258,9 @@ class ArmConfig(BaseModel):
     fill_finish_reserved_share: Optional[float] = Field(default=None, ge=0, le=1, allow_inf_nan=False)
     # When the lead time of an unreserved node starts: when it is bound, or at Day 0.
     fill_finish_lead_time_clock: FillFinishLeadTimeClock = "binding"
+    # Opt-in: the network model adds days_to_site_licensure and days_to_first_supply_lot
+    # (simulation/twin/site_licensure.py). False by default so existing reports stay byte-identical.
+    site_licensure_step: bool = False
 
     @model_validator(mode="after")
     def _platforms(self) -> "ArmConfig":
@@ -420,18 +437,20 @@ def run_replicate(arm: ArmConfig, replicate: int, ctx: dict, stratum: Optional[d
             lead_time=ctx["ff_reservation"].acquisition_lead_time_days, clock=arm.fill_finish_lead_time_clock)
     network = None
     authorisation = ctx["authorisation"] if arm.authorisation_step else None
+    site_licensure = ctx["site_licensure"] if arm.site_licensure_step else None
     if arm.programmes > 1:
         network = simulate_programmes(scenario, site_nodes, draws, ctx["graph"], ctx["twin"], ctx["att"], streams,
                                       programmes=arm.programmes, platforms=arm.programme_platforms,
                                       observe_planner=ctx["observe_planner"],
                                       allocation_policy=arm.allocation_policy, allocation=ctx["allocation"],
                                       lot_fill_finish_contention=arm.lot_fill_finish_contention,
-                                      authorisation=authorisation, fill_finish_reservation=reservation)
+                                      authorisation=authorisation, fill_finish_reservation=reservation,
+                                      site_licensure=site_licensure)
         timeline = network.programmes[0]  # top-level fields describe programme 1 (first to bind under fixed_priority)
     else:
         timeline = simulate_response(scenario, site_nodes, draws, ctx["graph"], ctx["twin"], ctx["att"], streams,
                                      observe_planner=ctx["observe_planner"], authorisation=authorisation,
-                                     fill_finish_reservation=reservation)
+                                     fill_finish_reservation=reservation, site_licensure=site_licensure)
     graph_r, state, slots = static_view(scenario, site_nodes, draws, ctx["graph"], ctx["twin"],
                                         RandomStreams(base_seed, replicate))
     path = solve(graph_r, state)
@@ -470,6 +489,15 @@ def run_replicate(arm: ArmConfig, replicate: int, ctx: dict, stratum: Optional[d
         row["milestones"][AUTHORISATION_MILESTONE] = metrics.rnd(timeline.milestones.get(AUTHORISATION_MILESTONE))
         site = next((n for n in site_nodes if n.id == timeline.site_node), None)
         row["authorisation_pathway"] = None if site is None else authorisation.pathway(site.archetype)
+    if site_licensure is not None:  # only with the opt-in site-licensure step, so other reports keep their bytes
+        for name in (licensure.LICENSURE_MILESTONE, licensure.SUPPLY_MILESTONE):
+            row["milestones"][name] = metrics.rnd(timeline.milestones.get(name))
+        site = next((n for n in site_nodes if n.id == timeline.site_node), None)
+        row["site_licensure_pathway"] = None if site is None else site_licensure.pathway(site.archetype)
+        doses = (network.doses_by_day(ctx["window_days"], 1) if network is not None
+                 else timeline.doses_by_day(ctx["window_days"]))
+        row["supply_doses_by_day_100"] = metrics.rnd(licensure.supply_doses(
+            doses, timeline.milestones.get(licensure.LICENSURE_MILESTONE), ctx["window_days"]))
     if reservation is not None:  # only when opted in, so default reports keep their bytes
         row["fill_finish_reservation"] = fill_finish_reservation_row(site_nodes, reservation,
                                                                      timeline.fill_finish_node)
@@ -585,6 +613,8 @@ def summarise_arm(rows: Sequence[dict], weights: Sequence[float], horizon: int, 
         reach["sites_gated_out"] = metrics.count_summary([r["sites_gated_out"] for r in rows], weights)
     if rows and "authorisation_pathway" in rows[0]:  # opt-in authorisation step only
         out["authorisation"] = authorisation_summary(rows, weights, horizon, authorisation_window)
+    if rows and "site_licensure_pathway" in rows[0]:  # opt-in site-licensure step only
+        out["site_licensure"] = licensure.summary(rows, weights, horizon, window, metrics)
     if rows and "fill_finish_reservation" in rows[0]:  # opt-in reservation; absent otherwise
         res = [r["fill_finish_reservation"] for r in rows]
         bound = [(r, w) for r, w in zip(res, weights) if r["bound_node_reserved"] is not None]
@@ -751,7 +781,8 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
                    allocation: Optional[AllocationConfig] = None,
                    assumption_set: Optional[AssumptionSet] = None,
                    authorisation: Optional[AuthorisationConfig] = None,
-                   fill_finish_reservation: Optional[FillFinishReservationConfig] = None) -> Tuple[dict, dict]:
+                   fill_finish_reservation: Optional[FillFinishReservationConfig] = None,
+                   site_licensure: Optional[licensure.SiteLicensureConfig] = None) -> Tuple[dict, dict]:
     """Return ``(report, timing)``. ``report`` is deterministic in its inputs.
 
     ``assumption_set`` (opt-in) patches the archetype library and the graph
@@ -762,7 +793,8 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
 
     ``authorisation`` overrides the authorisation-step inputs (default
     ``simulation/fixtures/authorisation_step.json``); they are read, registered
-    and recorded only when an arm has ``authorisation_step``.
+    and recorded only when an arm has ``authorisation_step``. ``site_licensure`` likewise overrides
+    ``simulation/fixtures/site_licensure_step.json``, used only when an arm has ``site_licensure_step``.
 
     Unless ``check_register`` is false (sensitivity variants only), every
     parameter the run uses must be in the simulation register with an unchanged
@@ -799,9 +831,14 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
     # Likewise the fill-finish lead-time prior, only when an arm sets a reserved share.
     uses_reservation = any(a.fill_finish_reserved_share is not None for a in arms)
     ff_reservation = (fill_finish_reservation or load_fill_finish_reservation_config()) if uses_reservation else None
+    # Likewise the site-licensure inputs, only when an arm switches the step on.
+    uses_licensure = any(a.site_licensure_step for a in arms)
+    site_licensure = (site_licensure or licensure.load_site_licensure_config()) if uses_licensure else None
+    if site_licensure is not None and assumption_set is not None:
+        site_licensure = apply_site_licensure(assumption_set, site_licensure)
     params = collect_parameters(axes, {a: library[a] for a in used_archetypes}, graph, twin, att, behaviour,
                                 allocation=allocation, authorisation=authorisation,
-                                fill_finish_reservation=ff_reservation)
+                                fill_finish_reservation=ff_reservation, site_licensure=site_licensure)
     if assumption_set is not None:
         params = registered_parameters(params, assumption_set)
     if check_register:
@@ -828,7 +865,7 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
         "graph": graph, "archetypes": library, "observe_planner": observe_planner,
         "window_days": DEFAULT_WINDOW_DAYS, "behaviour": behaviour,
         "policy": policy, "allocation": allocation, "authorisation": authorisation,
-        "ff_reservation": ff_reservation,
+        "ff_reservation": ff_reservation, "site_licensure": site_licensure,
     }
     strata_list = build_strata(axes) if sampling == "stratified" else []
     strata = {s["key"]: s for s in strata_list}
@@ -884,6 +921,8 @@ def run_experiment(arms: Sequence[ArmConfig], base_seed: int, n: int, *, samplin
         raw["authorisation"] = json.loads(authorisation.model_dump_json())
     if ff_reservation is not None:  # only when an arm opts in, so default reports keep their bytes
         raw["fill_finish_reservation"] = json.loads(ff_reservation.model_dump_json())
+    if site_licensure is not None:  # only when an arm uses the site-licensure step
+        raw["site_licensure"] = json.loads(site_licensure.model_dump_json())
     if assumption_set is not None:  # only when a run opts in, so default reports keep their bytes
         raw["assumption_set"] = assumption_set.record(
             [p for p in params if p.startswith(f"assumption_set.{assumption_set.name}.")])
@@ -928,6 +967,8 @@ def arm_record(arm: ArmConfig, behaviour: BehaviourConfig) -> dict:
     if arm.fill_finish_reserved_share is not None:  # likewise written only when opted in
         record["fill_finish_reserved_share"] = arm.fill_finish_reserved_share
         record["fill_finish_lead_time_clock"] = arm.fill_finish_lead_time_clock
+    if arm.site_licensure_step:  # likewise written only when opted in
+        record["site_licensure_step"] = True
     return record
 
 
@@ -973,6 +1014,9 @@ def assemble_report(raw: dict) -> dict:
             comparison["milestones"][AUTHORISATION_MILESTONE] = metrics.paired_difference(
                 [r["milestones"][AUTHORISATION_MILESTONE] for r in rows[first]],
                 [r["milestones"][AUTHORISATION_MILESTONE] for r in rows[arm["name"]]], w)
+        if rows[first] and all("site_licensure_pathway" in r
+                               for r in (rows[first][0], rows[arm["name"]][0])):  # both arms use the step
+            comparison["site_licensure"] = licensure.paired(rows[first], rows[arm["name"]], w, metrics)
         base_doses = [r.get("doses_by_day_100") for r in rows[first]]
         other_doses = [r.get("doses_by_day_100") for r in rows[arm["name"]]]
         if None not in base_doses and None not in other_doses:  # absent in runs recorded before lots existed
@@ -1012,6 +1056,8 @@ def assemble_report(raw: dict) -> dict:
         report["config"]["authorisation"] = raw["authorisation"]
     if "fill_finish_reservation" in raw:  # lead-time prior, recorded only when an arm set a reserved share
         report["config"]["fill_finish_reservation"] = raw["fill_finish_reservation"]
+    if "site_licensure" in raw:  # site-licensure inputs, recorded only when an arm used the step
+        report["config"]["site_licensure"] = raw["site_licensure"]
     if "assumption_set" in raw:  # opt-in alternative assumptions, recorded only when used
         report["config"]["assumption_set"] = raw["assumption_set"]
         report["notice"] += (f" Run under the opt-in assumption set {raw['assumption_set']['name']!r} "
@@ -1165,6 +1211,8 @@ def render_html(report: dict) -> str:
         parts.append(table("Blocking count and false readiness", ["Metric", "Value"], summary_rows))
         if "authorisation" in m:
             parts.append(_authorisation_tables(m["authorisation"], cfg, table))
+        if "site_licensure" in m:
+            parts.append(licensure.html_tables(m["site_licensure"], cfg, table))
         if "programmes" in m:
             parts.append(_programmes_table(m["programmes"], cfg, table))
     for comp in report["comparisons"]:
@@ -1174,6 +1222,14 @@ def render_html(report: dict) -> str:
         parts.append(table("Paired difference under common random numbers (other minus base)",
                             ["Milestone", "Mean difference (d)", "Std error (d)", "Replicates differing",
                              "Reachability changed"], rows))
+        if "site_licensure" in comp:
+            sl = comp["site_licensure"]
+            parts.append(table("Paired difference, site-licensure step (other minus base)",
+                                ["Milestone", "Mean difference (d)", "Std error (d)", "Replicates differing",
+                                 "Reachability changed"],
+                                [[name, sl[name]["mean_difference_days"], sl[name]["std_error_days"],
+                                  sl[name]["replicates_differing"], sl[name]["replicates_reachability_changed"]]
+                                 for name in (licensure.LICENSURE_MILESTONE, licensure.SUPPLY_MILESTONE)]))
         if "doses_by_day_100" in comp:
             d = comp["doses_by_day_100"]
             parts.append(table("Paired difference in illustrative doses by day 100 (other minus base)",
@@ -1224,6 +1280,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--authorisation-step", action="store_true",
                         help="opt-in: add the days_to_authorisation milestone (dossier plus the bound site's review, "
                              "or reliance on a reference authorisation; simulation/twin/authorisation.py)")
+    parser.add_argument("--site-licensure-step", action="store_true",
+                        help="opt-in: add days_to_site_licensure and days_to_first_supply_lot (approval of the bound "
+                             "site before its lots go to supply; simulation/twin/site_licensure.py)")
     parser.add_argument("--fill-finish-reserved-share", type=float, metavar="S",
                         help="opt-in: run every arm with this expected share (0 to 1) of fill-finish nodes "
                              "pre-reserved; the others wait an acquisition lead time once bound "
@@ -1259,6 +1318,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             arms = [a.model_copy(update={"lot_fill_finish_contention": True}) for a in arms]
         if args.authorisation_step:
             arms = [a.model_copy(update={"authorisation_step": True}) for a in arms]
+        if args.site_licensure_step:
+            arms = [a.model_copy(update={"site_licensure_step": True}) for a in arms]
         if args.fill_finish_reserved_share is not None or args.fill_finish_lead_time_clock is not None:
             update = {}
             if args.fill_finish_reserved_share is not None:
@@ -1315,6 +1376,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             ad = auth[AUTHORISATION_MILESTONE]
             print(f"    {AUTHORISATION_MILESTONE} p50 {ad['p50']} p90 {ad['p90']}, share authorised within "
                   f"{auth['window_days']} d {auth['share_authorised_within_window']}")
+        lic = arm["metrics"].get("site_licensure")
+        if lic:
+            sd = lic[licensure.SUPPLY_MILESTONE]
+            ld = lic[licensure.LICENSURE_MILESTONE]
+            sdoses = lic.get("supply_doses_by_day_100")
+            print(f"    {licensure.LICENSURE_MILESTONE} p50 {ld['p50']}; {licensure.SUPPLY_MILESTONE} p50 {sd['p50']} "
+                  f"p90 {sd['p90']}, share within {lic['window_days']} d {lic['share_first_supply_lot_within_window']}"
+                  + (f", supply doses p50 {sdoses['p50']:g} mean {sdoses['mean']}" if sdoses else ""))
         progs = arm["metrics"].get("programmes")
         if progs:
             prim = cfg["primary_milestone"]

@@ -20,6 +20,8 @@ Each modelling input is split into parameters with stable ids:
   archetypes, reporting window); used only by runs that switch the step on.
 - ``fill_finish_reservation.<field>``: the opt-in fill-finish acquisition lead-time prior, read only
   when a run sets a reserved share of fill-finish capacity.
+- ``site_licensure.<field>``: inputs of the opt-in site-licensure step (start activity, approval-time
+  priors, reliance archetypes); used only by runs that switch the step on.
 - ``assumption_set.<set>.<id>``: an opt-in alternative value for parameter ``<id>`` from a named
   assumption set (``simulation/assumption_sets/overlay.py``), registered under its own id so the
   default entry and its value hash stay unchanged.
@@ -68,7 +70,7 @@ META_KEYS = {"schema_version", "synthetic_only", "assumptions_note", "note", "ar
 Kind = Literal["scenario_axis", "partner_archetype", "activity_graph", "twin_config", "attestation_config",
                "behaviour_policy", "operating_policy", "allocation_policy", "decision_load_policy",
                "decision_delay_assumption", "escalation_wait_option", "assumption_set", "authorisation_step",
-               "fill_finish_reservation"]
+               "fill_finish_reservation", "site_licensure_step"]
 Calibration = Literal["uncalibrated", "expert_reviewed", "calibrated_against_pilot"]
 
 DEFAULT_SOURCE = {
@@ -85,6 +87,7 @@ DEFAULT_SOURCE = {
     "escalation_wait_option": "Opt-in escalation-wait prior or sweep setting for the mock Day-0 exercise, used only when a run passes --escalation-wait sampled or --escalation-sweep (docs/decision-load.md). Prior informed by published analogues: docs/literature-priors.md section 2. Uncalibrated, calibrates nothing; not a measured escalation time or a property of any real response.",
     "authorisation_step": "Illustrative input of the opt-in authorisation step (simulation/twin/authorisation.py), used only when a run passes --authorisation-step. Review-time prior informed by docs/literature-priors.md section 5. Uncalibrated; not a property of any real regulator or programme.",
     "fill_finish_reservation": "Opt-in prior of the fill-finish acquisition lead time for capacity not reserved in advance (simulation/fixtures/fill_finish_reservation.json), used only when a run sets a reserved share of fill-finish capacity. Rationale and published grey-literature sources: docs/literature-priors.md section 4. Informs a prior only; uncalibrated, and not measured from any real manufacturer or programme.",
+    "site_licensure_step": "Illustrative input of the opt-in site-licensure step (simulation/twin/site_licensure.py; simulation/fixtures/site_licensure_step.json), used only when a run passes --site-licensure-step. Approval-time priors and their weak published evidence: docs/literature-priors.md section 'The site-licensure step'. Uncalibrated; not a property of any real regulator, site or programme.",
     "assumption_set": "Opt-in alternative value from a named assumption set (simulation/fixtures/assumption_sets/), used only when a run passes --assumption-set. Rationale and published sources: docs/literature-priors.md. Informs a prior only; uncalibrated, calibrates nothing, and not measured from any real partner, regulator or programme.",
 }
 
@@ -230,6 +233,7 @@ def collect_parameters(
     decision_load: Optional[BaseModel] = None,
     authorisation: Optional[BaseModel] = None,
     fill_finish_reservation: Optional[BaseModel] = None,
+    site_licensure: Optional[BaseModel] = None,
 ) -> Dict[str, Parameter]:
     params: Dict[str, Parameter] = {}
 
@@ -270,6 +274,9 @@ def collect_parameters(
     if fill_finish_reservation is not None:
         for path, value in _leaves(_dump(fill_finish_reservation), ()):
             add("fill_finish_reservation." + ".".join(path), "fill_finish_reservation", value)
+    if site_licensure is not None:
+        for path, value in _leaves(_dump(site_licensure), ()):
+            add("site_licensure." + ".".join(path), "site_licensure_step", value)
     return dict(sorted(params.items()))
 
 
@@ -377,8 +384,8 @@ def write_register(register: Register, path: Path) -> None:
 
 def default_parameters() -> Dict[str, Parameter]:
     """Parameters of the default fixtures: axes, all archetypes, the twin's graph, twin, adapter, behaviour,
-    operating-policy, allocation-policy, Day-0 decision-load, authorisation-step and fill-finish reservation
-    configs, plus every opt-in assumption set's patched parameters under their own ids."""
+    operating-policy, allocation-policy, Day-0 decision-load, authorisation-step, fill-finish reservation and
+    site-licensure configs, plus every opt-in assumption set's patched parameters under their own ids."""
     from simulation.behaviour.negotiation import load_behaviour_config
     from simulation.day0.decision_load import load_decision_load_config
     from simulation.scenarios.generator import load_axes
@@ -388,6 +395,7 @@ def default_parameters() -> Dict[str, Parameter]:
                                      load_twin_config)
     from simulation.twin.federation import load_archetypes
     from simulation.twin.operating_states import load_policy
+    from simulation.twin.site_licensure import load_site_licensure_config
 
     from simulation.assumption_sets.overlay import assumption_set_parameters, available, load_assumption_set
 
@@ -396,7 +404,8 @@ def default_parameters() -> Dict[str, Parameter]:
                                 load_behaviour_config(), operating_policy=load_policy(),
                                 allocation=load_allocation_config(), decision_load=load_decision_load_config(),
                                 authorisation=load_authorisation_config(),
-                                fill_finish_reservation=load_fill_finish_reservation_config())
+                                fill_finish_reservation=load_fill_finish_reservation_config(),
+                                site_licensure=load_site_licensure_config())
     for name in available():  # opt-in alternative values, each under its own assumption_set.<name>.* id
         params.update(assumption_set_parameters(load_assumption_set(name)))
     return dict(sorted(params.items()))

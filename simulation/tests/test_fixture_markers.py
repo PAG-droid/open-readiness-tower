@@ -25,6 +25,7 @@ SYNTHETIC_ONLY_FILES = {
     "allocation_policy.json",
     "authorisation_step.json",
     "fill_finish_reservation.json",
+    "site_licensure_step.json",
 }
 ARCHETYPE_DIR = "archetypes"
 
