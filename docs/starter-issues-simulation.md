@@ -55,14 +55,16 @@ and the missing path. Relevant files: `simulation/register/register.json`,
 ## Next-level tasks
 
 These build on features merged in December 2026. Claim one the same way:
-comment on the issue and wait to be assigned. Tasks marked "after #102" start
-once that pull request has merged.
+comment on the issue and wait to be assigned.
 
 | Issue | Level | Task |
 |---|---|---|
 | [#103](https://github.com/PAG-droid/open-readiness-tower/issues/103) | good first issue | Check whether the allocation-policy readings hold across seeds |
 | [#104](https://github.com/PAG-droid/open-readiness-tower/issues/104) | help wanted | Show the authorisation milestone in the local dashboard |
-| [#105](https://github.com/PAG-droid/open-readiness-tower/issues/105) | intermediate, after #102 | Report authorisation per programme when programmes compete |
-| [#106](https://github.com/PAG-droid/open-readiness-tower/issues/106) | intermediate, after #102 | Explain a pending authorisation in the horizon blockers |
-| [#107](https://github.com/PAG-droid/open-readiness-tower/issues/107) | intermediate, after #102 | Count the fill-finish acquisition wait in critical-path and bottleneck figures |
+| [#105](https://github.com/PAG-droid/open-readiness-tower/issues/105) | intermediate | Report authorisation per programme when programmes compete |
+| [#106](https://github.com/PAG-droid/open-readiness-tower/issues/106) | intermediate | Explain a pending authorisation in the horizon blockers |
+| [#107](https://github.com/PAG-droid/open-readiness-tower/issues/107) | intermediate | Count the fill-finish acquisition wait in critical-path and bottleneck figures |
 | [#108](https://github.com/PAG-droid/open-readiness-tower/issues/108) | design discussion | Should one rubber-stamping desk fail the Day-0 exercise on its own? |
+| [#110](https://github.com/PAG-droid/open-readiness-tower/issues/110) | design discussion | Should the supply lead also decide on site evidence? |
+| [#112](https://github.com/PAG-droid/open-readiness-tower/issues/112) | intermediate | Add an activation lag for reserved fill-finish capacity |
+| [#113](https://github.com/PAG-droid/open-readiness-tower/issues/113) | intermediate | Add an optional chance that reserved fill-finish capacity is not available |

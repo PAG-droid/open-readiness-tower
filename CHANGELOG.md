@@ -9,6 +9,8 @@
   no proposal is routed to the regulatory desk at all, so a trusting
   regulatory lead decides nothing. Documented as a finding in
   `docs/day0-teams.md`; no behavior or verdict changes.
+- Docs: add the latest contributor to CONTRIBUTING.md and list #110, #112
+  and #113 among the next-level starter tasks.
 - Add an opt-in site-licensure step: a newly set-up drug-substance site must be
   approved by its authority (facility licensure, or adding the site to the
   authorisation) before its lots go to supply
