@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add a ninth virtual-partner archetype, `regional_protein_site`
+  (`simulation/fixtures/archetypes/regional_protein_site.json`), representing a
+  synthetic recombinant-protein-only site with `separate_systems` data maturity
+  and `partial` machine-readability, with uncalibrated register entries.
+  Published artefacts and default agent-group outputs are unchanged.
 - Add opt-in follow-on lot fill-finish contention between competing programmes
   (`lot_fill_finish_contention`, off by default on `simulate_programmes`,
   `ArmConfig`, `des.py --lot-fill-finish-contention`, and

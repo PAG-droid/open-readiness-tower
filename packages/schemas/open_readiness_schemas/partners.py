@@ -29,6 +29,7 @@ from .simulation import Dist, FractionDist
 
 ArchetypeName = Literal[
     "regional_mrna_dcvm",
+    "regional_protein_site",
     "established_dcvm_highvolume",
     "paper_records_site",
     "thin_data_site",

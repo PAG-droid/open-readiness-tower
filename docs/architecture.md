@@ -51,8 +51,8 @@ results exchanged instead of proprietary source documents.
   blocks. Every numeric field is a distribution or a quantity in the unit
   `illustrative_batch`; the schema has no field for a real capacity figure, and
   calibration is fixed to `uncalibrated`. The schema is closed to free text:
-  archetypes are a fixed list of eight, labels are derived from the archetype,
-  regions are `illustrative_region_A`–`Z`, and ids are `VP-NN`. Eight archetype
+  archetypes are a fixed list of nine, labels are derived from the archetype,
+  regions are `illustrative_region_A`–`Z`, and ids are `VP-NN`. Nine archetype
   fixtures live in `simulation/fixtures/archetypes/`, and
   `simulation/twin/federation.py` composes a federation and samples per-node
   parameter draws from streams keyed by node id. Virtual partners are never real

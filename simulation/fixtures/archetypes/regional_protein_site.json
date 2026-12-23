@@ -1,0 +1,94 @@
+{
+  "archetype": "regional_protein_site",
+  "capacity": {
+    "platforms_installed": [
+      "RECOMBINANT_PROTEIN"
+    ],
+    "lines": 2,
+    "changeover_days": {
+      "dist": "triangular",
+      "low": 3,
+      "mode": 7,
+      "high": 14
+    },
+    "surge_multiplier": {
+      "dist": "uniform",
+      "low": 1.0,
+      "high": 1.8
+    },
+    "drug_substance_capacity_per_run": {
+      "value": 1,
+      "unit": "illustrative_batch"
+    },
+    "fill_finish_capacity_per_day": {
+      "value": 1,
+      "unit": "illustrative_batch"
+    }
+  },
+  "capability": {
+    "platform_fit": {
+      "RECOMBINANT_PROTEIN": {
+        "dist": "beta",
+        "a": 6,
+        "b": 2
+      }
+    },
+    "process_yield": {
+      "RECOMBINANT_PROTEIN": {
+        "dist": "beta",
+        "a": 5,
+        "b": 3
+      }
+    },
+    "deviation_rate": {
+      "dist": "poisson",
+      "lambda": 2.0
+    },
+    "tech_transfer_speed": {
+      "dist": "lognormal",
+      "mu": 0.0,
+      "sigma": 0.3
+    },
+    "regulatory_maturity": {
+      "review_time_days": {
+        "dist": "triangular",
+        "low": 20,
+        "mode": 45,
+        "high": 120
+      }
+    }
+  },
+  "data_maturity": {
+    "state": "separate_systems",
+    "attestation_latency_days": {
+      "dist": "geometric",
+      "p": 0.3
+    },
+    "completeness_fraction": {
+      "dist": "beta",
+      "a": 4,
+      "b": 2
+    },
+    "machine_readable": "partial"
+  },
+  "behaviour": {
+    "sharing_ladder_rung": 2,
+    "willingness_to_federate": {
+      "dist": "beta",
+      "a": 3,
+      "b": 3
+    },
+    "negotiation_style": "cautious",
+    "running_cost_sensitivity": "high",
+    "trust_in_host": {
+      "dist": "beta",
+      "a": 3,
+      "b": 4
+    },
+    "responsiveness_under_disruption": "degrades"
+  },
+  "calibration": {
+    "source": "uncalibrated",
+    "calibrated_against": null
+  }
+}
