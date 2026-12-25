@@ -54,6 +54,16 @@ durations are identical; the script checks that the scenarios match before it
 reports. Output goes to `artifacts/policy-comparison/` (`comparison.json` is
 byte-identical for the same seed; `comparison.md` is the table below).
 
+To check whether the readings hold on other seeds, add `--seeds`:
+
+```bash
+python simulation/monte_carlo/compare_policies.py --n 56 --seeds 7 11 13 --programmes 3
+```
+
+That runs the comparison once per base seed and writes `seeds.json` and
+`seeds.md` to `artifacts/policy-seeds/` instead (the default output is
+unchanged without the option).
+
 ## What the comparison shows
 
 Base seed 7, 280 replicates per arm, stratified sampling, no early stop, three
@@ -129,6 +139,41 @@ Readings, all within this simulated, uncalibrated model:
   whereas `first_ready` splits it more evenly (19.1 days for P1 against 16.5
   days for P2); mean total illustrative doses by day 100 fall about 2.9 %
   (from 7,360 to 7,149) versus the default with the option off.
+
+## Does the ranking hold across seeds?
+
+Run with `--seeds 7 11 13 --n 56 --programmes 3` (about one and a half minutes;
+56 replicates per arm instead of 280, so the numbers are noisier than the table
+above). Each cell is the share of programmes within 100 days / the worst
+programme's share within 100 days. Rank 1 is the highest share, then the
+highest worst share; ties keep the policy order above. These are simulated,
+uncalibrated numbers like the rest of this page.
+
+| Arm | Policy | Seed 7 | Seed 11 | Seed 13 | Rank on seeds 7, 11, 13 |
+| --- | --- | --- | --- | --- | --- |
+| 4 nodes | `fixed_priority` | 0.527 / 0.400 | 0.585 / 0.385 | 0.543 / 0.432 | 5, 5, 1 |
+| 4 nodes | `first_ready` | 0.527 / 0.432 | 0.585 / 0.398 | 0.534 / 0.419 | 2, 2, 3 |
+| 4 nodes | `mission_priority` | 0.527 / 0.439 | 0.594 / 0.385 | 0.543 / 0.432 | 1, 1, 2 |
+| 4 nodes | `fewest_options` | 0.527 / 0.432 | 0.585 / 0.398 | 0.534 / 0.419 | 3, 3, 4 |
+| 4 nodes | `most_delayed` | 0.527 / 0.432 | 0.585 / 0.398 | 0.534 / 0.419 | 4, 4, 5 |
+| 4 + 20 nodes | `fixed_priority` | 0.769 / 0.703 | 0.772 / 0.697 | 0.712 / 0.611 | 5, 2, 1 |
+| 4 + 20 nodes | `first_ready` | 0.778 / 0.755 | 0.772 / 0.697 | 0.712 / 0.611 | 1, 3, 2 |
+| 4 + 20 nodes | `mission_priority` | 0.778 / 0.755 | 0.780 / 0.697 | 0.712 / 0.611 | 2, 1, 3 |
+| 4 + 20 nodes | `fewest_options` | 0.778 / 0.755 | 0.772 / 0.697 | 0.712 / 0.611 | 3, 4, 4 |
+| 4 + 20 nodes | `most_delayed` | 0.778 / 0.755 | 0.772 / 0.697 | 0.712 / 0.611 | 4, 5, 5 |
+| 4 + 20, gated | `fixed_priority` | 0.728 / 0.558 | 0.707 / 0.481 | 0.705 / 0.534 | 5, 2, 1 |
+| 4 + 20, gated | `first_ready` | 0.737 / 0.611 | 0.707 / 0.481 | 0.705 / 0.534 | 1, 3, 2 |
+| 4 + 20, gated | `mission_priority` | 0.737 / 0.611 | 0.716 / 0.481 | 0.705 / 0.534 | 2, 1, 3 |
+| 4 + 20, gated | `fewest_options` | 0.737 / 0.611 | 0.707 / 0.481 | 0.705 / 0.534 | 3, 4, 4 |
+| 4 + 20, gated | `most_delayed` | 0.737 / 0.611 | 0.707 / 0.481 | 0.705 / 0.534 | 4, 5, 5 |
+
+The seed-7 ranking does not hold on the other seeds: no arm has the same
+policy order on all three seeds, and the gap between the policies is at most
+about 0.9 points of share within 100 days and 0.8 points of worst share. What
+does hold is the larger reading: capacity moves the total share (0.53 to 0.78
+between the 4-node and the larger arms on every seed) while the rule moves at
+most a point, so the seed-7 conclusion stands and its exact order should not be
+read as stable.
 
 ## Caveats
 

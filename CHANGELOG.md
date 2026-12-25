@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Check whether the allocation-policy readings hold across seeds:
+  `simulation/monte_carlo/compare_policies.py --seeds 7 11 13` runs the
+  comparison once per base seed and writes `seeds.json` and `seeds.md` (one row
+  per arm, policy and seed with the share within 100 days and the worst
+  programme's share, plus each arm's policy order on every seed and whether it
+  is the same on all of them). Without `--seeds` the output is unchanged. The
+  three-seed table at `--n 56` is in `docs/allocation-policies.md` (#103).
 - Add `quality_rubber_stamp` and `regulatory_trusting` Day-0 team fixtures
   (#96), picked up automatically by `compare_teams.py`. Both pass 27/27 at
   seed 7, and tests pin why: the quality desk only receives priority 1-2,
