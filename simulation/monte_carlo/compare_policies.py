@@ -20,6 +20,11 @@ measures: the worst programme's share within the window, and the mean spread
 counted at the horizon. Paired differences against ``fixed_priority`` follow.
 
 ``comparison.json`` is a pure function of the inputs (same seed, same bytes).
+
+With ``--seeds 7 11 13`` the comparison runs once per base seed instead and
+writes ``seeds.json`` and ``seeds.md``: one row per arm, policy and seed with
+the share within the window and the worst programme's share, plus each arm's
+policy order on every seed and whether it is the same on all of them.
 Everything is synthetic, illustrative, uncalibrated and simulated: the
 allocation rule is a governance choice, and this output shows trade-offs; it
 does not recommend an allocation and authorizes nothing.
@@ -190,6 +195,94 @@ def comparison_bytes(comparison: dict) -> bytes:
     return (json.dumps(comparison, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
 
+def policy_rank(entry: dict) -> tuple:
+    """Sort key for one policy's entry: higher share within the window first, then higher worst share."""
+    return (-entry["share_of_programmes_within_window"], -entry["fairness"]["worst_programme_share_within_window"])
+
+
+def compare_seeds(arms: Sequence[ArmConfig], seeds: Sequence[int], n: int, programmes: int,
+                  policies: Sequence[str] = ALLOCATION_POLICIES, register_path: Optional[Path] = None,
+                  sampling: str = "stratified") -> dict:
+    """Run :func:`compare` once per base seed and line up the results.
+
+    One row per arm, policy and seed with the share of programmes within the
+    window and the worst programme's share. For each arm it also reports the
+    policy order on every seed and whether that order is the same on all seeds
+    (ties keep the config's policy order).
+    """
+    seeds = list(dict.fromkeys(seeds))
+    if not seeds:
+        raise ValueError("a seed sweep needs at least one base seed")
+    comparisons = [compare(arms, seed, n, programmes, policies=policies, register_path=register_path,
+                           sampling=sampling) for seed in seeds]
+    first = comparisons[0]["config"]
+    arm_names, ordered = first["arms"], first["policies"]
+    rows, rank_by_seed, rank_stable = [], {}, {}
+    for arm in arm_names:
+        rank_by_seed[arm] = {}
+        for seed, comparison in zip(seeds, comparisons):
+            order = sorted(ordered, key=lambda p: policy_rank(comparison["results"][p][arm]))
+            rank_by_seed[arm][str(seed)] = order
+        rank_stable[arm] = all(order == next(iter(rank_by_seed[arm].values())) for order in rank_by_seed[arm].values())
+        for seed, comparison in zip(seeds, comparisons):
+            for policy in ordered:
+                entry = comparison["results"][policy][arm]
+                rows.append({
+                    "arm": arm, "policy": policy, "seed": seed,
+                    "share_of_programmes_within_window": entry["share_of_programmes_within_window"],
+                    "worst_programme_share_within_window": entry["fairness"]["worst_programme_share_within_window"],
+                    "rank": rank_by_seed[arm][str(seed)].index(policy) + 1,
+                })
+    return {
+        "label": comparisons[0]["label"],
+        "provenance": "simulated",
+        "rests_on_synthetic_nodes": True,
+        "notice": NOTICE,
+        "config": {
+            "base_seeds": seeds, "replicates_per_arm": first["replicates_per_arm"], "sampling": first["sampling"],
+            "early_stop": False, "programmes": first["programmes"], "policies": ordered, "arms": arm_names,
+            "primary_milestone": first["primary_milestone"], "window_days": first["window_days"],
+            "horizon_day": first["horizon_day"], "register_sha256": first["register_sha256"],
+            "common_random_numbers": True,
+            "rank_definition": "policies ordered by share of programmes within the window (higher first), then by "
+                               "the worst programme's share (higher first); ties keep the policy order above",
+        },
+        "confidence": comparisons[0]["confidence"],
+        "rows": rows,
+        "rank_by_seed": rank_by_seed,
+        "rank_same_on_every_seed": rank_stable,
+    }
+
+
+def render_seeds_markdown(sweep: dict) -> str:
+    cfg = sweep["config"]
+    w = cfg["window_days"]
+    lines = [f"# Allocation policies compared across base seeds ({sweep['label']})", "",
+             sweep["notice"], "",
+             f"Base seeds {', '.join(str(s) for s in cfg['base_seeds'])}, {cfg['replicates_per_arm']} replicates per "
+             f"arm ({cfg['sampling']} sampling, no early stop), {cfg['programmes']} competing programmes, common random "
+             f"numbers across policies. Confidence: {sweep['confidence']['level']}.", "",
+             f"Rank: {cfg['rank_definition']}.", ""]
+    head = ["Arm", "Policy", "Seed", f"Share within {w} d", f"Worst programme share within {w} d", "Rank"]
+    lines += ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+
+    def fmt(v):
+        return "beyond horizon" if v is None else f"{v:g}"
+
+    for row in sweep["rows"]:
+        cells = [row["arm"], row["policy"], str(row["seed"]), fmt(row["share_of_programmes_within_window"]),
+                 fmt(row["worst_programme_share_within_window"]), str(row["rank"])]
+        lines.append("| " + " | ".join(cells) + " |")
+    lines += ["", "Policy order per arm:", ""]
+    for arm in cfg["arms"]:
+        orders = "; ".join(f"seed {seed}: " + " > ".join(sweep["rank_by_seed"][arm][str(seed)])
+                           for seed in cfg["base_seeds"])
+        same = "same on every seed" if sweep["rank_same_on_every_seed"][arm] else "differs between seeds"
+        lines.append(f"- {arm}: {orders} ({same}).")
+    lines += ["", "Illustrative only: not a forecast, not real capacity, not a recommendation, no authorization.", ""]
+    return "\n".join(lines)
+
+
 def render_markdown(comparison: dict) -> str:
     cfg = comparison["config"]
     w = cfg["window_days"]
@@ -225,7 +318,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Compare allocation policies between competing programmes "
                                                  "(synthetic, illustrative)")
     parser.add_argument("--n", type=int, required=True, help="replicates per arm (rounded up to a whole batch)")
-    parser.add_argument("--base-seed", type=int, required=True)
+    parser.add_argument("--base-seed", type=int, help="base seed for one comparison (required unless --seeds is given)")
+    parser.add_argument("--seeds", type=int, nargs="+",
+                        help="base seeds to compare one by one; writes seeds.json and seeds.md with one row per "
+                             "seed and whether each policy's rank is the same on every seed (default: off)")
     parser.add_argument("--programmes", type=int, default=3, help=f"competing programmes (2 to {MAX_PROGRAMMES})")
     parser.add_argument("--arm", type=Path, action="append", help="arm config JSON; repeat (default: the three "
                                                                    "fixtures in simulation/fixtures/monte_carlo)")
@@ -237,18 +333,29 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--register", type=Path, help="simulation register (default simulation/register/register.json)")
     parser.add_argument("--out", type=Path, default=ROOT / "artifacts/policy-comparison")
     args = parser.parse_args(argv)
+    if args.base_seed is None and not args.seeds:
+        parser.error("the following arguments are required: --base-seed (or --seeds)")
     try:
         arms = [load_arm(p) for p in (args.arm or DEFAULT_ARMS)]
-        comparison = compare(arms, args.base_seed, args.n, args.programmes,
-                             policies=args.policy or ALLOCATION_POLICIES, register_path=args.register,
-                             sampling=args.sampling)
+        policies = args.policy or ALLOCATION_POLICIES
+        comparison = None if args.seeds else compare(arms, args.base_seed, args.n, args.programmes,
+                                                     policies=policies, register_path=args.register,
+                                                     sampling=args.sampling)
+        sweep = compare_seeds(arms, args.seeds, args.n, args.programmes, policies=policies,
+                              register_path=args.register, sampling=args.sampling) if args.seeds else None
     except (ValueError, LookupError) as exc:
         parser.error(str(exc))
     args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / "comparison.json").write_bytes(comparison_bytes(comparison))
-    table = render_markdown(comparison)
-    (args.out / "comparison.md").write_text(table, encoding="utf-8", newline="\n")
-    print(table)
+    if sweep is not None:
+        (args.out / "seeds.json").write_bytes((json.dumps(sweep, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+        seeds_table = render_seeds_markdown(sweep)
+        (args.out / "seeds.md").write_text(seeds_table, encoding="utf-8", newline="\n")
+        print(seeds_table)
+    else:
+        (args.out / "comparison.json").write_bytes(comparison_bytes(comparison))
+        table = render_markdown(comparison)
+        (args.out / "comparison.md").write_text(table, encoding="utf-8", newline="\n")
+        print(table)
     print(f"wrote {args.out}")
     return 0
 

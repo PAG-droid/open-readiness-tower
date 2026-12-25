@@ -345,6 +345,41 @@ def test_compare_policies_is_deterministic_and_labelled():
         compare(arms, base_seed=7, n=14, programmes=1)
 
 
+def test_seed_sweep_has_one_row_per_seed_and_leaves_the_default_output_unchanged(tmp_path):
+    from simulation.monte_carlo.compare_policies import compare, comparison_bytes, main
+    from simulation.monte_carlo.run_mc import load_arm
+
+    arm = ARMS / "arm_4_nodes.json"
+    arms = [load_arm(arm)]
+    default_out, sweep_out = tmp_path / "default", tmp_path / "sweep"
+    assert main(["--n", "14", "--base-seed", "7", "--programmes", "3", "--arm", str(arm), "--out", str(default_out)]) == 0
+    assert (default_out / "comparison.json").read_bytes() == comparison_bytes(compare(arms, base_seed=7, n=14, programmes=3))
+    assert not (default_out / "seeds.json").exists() and not (default_out / "seeds.md").exists()
+    assert main(["--n", "14", "--seeds", "7", "11", "13", "--programmes", "3", "--arm", str(arm),
+                 "--out", str(sweep_out)]) == 0
+    assert not (sweep_out / "comparison.json").exists()
+    sweep = json.loads((sweep_out / "seeds.json").read_text(encoding="utf-8"))
+    assert sweep["provenance"] == "simulated" and "not a recommendation" in sweep["notice"]
+    assert sweep["config"]["base_seeds"] == [7, 11, 13] and sweep["config"]["policies"] == list(ALLOCATION_POLICIES)
+    rows = sweep["rows"]
+    assert len(rows) == 3 * len(ALLOCATION_POLICIES) and {r["seed"] for r in rows} == {7, 11, 13}
+    for seed in (7, 11, 13):
+        seeded = [r for r in rows if r["seed"] == seed]
+        assert [r["policy"] for r in seeded] == list(ALLOCATION_POLICIES)
+        assert sorted(r["rank"] for r in seeded) == list(range(1, len(ALLOCATION_POLICIES) + 1))
+        for r in seeded:
+            assert 0 <= r["worst_programme_share_within_window"] <= r["share_of_programmes_within_window"] <= 1
+    assert sweep["rank_by_seed"]["4 nodes"]["7"] == sorted(
+        ALLOCATION_POLICIES, key=lambda p: next((-r["share_of_programmes_within_window"],
+                                                 -r["worst_programme_share_within_window"]) for r in rows
+                                                if r["policy"] == p and r["seed"] == 7))
+    table = (sweep_out / "seeds.md").read_text(encoding="utf-8")
+    assert table.count("| 4 nodes |") == len(rows) and "seed 7:" in table and "seed 13:" in table
+    with pytest.raises(ValueError):
+        from simulation.monte_carlo.compare_policies import compare_seeds
+        compare_seeds(arms, [], n=14, programmes=3)
+
+
 def test_cli_accepts_an_allocation_policy(tmp_path):
     result = subprocess.run([sys.executable, str(ROOT / "simulation/twin/des.py"), "--seed", "7", "--programmes", "3",
                              "--allocation-policy", "first_ready"], text=True, capture_output=True, timeout=180)
