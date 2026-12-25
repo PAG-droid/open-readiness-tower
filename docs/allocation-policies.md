@@ -61,8 +61,9 @@ python simulation/monte_carlo/compare_policies.py --n 56 --seeds 7 11 13 --progr
 ```
 
 That runs the comparison once per base seed and writes `seeds.json` and
-`seeds.md` to `artifacts/policy-seeds/` instead (the default output is
-unchanged without the option).
+`seeds.md` to the same `--out` folder (default `artifacts/policy-comparison/`)
+instead of `comparison.json` and `comparison.md`; without the option the
+output is unchanged.
 
 ## What the comparison shows
 
@@ -168,12 +169,19 @@ uncalibrated numbers like the rest of this page.
 | 4 + 20, gated | `most_delayed` | 0.737 / 0.611 | 0.707 / 0.481 | 0.705 / 0.534 | 4, 5, 5 |
 
 The seed-7 ranking does not hold on the other seeds: no arm has the same
-policy order on all three seeds, and the gap between the policies is at most
-about 0.9 points of share within 100 days and 0.8 points of worst share. What
-does hold is the larger reading: capacity moves the total share (0.53 to 0.78
-between the 4-node and the larger arms on every seed) while the rule moves at
-most a point, so the seed-7 conclusion stands and its exact order should not be
-read as stable.
+policy order on all three seeds. Many cells are exact ties (`first_ready`,
+`fewest_options` and `most_delayed` often give identical numbers), so part of
+each order is only the tie-break above. The gap in share within 100 days
+between policies is at most about 0.9 points on every arm and seed. The worst
+programme's share moves more on seed 7, where `fixed_priority` is about 4 to 5
+points below the other policies (0.703 against 0.755 with 4 + 20 nodes, 0.558
+against 0.611 gated), but that gap shrinks or disappears on seeds 11 and 13.
+
+What does hold is the larger reading: capacity moves the total share far more
+than the rule does (from 0.53-0.59 with 4 nodes to 0.71-0.78 with 4 + 20 nodes,
+depending on the seed), while the rule moves it by at most about a point. The
+seed-7 conclusion stands; its exact policy order, and the size of the
+`fixed_priority` fairness gap, should not be read as stable.
 
 ## Caveats
 
