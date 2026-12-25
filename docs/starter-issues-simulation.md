@@ -1,8 +1,7 @@
 # Starter tasks on the simulation layer
 
 > **Open tasks.** Each task below is an open GitHub issue, linked in its
-> heading. Comment on the issue before you start. Tasks #56-#63 and #85 were
-> completed by an outside contributor (@abubokkor-cse) and are removed here;
+> heading. Comment on the issue before you start. Completed tasks are removed here;
 > when an issue closes, the maintainer removes its task from this file. The
 > full problem statement, file list and checks for each task are in the issue.
 
@@ -30,26 +29,6 @@ and share within 100 days for each. Relevant files: `simulation/tour.py`,
 `simulation/monte_carlo/run_mc.py` (`--assumption-set`),
 `simulation/assumption_sets/overlay.py`.
 
-## 10. Add Day-0 teams with a careless quality lead and a trusting regulatory lead ([#96](https://github.com/PAG-droid/open-readiness-tower/issues/96))
-
-**Suggested labels:** `help wanted`
-
-The example [Day-0 teams](day0-teams.md) only vary the platform and supply
-leads. Add `quality_rubber_stamp` and `regulatory_trusting` teams, include
-them in `compare_teams.py`, pin each verdict with a test, and report what
-happens, including if a desk receives no decision that can go wrong.
-Relevant files: `simulation/fixtures/day0/teams/`, `simulation/day0/team.py`,
-`simulation/day0/compare_teams.py`, `simulation/tests/test_teams.py`.
-
-## 11. Test that every register source citation points to an existing file ([#97](https://github.com/PAG-droid/open-readiness-tower/issues/97))
-
-**Suggested labels:** `help wanted`, `good first issue`
-
-Many register entries cite a document in their `source` text. Add a test that
-every repository path a `source` cites exists, failing with the register id
-and the missing path. Relevant files: `simulation/register/register.json`,
-`simulation/register/check.py`, `simulation/tests/test_register.py`.
-
 ---
 
 ## Next-level tasks
@@ -59,7 +38,8 @@ comment on the issue and wait to be assigned.
 
 | Issue | Level | Task |
 |---|---|---|
-| [#103](https://github.com/PAG-droid/open-readiness-tower/issues/103) | good first issue | Check whether the allocation-policy readings hold across seeds |
+| [#122](https://github.com/PAG-droid/open-readiness-tower/issues/122) | good first issue | Bring the seed-7 allocation-policy readings in line with the cross-seed check |
+| [#123](https://github.com/PAG-droid/open-readiness-tower/issues/123) | good first issue | Give tied policies the same rank in the cross-seed comparison |
 | [#104](https://github.com/PAG-droid/open-readiness-tower/issues/104) | help wanted | Show the authorisation milestone in the local dashboard |
 | [#105](https://github.com/PAG-droid/open-readiness-tower/issues/105) | intermediate | Report authorisation per programme when programmes compete |
 | [#106](https://github.com/PAG-droid/open-readiness-tower/issues/106) | intermediate | Explain a pending authorisation in the horizon blockers |
@@ -68,3 +48,4 @@ comment on the issue and wait to be assigned.
 | [#110](https://github.com/PAG-droid/open-readiness-tower/issues/110) | design discussion | Should the supply lead also decide on site evidence? |
 | [#112](https://github.com/PAG-droid/open-readiness-tower/issues/112) | intermediate | Add an activation lag for reserved fill-finish capacity |
 | [#113](https://github.com/PAG-droid/open-readiness-tower/issues/113) | intermediate | Add an optional chance that reserved fill-finish capacity is not available |
+| [#124](https://github.com/PAG-droid/open-readiness-tower/issues/124) | intermediate | Migrate to the mcp 2.x Python SDK |
