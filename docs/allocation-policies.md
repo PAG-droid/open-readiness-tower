@@ -173,7 +173,7 @@ policy order on all three seeds. Many cells are exact ties (`first_ready`,
 `fewest_options` and `most_delayed` often give identical numbers), so part of
 each order is only the tie-break above. The gap in share within 100 days
 between policies is at most about 0.9 points on every arm and seed. The worst
-programme's share moves more on seed 7, where `fixed_priority` is about 4 to 5
+programme's share moves more on seed 7, where `fixed_priority` is about 3 to 5
 points below the other policies (0.703 against 0.755 with 4 + 20 nodes, 0.558
 against 0.611 gated), but that gap shrinks or disappears on seeds 11 and 13.
 
