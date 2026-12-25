@@ -15,7 +15,7 @@ dependencies = [
     "redis>=5,<9",
     "open-readiness-schemas==0.1.0",
     "open-readiness-fsm==0.1.0",
-    "mcp>=1.20,<2",
+    "mcp>=1.20,<3",
     # Ed25519 signatures for synthetic attestations. Already installed through
     # mcp -> pyjwt[crypto]; declared because services/ now imports it directly.
     "cryptography>=42"
