@@ -243,6 +243,7 @@ Thank you to everyone who has contributed to OpenReadiness:
 - [@abubokkor-cse](https://github.com/abubokkor-cse): #66-#77 (tests, docs, a Day-0 player and a tour step), #90 (the ninth virtual-partner archetype), #91 and #93 (follow-on lot contention for fill-finish capacity).
 - [@AndresBarriosProgramacion26](https://github.com/AndresBarriosProgramacion26): #99 (register source citations must point to existing files).
 - [@gardemia-desing](https://github.com/gardemia-desing): #115 (two Day-0 teams, and the finding that the exercise cannot yet catch a careless quality or regulatory lead).
+- [@llnzfr](https://github.com/llnzfr): #121 (allocation-policy comparison across seeds, and the finding that the seed-7 policy order is not stable).
 
 The maintainer adds each new contributor here when their first pull request
 merges.
