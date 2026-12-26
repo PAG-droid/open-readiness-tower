@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Commitment decay (`services/commitment_decay/decay.py`): marks `AVAILABLE`
+  and `RESERVED` capacity slots whose `evidence_expires_at` has passed as
+  `EXPIRED`, with one audit record per transition, and warns about commitments
+  that lapse within a horizon or before their window ends. Statuses a person
+  set are never overwritten and an expired slot is never restored. Pure,
+  deterministic and idempotent; same expiry boundary as the allocator. Reads
+  metadata only; not scheduled. See `docs/commitment-decay.md`. Roadmap Phase 3
+  (partial).
 - Strict planner: opt-in formulation step between drug-substance production
   and cold storage (`formulation_required`, `formulation_hours`, a
   `FORMULATION_LINE` resource with declared `platforms`, and an offer's

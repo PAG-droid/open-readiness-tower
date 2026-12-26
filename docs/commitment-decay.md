@@ -1,0 +1,78 @@
+# Commitment decay
+
+**Synthetic and illustrative. Metadata only: no evidence verification, no
+authorization.**
+
+A capacity commitment is only as good as its evidence. Every manufacturing
+capacity slot carries `evidence_expires_at`, the end of the validity window
+for the partner's reservation evidence. If the partner doesn't reconfirm the
+commitment before then, it should stop counting as capacity. The allocator
+already skips slots with lapsed evidence when it runs. The decay pass makes
+that loss visible and durable: it marks the slot `EXPIRED`, records why, and
+warns about commitments that are about to lapse.
+
+This is the first part of the Phase 3 roadmap item "automated decay engine".
+"Decay" here means a commitment's evidence validity running out. It has
+nothing to do with a SHA-256 digest expiring.
+
+## Run it
+
+```bash
+python services/commitment_decay/decay.py --fixture simulation/fixtures/mock_data.json --as-of 2027-03-02T00:00:00Z
+```
+
+The fixture is any JSON file with a `slots` list (the replay fixture works).
+Without `--as-of`, the fixture's `evaluation_time` is used. `--warn-days`
+sets the warning horizon (default 14) and `--out` writes the JSON result to a
+file. The result lists the updated slots, one audit record per transition,
+and warnings. The same inputs give identical bytes.
+
+From Python: `services.commitment_decay.decay.decay_slots(slots, as_of=...)`.
+
+## Rules
+
+Evaluated at an explicit `as_of`. Naive times are UTC. Evidence that expires
+exactly at `as_of` counts as expired, the same boundary the allocator uses (a
+test pins that the two agree).
+
+| Slot status | Evidence lapsed? | Result |
+|---|---|---|
+| `AVAILABLE` or `RESERVED` | yes | becomes `EXPIRED`, audit record `EVIDENCE_EXPIRED` |
+| `AVAILABLE` or `RESERVED` | no, but lapses within the warning horizon | unchanged, warning `EXPIRING_SOON` |
+| `AVAILABLE` or `RESERVED` | no, but lapses before the slot's window ends | unchanged, warning `VALIDITY_ENDS_BEFORE_WINDOW` |
+| `MAINTENANCE` or `CONFLICT_FLAGGED` | yes | unchanged, warning `EXPIRED_EVIDENCE_STATUS_RETAINED` |
+| `EXPIRED` | no (evidence renewed) | unchanged, warning `RENEWED_EVIDENCE_ON_EXPIRED_SLOT` |
+| `EXPIRED` | yes | unchanged |
+
+Three design choices:
+
+- **People's statuses win.** `MAINTENANCE` and `CONFLICT_FLAGGED` are set by
+  people, so decay never overwrites them. It only reports that their evidence
+  lapsed too.
+- **Expiry is one-way.** Decay never restores an expired slot, even when its
+  evidence has been renewed. A person brings the capacity back through a new
+  commitment record. A machine can take capacity off the board, but it can't
+  put it back on.
+- **Allocations are recorded, not released.** When an allocated slot expires,
+  the audit record names the candidate it was holding. Decay doesn't release
+  the allocation or reassign the candidate; that remains a human decision.
+
+The pass is pure (it never changes its inputs), deterministic (output is
+sorted by slot id) and idempotent (running it on its own output gives no new
+transitions). Every result carries `human_authorization: false` and
+`independent_evidence_verification: false`.
+
+## What it does not do
+
+- It doesn't verify the evidence hash or any signature. It reads
+  `evidence_expires_at` and trusts it. The signed synthetic attestations in
+  the [evidence record](evidence-record.md) have their own expiry, which decay
+  doesn't read yet.
+- It doesn't run on its own. Nothing schedules it, and the Redis runtime and
+  the replay don't call it yet. "Automated" means the rule needs no judgement,
+  not that a scheduler is wired.
+- It doesn't contact partners to ask for reconfirmation, and it creates no
+  actions. A warning is information for a person.
+- It covers the original allocator's capacity slots only. Reservations in the
+  strict planner carry no evidence of their own (the resources they use do),
+  so they don't decay here.

@@ -100,9 +100,10 @@ simulated; none is a forecast or real capacity. See
 ### Phase 3: Zero-Trust Federated Proofs & Control Dashboard
 
 - [ ] Implement Vault Connector edge adapters calculating and verifying SHA-256 evidence hashes. (Partial: a public [partner connector contract](docs/connector-contract.md) with a conformance suite, a synthetic reference connector, and Ed25519-signed synthetic attestations verified against a key registry with rotation and revocation exist; real connectors, partner-held keys, key distribution and authentication do not.)
-- [ ] Automated cryptographic decay engine (marking unconfirmed reservations as `EXPIRED`).
+- [ ] Automated cryptographic decay engine (marking unconfirmed reservations as `EXPIRED`). (Partial: a deterministic [commitment-decay pass](docs/commitment-decay.md) marks capacity slots whose commitment evidence has lapsed as `EXPIRED`, with an audit record per transition and warnings for commitments about to lapse; it reads validity metadata only, never overwrites a status a person set, never restores an expired slot, and is not yet scheduled or wired into the runtime.)
 - [ ] Web-based operational readiness dashboard (`apps/control-dashboard`) for human decision queues and supply chain graph visualization. (Partial: a local, synthetic exercise dashboard with a role-gated decision queue, a critical-path graph and a first-cut Day-0 supply-chain view of sites, stages and material shocks exists; authentication, per-site material routing and live network-model state do not.)
 
 In Phase 3, "decay" means expiration of evidence validity or commitments, not
-expiration of a SHA-256 digest. Current evidence-expiry filtering does not
-implement the planned automated reservation-state decay engine.
+expiration of a SHA-256 digest. The allocator's evidence-expiry filter skips
+lapsed slots at run time; the separate decay pass records the lapse as an
+`EXPIRED` status with an audit trail. Neither verifies the evidence itself.
