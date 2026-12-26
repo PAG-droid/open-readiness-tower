@@ -200,6 +200,24 @@ def policy_rank(entry: dict) -> tuple:
     return (-entry["share_of_programmes_within_window"], -entry["fairness"]["worst_programme_share_within_window"])
 
 
+def rank_policies(policies: Sequence[str], arm_results: dict[str, dict]) -> tuple[dict[str, int], list[list[str]]]:
+    """Competition ranking (1, 2, 2, 2, 5) and tie groups in config policy order."""
+    ordered = sorted(policies, key=lambda p: policy_rank(arm_results[p]))
+    ranks: dict[str, int] = {}
+    groups: list[list[str]] = []
+    prev_key = None
+    for index, policy in enumerate(ordered, start=1):
+        key = policy_rank(arm_results[policy])
+        if key == prev_key:
+            ranks[policy] = ranks[groups[-1][0]]
+            groups[-1].append(policy)
+        else:
+            ranks[policy] = index
+            groups.append([policy])
+            prev_key = key
+    return ranks, groups
+
+
 def compare_seeds(arms: Sequence[ArmConfig], seeds: Sequence[int], n: int, programmes: int,
                   policies: Sequence[str] = ALLOCATION_POLICIES, register_path: Optional[Path] = None,
                   sampling: str = "stratified") -> dict:
@@ -207,8 +225,8 @@ def compare_seeds(arms: Sequence[ArmConfig], seeds: Sequence[int], n: int, progr
 
     One row per arm, policy and seed with the share of programmes within the
     window and the worst programme's share. For each arm it also reports the
-    policy order on every seed and whether that order is the same on all seeds
-    (ties keep the config's policy order).
+    tie-aware policy ranking on every seed (competition ranks 1, 2, 2, 2, 5 and
+    tie groups) and whether that ranking is the same on all seeds.
     """
     seeds = list(dict.fromkeys(seeds))
     if not seeds:
@@ -220,10 +238,14 @@ def compare_seeds(arms: Sequence[ArmConfig], seeds: Sequence[int], n: int, progr
     rows, rank_by_seed, rank_stable = [], {}, {}
     for arm in arm_names:
         rank_by_seed[arm] = {}
+        ranks_for_arm: Dict[str, Dict[str, int]] = {}
         for seed, comparison in zip(seeds, comparisons):
-            order = sorted(ordered, key=lambda p: policy_rank(comparison["results"][p][arm]))
-            rank_by_seed[arm][str(seed)] = order
-        rank_stable[arm] = all(order == next(iter(rank_by_seed[arm].values())) for order in rank_by_seed[arm].values())
+            arm_results = {p: comparison["results"][p][arm] for p in ordered}
+            ranks, groups = rank_policies(ordered, arm_results)
+            ranks_for_arm[str(seed)] = ranks
+            rank_by_seed[arm][str(seed)] = groups
+        first_groups = next(iter(rank_by_seed[arm].values()))
+        rank_stable[arm] = all(groups == first_groups for groups in rank_by_seed[arm].values())
         for seed, comparison in zip(seeds, comparisons):
             for policy in ordered:
                 entry = comparison["results"][policy][arm]
@@ -231,7 +253,7 @@ def compare_seeds(arms: Sequence[ArmConfig], seeds: Sequence[int], n: int, progr
                     "arm": arm, "policy": policy, "seed": seed,
                     "share_of_programmes_within_window": entry["share_of_programmes_within_window"],
                     "worst_programme_share_within_window": entry["fairness"]["worst_programme_share_within_window"],
-                    "rank": rank_by_seed[arm][str(seed)].index(policy) + 1,
+                    "rank": ranks_for_arm[str(seed)][policy],
                 })
     return {
         "label": comparisons[0]["label"],
@@ -245,7 +267,8 @@ def compare_seeds(arms: Sequence[ArmConfig], seeds: Sequence[int], n: int, progr
             "horizon_day": first["horizon_day"], "register_sha256": first["register_sha256"],
             "common_random_numbers": True,
             "rank_definition": "policies ordered by share of programmes within the window (higher first), then by "
-                               "the worst programme's share (higher first); ties keep the policy order above",
+                               "the worst programme's share (higher first); tied policies share a competition rank "
+                               "(1, 2, 2, 2, 5) and are grouped together in config policy order",
         },
         "confidence": comparisons[0]["confidence"],
         "rows": rows,
@@ -275,8 +298,10 @@ def render_seeds_markdown(sweep: dict) -> str:
         lines.append("| " + " | ".join(cells) + " |")
     lines += ["", "Policy order per arm:", ""]
     for arm in cfg["arms"]:
-        orders = "; ".join(f"seed {seed}: " + " > ".join(sweep["rank_by_seed"][arm][str(seed)])
-                           for seed in cfg["base_seeds"])
+        orders = "; ".join(
+            f"seed {seed}: " + " > ".join(" = ".join(group) for group in sweep["rank_by_seed"][arm][str(seed)])
+            for seed in cfg["base_seeds"]
+        )
         same = "same on every seed" if sweep["rank_same_on_every_seed"][arm] else "differs between seeds"
         lines.append(f"- {arm}: {orders} ({same}).")
     lines += ["", "Illustrative only: not a forecast, not real capacity, not a recommendation, no authorization.", ""]

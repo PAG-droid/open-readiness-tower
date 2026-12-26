@@ -366,18 +366,99 @@ def test_seed_sweep_has_one_row_per_seed_and_leaves_the_default_output_unchanged
     for seed in (7, 11, 13):
         seeded = [r for r in rows if r["seed"] == seed]
         assert [r["policy"] for r in seeded] == list(ALLOCATION_POLICIES)
-        assert sorted(r["rank"] for r in seeded) == list(range(1, len(ALLOCATION_POLICIES) + 1))
+        groups = sweep["rank_by_seed"]["4 nodes"][str(seed)]
+        assert [p for group in groups for p in group] == sorted(
+            ALLOCATION_POLICIES,
+            key=lambda p: next(
+                (-r["share_of_programmes_within_window"], -r["worst_programme_share_within_window"])
+                for r in seeded if r["policy"] == p
+            ),
+        )
+        expected_ranks = {}
+        pos = 1
+        for group in groups:
+            for p in group:
+                expected_ranks[p] = pos
+            pos += len(group)
+        assert {r["policy"]: r["rank"] for r in seeded} == expected_ranks
         for r in seeded:
             assert 0 <= r["worst_programme_share_within_window"] <= r["share_of_programmes_within_window"] <= 1
-    assert sweep["rank_by_seed"]["4 nodes"]["7"] == sorted(
-        ALLOCATION_POLICIES, key=lambda p: next((-r["share_of_programmes_within_window"],
-                                                 -r["worst_programme_share_within_window"]) for r in rows
-                                                if r["policy"] == p and r["seed"] == 7))
     table = (sweep_out / "seeds.md").read_text(encoding="utf-8")
     assert table.count("| 4 nodes |") == len(rows) and "seed 7:" in table and "seed 13:" in table
     with pytest.raises(ValueError):
         from simulation.monte_carlo.compare_policies import compare_seeds
         compare_seeds(arms, [], n=14, programmes=3)
+
+
+def test_tied_policies_share_competition_rank_in_seed_sweep(monkeypatch):
+    from simulation.monte_carlo import compare_policies
+
+    policies = list(ALLOCATION_POLICIES)
+
+    def make_comparison(seed, scores):
+        return {
+            "label": "SYNTHETIC",
+            "confidence": {"level": "low"},
+            "config": {
+                "base_seed": seed, "replicates_per_arm": 14, "sampling": "stratified",
+                "programmes": 3, "policies": policies, "arms": ["arm_a", "arm_b"],
+                "primary_milestone": FIRST, "window_days": 100, "horizon_day": 180,
+                "register_sha256": "abc",
+            },
+            "results": {
+                p: {
+                    arm: {
+                        "share_of_programmes_within_window": scores[arm][p][0],
+                        "fairness": {"worst_programme_share_within_window": scores[arm][p][1]},
+                    }
+                    for arm in ("arm_a", "arm_b")
+                }
+                for p in policies
+            },
+        }
+
+    # arm_a keeps the exact same competition ranking (1, 2, 2, 2, 5) on both seeds;
+    # arm_b ties first_ready and fewest_options on seed 1, then breaks the tie on seed 2.
+    by_seed = {
+        1: make_comparison(1, {
+            "arm_a": {
+                "fixed_priority": (0.4, 0.3), "first_ready": (0.6, 0.5), "mission_priority": (0.8, 0.7),
+                "fewest_options": (0.6, 0.5), "most_delayed": (0.6, 0.5),
+            },
+            "arm_b": {
+                "fixed_priority": (0.5, 0.4), "first_ready": (0.7, 0.6), "mission_priority": (0.7, 0.6),
+                "fewest_options": (0.3, 0.2), "most_delayed": (0.3, 0.2),
+            },
+        }),
+        2: make_comparison(2, {
+            "arm_a": {
+                "fixed_priority": (0.5, 0.4), "first_ready": (0.7, 0.6), "mission_priority": (0.9, 0.8),
+                "fewest_options": (0.7, 0.6), "most_delayed": (0.7, 0.6),
+            },
+            "arm_b": {
+                "fixed_priority": (0.5, 0.4), "first_ready": (0.7, 0.6), "mission_priority": (0.8, 0.6),
+                "fewest_options": (0.3, 0.2), "most_delayed": (0.3, 0.2),
+            },
+        }),
+    }
+    monkeypatch.setattr(compare_policies, "compare", lambda arms, seed, *a, **kw: by_seed[seed])
+
+    sweep = compare_policies.compare_seeds([], [1, 2], n=14, programmes=3, policies=policies)
+    arm_a_s1 = {r["policy"]: r["rank"] for r in sweep["rows"] if r["arm"] == "arm_a" and r["seed"] == 1}
+    assert arm_a_s1 == {
+        "mission_priority": 1, "first_ready": 2, "fewest_options": 2, "most_delayed": 2, "fixed_priority": 5,
+    }
+    arm_b_s1 = {r["policy"]: r["rank"] for r in sweep["rows"] if r["arm"] == "arm_b" and r["seed"] == 1}
+    assert arm_b_s1 == {
+        "first_ready": 1, "mission_priority": 1, "fixed_priority": 3, "fewest_options": 4, "most_delayed": 4,
+    }
+    assert sweep["rank_by_seed"]["arm_a"]["1"] == [
+        ["mission_priority"], ["first_ready", "fewest_options", "most_delayed"], ["fixed_priority"],
+    ]
+    assert sweep["rank_same_on_every_seed"] == {"arm_a": True, "arm_b": False}
+    md = compare_policies.render_seeds_markdown(sweep)
+    assert "mission_priority > first_ready = fewest_options = most_delayed > fixed_priority" in md
+    assert "(same on every seed)" in md and "(differs between seeds)" in md
 
 
 def test_cli_accepts_an_allocation_policy(tmp_path):

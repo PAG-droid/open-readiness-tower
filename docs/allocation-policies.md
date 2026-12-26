@@ -147,31 +147,31 @@ Run with `--seeds 7 11 13 --n 56 --programmes 3` (about one and a half minutes;
 56 replicates per arm instead of 280, so the numbers are noisier than the table
 above). Each cell is the share of programmes within 100 days / the worst
 programme's share within 100 days. Rank 1 is the highest share, then the
-highest worst share; ties keep the policy order above. These are simulated,
-uncalibrated numbers like the rest of this page.
+highest worst share; tied policies share a competition rank (1, 2, 2, 2, 5).
+These are simulated, uncalibrated numbers like the rest of this page.
 
 | Arm | Policy | Seed 7 | Seed 11 | Seed 13 | Rank on seeds 7, 11, 13 |
 | --- | --- | --- | --- | --- | --- |
 | 4 nodes | `fixed_priority` | 0.527 / 0.400 | 0.585 / 0.385 | 0.543 / 0.432 | 5, 5, 1 |
 | 4 nodes | `first_ready` | 0.527 / 0.432 | 0.585 / 0.398 | 0.534 / 0.419 | 2, 2, 3 |
-| 4 nodes | `mission_priority` | 0.527 / 0.439 | 0.594 / 0.385 | 0.543 / 0.432 | 1, 1, 2 |
-| 4 nodes | `fewest_options` | 0.527 / 0.432 | 0.585 / 0.398 | 0.534 / 0.419 | 3, 3, 4 |
-| 4 nodes | `most_delayed` | 0.527 / 0.432 | 0.585 / 0.398 | 0.534 / 0.419 | 4, 4, 5 |
+| 4 nodes | `mission_priority` | 0.527 / 0.439 | 0.594 / 0.385 | 0.543 / 0.432 | 1, 1, 1 |
+| 4 nodes | `fewest_options` | 0.527 / 0.432 | 0.585 / 0.398 | 0.534 / 0.419 | 2, 2, 3 |
+| 4 nodes | `most_delayed` | 0.527 / 0.432 | 0.585 / 0.398 | 0.534 / 0.419 | 2, 2, 3 |
 | 4 + 20 nodes | `fixed_priority` | 0.769 / 0.703 | 0.772 / 0.697 | 0.712 / 0.611 | 5, 2, 1 |
-| 4 + 20 nodes | `first_ready` | 0.778 / 0.755 | 0.772 / 0.697 | 0.712 / 0.611 | 1, 3, 2 |
-| 4 + 20 nodes | `mission_priority` | 0.778 / 0.755 | 0.780 / 0.697 | 0.712 / 0.611 | 2, 1, 3 |
-| 4 + 20 nodes | `fewest_options` | 0.778 / 0.755 | 0.772 / 0.697 | 0.712 / 0.611 | 3, 4, 4 |
-| 4 + 20 nodes | `most_delayed` | 0.778 / 0.755 | 0.772 / 0.697 | 0.712 / 0.611 | 4, 5, 5 |
+| 4 + 20 nodes | `first_ready` | 0.778 / 0.755 | 0.772 / 0.697 | 0.712 / 0.611 | 1, 2, 1 |
+| 4 + 20 nodes | `mission_priority` | 0.778 / 0.755 | 0.780 / 0.697 | 0.712 / 0.611 | 1, 1, 1 |
+| 4 + 20 nodes | `fewest_options` | 0.778 / 0.755 | 0.772 / 0.697 | 0.712 / 0.611 | 1, 2, 1 |
+| 4 + 20 nodes | `most_delayed` | 0.778 / 0.755 | 0.772 / 0.697 | 0.712 / 0.611 | 1, 2, 1 |
 | 4 + 20, gated | `fixed_priority` | 0.728 / 0.558 | 0.707 / 0.481 | 0.705 / 0.534 | 5, 2, 1 |
-| 4 + 20, gated | `first_ready` | 0.737 / 0.611 | 0.707 / 0.481 | 0.705 / 0.534 | 1, 3, 2 |
-| 4 + 20, gated | `mission_priority` | 0.737 / 0.611 | 0.716 / 0.481 | 0.705 / 0.534 | 2, 1, 3 |
-| 4 + 20, gated | `fewest_options` | 0.737 / 0.611 | 0.707 / 0.481 | 0.705 / 0.534 | 3, 4, 4 |
-| 4 + 20, gated | `most_delayed` | 0.737 / 0.611 | 0.707 / 0.481 | 0.705 / 0.534 | 4, 5, 5 |
+| 4 + 20, gated | `first_ready` | 0.737 / 0.611 | 0.707 / 0.481 | 0.705 / 0.534 | 1, 2, 1 |
+| 4 + 20, gated | `mission_priority` | 0.737 / 0.611 | 0.716 / 0.481 | 0.705 / 0.534 | 1, 1, 1 |
+| 4 + 20, gated | `fewest_options` | 0.737 / 0.611 | 0.707 / 0.481 | 0.705 / 0.534 | 1, 2, 1 |
+| 4 + 20, gated | `most_delayed` | 0.737 / 0.611 | 0.707 / 0.481 | 0.705 / 0.534 | 1, 2, 1 |
 
 The seed-7 ranking does not hold on the other seeds: no arm has the same
 policy order on all three seeds. Many cells are exact ties (`first_ready`,
-`fewest_options` and `most_delayed` often give identical numbers), so part of
-each order is only the tie-break above. The gap in share within 100 days
+`fewest_options` and `most_delayed` often give identical numbers), so they
+share a rank rather than splitting by config order. The gap in share within 100 days
 between policies is at most about 0.9 points on every arm and seed. The worst
 programme's share moves more on seed 7, where `fixed_priority` is about 3 to 5
 points below the other policies (0.703 against 0.755 with 4 + 20 nodes, 0.558
