@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `compare_policies.py --seeds`: tied policies now share a competition rank
+  (1, 2, 2, 2, 5), `rank_by_seed` lists tie groups, and `seeds.md` shows ties
+  with `=`, so a tie-break is no longer read as a difference (#123).
 - Docs: `what-moves-the-answer.md` reruns the lever ranking on seeds 7, 11,
   13, 17 and 23. The top three levers and the interaction hold on every seed;
   the baseline (p50 77.0-83.5 days, 0.79-0.89 within 100 days) and the order
