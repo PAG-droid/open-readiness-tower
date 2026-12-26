@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Docs: `sensitivity.md` reruns the tornado analysis on seeds 7, 11, 13, 17
+  and 23 at `24c982f` (seed 7 reproduces the published tables exactly).
+  Regional mRNA tech-transfer speed ranks first on every seed for both
+  milestones (18-27 d swing), and four more parameters stay in the top seven.
+  Only 6 of the 14 parameters that ever reach a top ten are in it on every
+  seed, and the seed-7 rank 6 (regional mRNA platform fit) falls to ranks
+  11-15.
 - Strict planner: stated transit legs between facilities. When consecutive
   steps (production, formulation, fill-finish, storage) sit at different
   `facility_id`s, an offer must state a leg into the later step

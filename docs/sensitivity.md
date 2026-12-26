@@ -74,6 +74,56 @@ Running each command twice produces byte-identical JSON output (verified with
 | 9 | `graph.reference_100d_sampled.analytical_release.duration` | `3.922` | `drives_low_confidence` |
 | 10 | `graph.reference_100d_sampled.antigen_design.duration` | `3.724` | `drives_low_confidence` |
 
+## Does the ranking hold across seeds?
+
+The tables above are one seed. The same analysis was rerun at commit `24c982f`
+with base seeds 11, 13, 17 and 23 (`--arm arm_4_nodes.json --n 56`, both
+milestones). Seed 7 still reproduces the tables above exactly. Each cell gives
+the rank / swing in days for `days_to_first_gmp_lot`.
+
+| Parameter | Seed 7 | Seed 11 | Seed 13 | Seed 17 | Seed 23 |
+| --- | --- | --- | --- | --- | --- |
+| `archetype.regional_mrna_dcvm.capability.tech_transfer_speed` | 1 / 22.3 | 1 / 26.6 | 1 / 25.1 | 1 / 21.0 | 1 / 21.8 |
+| `archetype.established_dcvm_highvolume.capability.tech_transfer_speed` | 2 / 12.4 | 3 / 6.4 | 4 / 7.9 | 2 / 18.5 | 3 / 7.9 |
+| `graph.reference_100d_sampled.ctm_manufacture.duration` | 3 / 8.0 | 2 / 8.9 | 2 / 10.3 | 3 / 7.2 | 2 / 9.8 |
+| `graph.reference_100d_sampled.process_setup.duration` | 4 / 6.9 | 5 / 5.0 | 5 / 6.1 | 7 / 5.7 | 4 / 6.8 |
+| `axes.sequence_available_day` | 5 / 6.0 | 4 / 6.0 | 6 / 5.9 | 6 / 6.0 | 5 / 6.0 |
+| `archetype.regional_mrna_dcvm.capability.platform_fit.MRNA` | 6 / 5.6 | 11 / 2.0 | 14 / 0.5 | 15 / 0.3 | 14 / 0.4 |
+| `graph.reference_100d_sampled.antigen_design.duration` | 7 / 4.5 | 8 / 3.3 | 8 / 3.5 | 12 / 3.6 | 7 / 3.3 |
+| `graph.reference_100d_sampled.gmp_lot_released.duration` | 8 / 4.0 | 9 / 2.3 | 9 / 2.3 | 10 / 4.1 | 8 / 2.6 |
+| `graph.reference_100d_sampled.analytical_release.duration` | 9 / 3.9 | 7 / 3.9 | 7 / 3.9 | 11 / 3.9 | 6 / 3.9 |
+| `axes.material_shocks.lead_time_multiplier` | 10 / 3.9 | 13 / 0.8 | 3 / 8.5 | 5 / 6.6 | 13 / 0.4 |
+| `axes.network.offline_count` | 11 / 3.5 | 6 / 4.5 | 10 / 1.6 | 4 / 6.7 | 9 / 2.4 |
+
+The baseline p50 for the first GMP lot is 75.6 to 83.3 days across the five
+seeds (81.7 on seed 7); for the EUA dossier, 81.5 to 89.5 days (87.0 on seed 7).
+
+What holds on every seed, for both milestones:
+
+- **Regional mRNA tech-transfer speed is first,** with an 18 to 27 day swing.
+  It is the parameter to calibrate first, as the calibration contract already
+  proposes.
+- **Four more parameters stay in the top seven on every seed:** high-volume
+  DCVM tech-transfer speed, clinical trial material manufacture, process
+  set-up and the sequence-available day.
+
+What does not hold:
+
+- **The rest of the top ten.** Only 6 of the 14 parameters that reach a top
+  ten on some seed are in it on every seed. The seed-7 rank 6,
+  `regional_mrna_dcvm.platform_fit.MRNA` (5.6 d), falls to ranks 11 to 15
+  (0.3 to 2.0 d) on the other seeds. The material-shock lead-time multiplier
+  moves between rank 3 and rank 13 (0.4 to 8.6 d), and the number of offline
+  nodes between rank 4 and 11. These depend on which shocks a seed happens to
+  draw.
+- **The number of flagged parameters.** The count flagged
+  `drives_low_confidence` (swing of at least 2 days) is 8 to 14, depending on
+  the seed and milestone.
+
+So the comparison between milestones below holds for seed 7. The broader
+reading holds on every seed: both milestones are dominated by tech-transfer
+speed. The exact top-ten set and its order should not be read as stable.
+
 ## Comparing the two milestones
 
 - **Identical top-ten set:** Both milestones depend on the exact same ten
