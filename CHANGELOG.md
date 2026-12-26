@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Strict planner: opt-in fill-finish step after formulation (or production)
+  and before cold storage (`fill_finish_required`, `fill_finish_hours`, a stated
+  `fill_volume_liters`, a `FILL_FINISH_LINE` resource, and an offer's
+  `fill_finish_resource_id`/`fill_finish_window`). Same rules as formulation:
+  the two now share one process-step check, with unchanged reason codes.
+  Drug-product volume is never inferred. Off by default: benchmark results
+  unchanged; `docs/index.html` regenerated for the new optional schema fields.
+  Roadmap Phase 2.
 - Replay: runs the commitment-decay pass before allocation and prints each
   lapsed commitment (`AVAILABLE -> EXPIRED`) and each warning; `--no-decay`
   skips it, `--warn-days` sets the horizon. Allocation is unchanged (same
