@@ -166,3 +166,63 @@ def test_the_public_doc_reports_the_default_baseline_and_is_linked():
         assert label in doc.lower()
     for linking in ("README.md", "docs/README.md", "docs/literature-priors.md"):
         assert "what-moves-the-answer.md" in (ROOT / linking).read_text(encoding="utf-8"), linking
+
+
+def test_seed_sweep_has_one_row_per_lever_and_seed_and_leaves_the_default_output_unchanged(arms, tmp_path):
+    levers = ["network_4_nodes", "negotiation_gated"]
+    flags = ["--n", str(N), "--lever", levers[0], "--lever", levers[1], "--no-interaction"]
+    default_out, sweep_out = tmp_path / "default", tmp_path / "sweep"
+    assert cl.main(flags + ["--out", str(default_out)]) == 0
+    assert (default_out / "comparison.json").read_bytes() == cl.comparison_bytes(
+        cl.compare(arms, SEED, N, levers=levers, interactions=False))
+    assert not (default_out / "seeds.json").exists() and not (default_out / "seeds.md").exists()
+    assert cl.main(flags + ["--seeds", "7", "11", "--out", str(sweep_out)]) == 0
+    assert not (sweep_out / "comparison.json").exists()
+    sweep = json.loads((sweep_out / "seeds.json").read_text(encoding="utf-8"))
+    assert sweep["config"]["base_seeds"] == [7, 11] and sweep["provenance"] == "simulated"
+    assert [b["seed"] for b in sweep["baseline"]] == [7, 11]
+    rows = sweep["rows"]
+    assert len(rows) == 2 * len(levers) and {(r["lever"], r["seed"]) for r in rows} == {
+        (k, s) for k in levers for s in (7, 11)}
+    for seed in (7, 11):
+        single = cl.compare(arms, seed, N, levers=levers, interactions=False)
+        b = single["rows"][cl.BASELINE]
+        assert next(x for x in sweep["baseline"] if x["seed"] == seed)["first_lot_p50"] == b["first_lot_p50"]
+        for r in (r for r in rows if r["seed"] == seed):
+            v = single["rows"][r["lever"]]["versus_reference"]
+            assert r["share_within_window_change_pp"] == v["share_within_window_change_pp"]
+            assert r["share_within_window_change_std_error_pp"] == v["share_within_window_change_std_error_pp"]
+        assert [k for g in sweep["rank_by_seed"][str(seed)] for k in g] == single["ranking"]
+    table = (sweep_out / "seeds.md").read_text(encoding="utf-8")
+    assert "Seed 7" in table and "Seed 11" in table and "seed 11:" in table and "uncalibrated" in table
+    with pytest.raises(ValueError):
+        cl.compare_seeds(arms, [], N)
+
+
+def test_seed_sweep_ties_share_a_competition_rank_and_reports_the_interaction(monkeypatch):
+    def fake(seed, changes):
+        rows = {cl.BASELINE: {"first_lot_p50": 78.0, "share_within_window": 0.86, "ranked": False}}
+        for key, pp in changes.items():
+            rows[key] = {"ranked": key != "authorisation_step", "reference": cl.BASELINE, "share_within_window": 0.5,
+                         "versus_reference": {"share_within_window_change_pp": pp,
+                                              "share_within_window_change_std_error_pp": 1.0}}
+        return {"label": "SIMULATED", "confidence": {"level": "low"}, "rows": rows,
+                "config": {"replicates": 14, "sampling": "stratified", "default_arms": [], "primary_milestone": "m",
+                           "window_days": 100, "horizon_day": 365, "register_sha256": None, "assumption_set": "a",
+                           "assumption_set_sha256": "x", "difference_definition": "d"},
+                "interactions": {"a+b": {"levers": ["a", "b"], "share_within_window_interaction_pp": float(seed),
+                                         "share_within_window_interaction_std_error_pp": 0.5}}}
+
+    by_seed = {1: fake(1, {"a": -5.0, "b": 5.0, "c": -1.0, "authorisation_step": 0.0}),
+               2: fake(2, {"a": -5.0, "b": -4.0, "c": -1.0, "authorisation_step": 0.0})}
+    monkeypatch.setattr(cl, "compare", lambda arms, seed, *a, **kw: by_seed[seed])
+    sweep = cl.compare_seeds([], [1, 2])
+    ranks = {(r["lever"], r["seed"]): r["rank"] for r in sweep["rows"]}
+    assert (ranks[("a", 1)], ranks[("b", 1)], ranks[("c", 1)]) == (1, 1, 3)
+    assert (ranks[("a", 2)], ranks[("b", 2)], ranks[("c", 2)]) == (1, 2, 3)
+    assert ranks[("authorisation_step", 1)] is None
+    assert sweep["rank_by_seed"] == {"1": [["a", "b"], ["c"]], "2": [["a"], ["b"], ["c"]]}
+    assert sweep["rank_same_on_every_seed"] is False
+    assert sweep["interactions"]["a+b"]["by_seed"]["2"]["share_within_window_interaction_pp"] == 2.0
+    md = cl.render_seeds_markdown(sweep)
+    assert "seed 1: a = b > c" in md and "differs between seeds" in md and "Two-way interaction per seed" in md

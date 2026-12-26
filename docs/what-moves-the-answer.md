@@ -123,10 +123,7 @@ What does not hold:
   about two standard errors of zero on every seed. Read them as small, not as
   an order.
 
-To reproduce, run the first command under [Reproduce](#reproduce) once per
-seed with `--base-seed 11` (and 13, 17, 23) and a separate `--out` folder.
-Doing this in one command is open as
-[#127](https://github.com/PAG-droid/open-readiness-tower/issues/127).
+To reproduce, run the `--seeds` command under [Reproduce](#reproduce).
 
 ## What each lever means, and what it does not
 
@@ -245,6 +242,7 @@ decision-makers would defer the same items; see
 ## Reproduce
 
     python simulation/monte_carlo/compare_levers.py
+    python simulation/monte_carlo/compare_levers.py --seeds 7 11 13 17 23
     python simulation/day0/compare_triage.py --seed 7 --stress-burst
     python simulation/day0/compare_triage.py --seed 7 --stress-burst --escalation-sweep
 
@@ -252,5 +250,10 @@ The first command uses seed 7 and `--n 280` by default (the default run
 converges at 224 replicates) and takes about three minutes on a laptop. It
 writes `artifacts/levers/comparison.json` (identical bytes on every run) and
 `comparison.md`. `--lever KEY` runs a subset (reference rows are added
-automatically) and `--no-interaction` skips the interaction run. The Day-0
+automatically) and `--no-interaction` skips the interaction run. The second
+command builds the [cross-seed table](#does-the-ranking-hold-across-seeds): it
+runs the comparison once per base seed and writes `seeds.json` and `seeds.md`
+(one row per lever and seed with the share change and its SE, the baseline per
+seed, each seed's ranking, with tied levers sharing a rank, and the
+interaction per seed); it takes about five times as long. The Day-0
 commands write to `artifacts/day0/`.

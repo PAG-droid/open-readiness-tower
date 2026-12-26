@@ -2,6 +2,7 @@
 
     python simulation/monte_carlo/compare_levers.py                  # seed 7, n 280 (about 10 minutes)
     python simulation/monte_carlo/compare_levers.py --lever tech_transfer_slower --no-interaction
+    python simulation/monte_carlo/compare_levers.py --seeds 7 11 13 17 23   # one run per base seed
 
 Earlier comparisons each measured one opt-in lever on its own. This script puts
 them side by side. It first runs the default Monte-Carlo experiment exactly as
@@ -38,7 +39,13 @@ times 50% reservation) is reported separately.
 
 Nothing here adds a model mechanism: every run is ``run_mc.run_experiment``
 with settings that already exist. ``comparison.json`` is a pure function of the
-inputs (same seed, same bytes; no timings). Everything is synthetic,
+inputs (same seed, same bytes; no timings).
+
+With ``--seeds 7 11 13`` the comparison runs once per base seed instead and
+writes ``seeds.json`` and ``seeds.md``: one row per lever and seed with the
+share change (pp, with its SE) against the lever's reference row, the
+baseline's first-lot p50 and share per seed, each seed's ranking (tied levers
+share a competition rank) and the interaction per seed. Everything is synthetic,
 illustrative, uncalibrated and simulated. Not a forecast for any real
 programme; ranks nothing in the real world and authorizes nothing.
 """
@@ -371,6 +378,142 @@ def comparison_bytes(comparison: dict) -> bytes:
     return (json.dumps(comparison, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
 
+def rank_levers(keys: Sequence[str], rows: Mapping[str, dict]) -> Tuple[Dict[str, int], List[List[str]]]:
+    """Competition ranking (1, 2, 2, 2, 5) by absolute share change versus the reference, and the tie groups.
+
+    Tied levers keep the order of ``compare()``'s ranking (lever key) within their group.
+    """
+    def size(key: str) -> float:
+        return abs(rows[key]["versus_reference"]["share_within_window_change_pp"] or 0)
+
+    ranks: Dict[str, int] = {}
+    groups: List[List[str]] = []
+    for index, key in enumerate(sorted(keys, key=lambda k: (-size(k), k)), start=1):
+        if groups and size(key) == size(groups[-1][0]):
+            ranks[key] = ranks[groups[-1][0]]
+            groups[-1].append(key)
+        else:
+            ranks[key] = index
+            groups.append([key])
+    return ranks, groups
+
+
+def compare_seeds(arms: Sequence[ArmConfig], seeds: Sequence[int], n: int = DEFAULT_N,
+                  levers: Optional[Sequence[str]] = None, interactions: bool = True,
+                  register_path: Optional[Path] = None, sampling: str = "stratified",
+                  assumption_set: Optional[AssumptionSet] = None) -> dict:
+    """Run :func:`compare` once per base seed and line up the results.
+
+    One row per lever and seed with the share change against the lever's reference row (and its SE), the
+    baseline's first-lot p50 and share per seed, each seed's tie-aware ranking of the ranked levers and whether
+    it is the same on every seed, and each interaction per seed.
+    """
+    seeds = list(dict.fromkeys(seeds))
+    if not seeds:
+        raise ValueError("a seed sweep needs at least one base seed")
+    comparisons = [compare(arms, seed, n, levers=levers, interactions=interactions, register_path=register_path,
+                           sampling=sampling, assumption_set=assumption_set) for seed in seeds]
+    first = comparisons[0]
+    keys = [k for k in first["rows"] if k != BASELINE]
+    ranked = [k for k in keys if first["rows"][k]["ranked"]]
+    baseline, rows, rank_by_seed, inter = [], [], {}, {}
+    for seed, comparison in zip(seeds, comparisons):
+        b = comparison["rows"][BASELINE]
+        baseline.append({"seed": seed, "replicates": comparison["config"]["replicates"],
+                         "first_lot_p50": b["first_lot_p50"], "share_within_window": b["share_within_window"]})
+        ranks, groups = rank_levers(ranked, comparison["rows"])
+        rank_by_seed[str(seed)] = groups
+        for key in keys:
+            r = comparison["rows"][key]
+            v = r["versus_reference"]
+            rows.append({"lever": key, "seed": seed, "reference": r["reference"], "ranked": r["ranked"],
+                         "share_within_window": r["share_within_window"],
+                         "share_within_window_change_pp": v["share_within_window_change_pp"],
+                         "share_within_window_change_std_error_pp": v["share_within_window_change_std_error_pp"],
+                         "rank": ranks.get(key)})
+        for key, r in comparison["interactions"].items():
+            inter.setdefault(key, {"levers": r["levers"], "by_seed": {}})["by_seed"][str(seed)] = {
+                "share_within_window_interaction_pp": r["share_within_window_interaction_pp"],
+                "share_within_window_interaction_std_error_pp": r["share_within_window_interaction_std_error_pp"]}
+    first_groups = rank_by_seed[str(seeds[0])]
+    cfg = first["config"]
+    return {
+        "label": first["label"],
+        "provenance": "simulated",
+        "rests_on_synthetic_nodes": True,
+        "notice": NOTICE,
+        "config": {
+            "base_seeds": seeds, "replicates_by_seed": {str(b["seed"]): b["replicates"] for b in baseline},
+            "sampling": cfg["sampling"], "default_early_stop": True, "default_arms": cfg["default_arms"],
+            "baseline_arm": BASELINE_ARM, "levers": keys, "primary_milestone": cfg["primary_milestone"],
+            "window_days": cfg["window_days"], "horizon_day": cfg["horizon_day"],
+            "register_sha256": cfg["register_sha256"], "assumption_set": cfg["assumption_set"],
+            "assumption_set_sha256": cfg["assumption_set_sha256"], "common_random_numbers": True,
+            "difference_definition": cfg["difference_definition"],
+            "rank_definition": ("ranked rows sorted by the absolute share change versus their reference row; tied "
+                                "levers share a competition rank (1, 2, 2, 2, 5) and are grouped by lever key"),
+        },
+        "confidence_by_seed": {str(s): c["confidence"] for s, c in zip(seeds, comparisons)},
+        "baseline": baseline,
+        "rows": rows,
+        "rank_by_seed": rank_by_seed,
+        "rank_same_on_every_seed": all(groups == first_groups for groups in rank_by_seed.values()),
+        "interactions": inter,
+    }
+
+
+def render_seeds_markdown(sweep: dict) -> str:
+    cfg = sweep["config"]
+    w, seeds = cfg["window_days"], cfg["base_seeds"]
+    lines = [f"# What moves the {w}-day answer, across base seeds ({sweep['label']})", "", sweep["notice"], "",
+             f"Base seeds {', '.join(str(s) for s in seeds)}; each seed uses its own default run's replicates ("
+             + ", ".join(f"{cfg['replicates_by_seed'][str(s)]} for seed {s}" for s in seeds)
+             + f"; {cfg['sampling']} sampling), common random numbers within each seed. Baseline: the "
+             f"{cfg['baseline_arm']!r} arm with default settings.", "",
+             f"Rank: {cfg['rank_definition']}.", "",
+             "## Baseline per seed", ""]
+    head = ["Seed", "Replicates", "First GMP lot p50 (d)", f"Share within {w} d"]
+    lines += ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    for b in sweep["baseline"]:
+        lines.append("| " + " | ".join([str(b["seed"]), str(b["replicates"]), _fmt(b["first_lot_p50"]),
+                                        _fmt(b["share_within_window"])]) + " |")
+    lines += ["", "## Share change per lever and seed", "",
+              "Share change in percentage points against the lever's reference row (mean, with its standard error); "
+              "rank in brackets (\"-\" for rows reported, not ranked).", ""]
+    head = ["Lever", "Compared with"] + [f"Seed {s}" for s in seeds]
+    lines += ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    by_key = {(r["lever"], r["seed"]): r for r in sweep["rows"]}
+    for key in cfg["levers"]:
+        cells = [key, by_key[(key, seeds[0])]["reference"]]
+        for s in seeds:
+            r = by_key[(key, s)]
+            rank = "-" if r["rank"] is None else str(r["rank"])
+            cells.append(f"{_pm(r['share_within_window_change_pp'], r['share_within_window_change_std_error_pp'])}"
+                         f" [{rank}]")
+        lines.append("| " + " | ".join(cells) + " |")
+    lines += ["", "Ranking per seed:", ""]
+    for s in seeds:
+        lines.append(f"- seed {s}: " + " > ".join(" = ".join(g) for g in sweep["rank_by_seed"][str(s)]))
+    same = "is the same on every seed" if sweep["rank_same_on_every_seed"] else "differs between seeds"
+    lines += ["", f"The ranking {same}."]
+    if sweep["interactions"]:
+        lines += ["", "## Two-way interaction per seed", "",
+                  "The joint change minus the sum of the two single changes, per replicate (pp; mean, with its "
+                  "standard error).", ""]
+        head = ["Settings"] + [f"Seed {s}" for s in seeds]
+        lines += ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+        for key, r in sweep["interactions"].items():
+            cells = [" + ".join(r["levers"])]
+            for s in seeds:
+                v = r["by_seed"][str(s)]
+                cells.append(_pm(v["share_within_window_interaction_pp"],
+                                 v["share_within_window_interaction_std_error_pp"]))
+            lines.append("| " + " | ".join(cells) + " |")
+    lines += ["", "One setting at a time; interactions other than the one shown are not measured. "
+              "Illustrative only: not a forecast, not real capacity, calibrates nothing, no authorization.", ""]
+    return "\n".join(lines)
+
+
 def _fmt(v, signed: bool = False) -> str:
     if v is None:
         return "beyond horizon"
@@ -483,6 +626,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--n", type=int, default=DEFAULT_N,
                         help=f"maximum replicates per arm for the default run (default {DEFAULT_N})")
     parser.add_argument("--base-seed", type=int, default=DEFAULT_SEED, help=f"default {DEFAULT_SEED}")
+    parser.add_argument("--seeds", type=int, nargs="+",
+                        help="base seeds to compare one by one instead of --base-seed; writes seeds.json and seeds.md "
+                             "with one row per lever and seed and each seed's ranking (default: off)")
     parser.add_argument("--lever", action="append", choices=[lv.key for lv in LEVERS],
                         help="lever to run; repeat (default: all; reference rows are added as needed)")
     parser.add_argument("--no-interaction", action="store_true", help="skip the two-way interaction run")
@@ -493,11 +639,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     started = time.perf_counter()
     try:
         arms = [load_arm(p) for p in DEFAULT_ARMS]
-        comparison = compare(arms, args.base_seed, args.n, levers=args.lever, interactions=not args.no_interaction,
-                             register_path=args.register, sampling=args.sampling)
+        if args.seeds:
+            sweep = compare_seeds(arms, args.seeds, args.n, levers=args.lever, interactions=not args.no_interaction,
+                                  register_path=args.register, sampling=args.sampling)
+        else:
+            comparison = compare(arms, args.base_seed, args.n, levers=args.lever,
+                                 interactions=not args.no_interaction, register_path=args.register,
+                                 sampling=args.sampling)
     except (ValueError, LookupError) as exc:
         parser.error(str(exc))
     args.out.mkdir(parents=True, exist_ok=True)
+    if args.seeds:
+        (args.out / "seeds.json").write_bytes(comparison_bytes(sweep))
+        table = render_seeds_markdown(sweep)
+        (args.out / "seeds.md").write_text(table, encoding="utf-8", newline="\n")
+        print(table)
+        print(f"wrote {args.out} in {time.perf_counter() - started:.0f} s (wall clock, not recorded)")
+        return 0
     (args.out / "comparison.json").write_bytes(comparison_bytes(comparison))
     table = render_markdown(comparison)
     (args.out / "comparison.md").write_text(table, encoding="utf-8", newline="\n")
