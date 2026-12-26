@@ -39,7 +39,7 @@ comment on the issue and wait to be assigned.
 | Issue | Level | Task |
 |---|---|---|
 | [#122](https://github.com/PAG-droid/open-readiness-tower/issues/122) | good first issue | Bring the seed-7 allocation-policy readings in line with the cross-seed check |
-| [#127](https://github.com/PAG-droid/open-readiness-tower/issues/127) | good first issue | Run the lever ranking across seeds with one command (`--seeds`) |
+| [#133](https://github.com/PAG-droid/open-readiness-tower/issues/133) | good first issue | Use tie-aware ranks in the cross-seed lever table |
 | [#104](https://github.com/PAG-droid/open-readiness-tower/issues/104) | help wanted | Show the authorisation milestone in the local dashboard |
 | [#105](https://github.com/PAG-droid/open-readiness-tower/issues/105) | intermediate | Report authorisation per programme when programmes compete |
 | [#106](https://github.com/PAG-droid/open-readiness-tower/issues/106) | intermediate | Explain a pending authorisation in the horizon blockers |

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Docs: credit the #130 contributor; replace completed starter task #127
+  with #133.
 - `compare_levers.py --seeds 7 11 13 17 23` runs the lever comparison once per
   base seed and writes `seeds.json` and `seeds.md` (share change per lever and
   seed with its SE, baseline per seed, tie-aware ranking per seed, interaction

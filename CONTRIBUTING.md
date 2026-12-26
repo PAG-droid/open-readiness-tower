@@ -245,6 +245,7 @@ Thank you to everyone who has contributed to OpenReadiness:
 - [@gardemia-desing](https://github.com/gardemia-desing): #115 (two Day-0 teams, and the finding that the exercise cannot yet catch a careless quality or regulatory lead).
 - [@llnzfr](https://github.com/llnzfr): #121 (allocation-policy comparison across seeds, and the finding that the seed-7 policy order is not stable).
 - [@moaedsamer](https://github.com/moaedsamer): #126 (tie-aware competition ranks in the cross-seed policy comparison).
+- [@AndrewDisco](https://github.com/AndrewDisco): #130 (`--seeds` for the lever ranking, reproducing the five-seed table exactly).
 
 The maintainer adds each new contributor here when their first pull request
 merges.
