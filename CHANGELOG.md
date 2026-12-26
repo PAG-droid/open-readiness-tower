@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Strict planner: opt-in formulation step between drug-substance production
+  and cold storage (`formulation_required`, `formulation_hours`, a
+  `FORMULATION_LINE` resource with declared `platforms`, and an offer's
+  `formulation_resource_id`/`formulation_window`). Checks timing, duration,
+  platform, batch volume, evidence, status and exclusive use; missing inputs
+  stay UNKNOWN. Off by default: the six benchmark results are unchanged, and
+  `docs/index.html` is regenerated only because the plan schema gained the new
+  optional fields. Roadmap Phase 2.
 - Docs: credit the #126 contributor; replace completed starter task #123
   with #127.
 - `compare_policies.py --seeds`: tied policies now share a competition rank
