@@ -73,6 +73,61 @@ together (-62.4 and -7.8). The effects overlap rather than stack: once slow
 set-up has pushed most runs past day 100, a fill-finish wait has fewer runs
 left to push out.
 
+## Does the ranking hold across seeds?
+
+The table above is one seed. The same comparison was rerun with base seeds 11,
+13, 17 and 23; each seed uses its own converged default set (224, 140, 196,
+280 and 252 replicates for seeds 7, 11, 13, 17 and 23). Seed 7 reproduces the
+table above exactly. Each cell is the share change in percentage points
+against the lever's reference row, with its SE.
+
+| Lever | Seed 7 | Seed 11 | Seed 13 | Seed 17 | Seed 23 | Rank on every seed? |
+|---|---|---|---|---|---|---|
+| No fill-finish capacity reserved | -85.6 (2.3) | -89.1 (2.6) | -80.3 (2.8) | -78.9 (2.4) | -86.6 (2.1) | 1 on every seed |
+| Site set-up about twice as long | -62.4 (3.2) | -63.2 (4.1) | -59.1 (3.5) | -59.4 (2.9) | -65.3 (3.0) | 2 on every seed |
+| 3 programmes instead of 1 | -8.6 (2.0) | -11.4 (2.5) | -7.5 (2.2) | -7.5 (1.9) | -9.1 (2.0) | 3 on every seed |
+| Half reserved, waiting starts when needed | -7.8 (1.8) | -9.4 (2.5) | -4.8 (1.5) | -5.3 (1.3) | -6.6 (1.6) | 4, except 5 on seed 13 |
+| 4 nodes instead of 4 + 20 | -3.3 (2.5) | -2.7 (3.0) | -5.8 (3.1) | -1.4 (2.7) | -2.9 (2.6) | varies (4 to 7) |
+| Half reserved, waiting starts on Day 0 | -2.9 (1.1) | -3.2 (1.5) | -0.2 (0.3) | -1.1 (0.6) | -2.1 (0.9) | varies (6 to 8) |
+| Negotiation gating | -0.3 (1.6) | -3.7 (2.3) | +1.1 (1.6) | -0.8 (1.7) | 0.0 (1.6) | varies (5 to 9) |
+| `mission_priority` (3 programmes) | +0.3 (0.2) | +0.3 (0.5) | 0.0 (0.0) | -0.1 (0.1) | 0.0 (0.2) | varies (8 to 9) |
+| `first_ready` (3 programmes) | +0.2 (0.2) | -0.1 (0.1) | +0.2 (0.2) | -0.1 (0.1) | -0.2 (0.2) | varies (7 to 9) |
+| Review keyed to the pathway | 0 | 0 | 0 | 0 | 0 | last by construction |
+
+What holds on every seed:
+
+- **The top three, in order.** Fill-finish reserved in advance, tech-transfer
+  speed and competing programmes rank 1, 2 and 3 on all five seeds, and the
+  first two are each larger than everything else combined.
+- **The interaction.** Slower tech transfer with half the fill-finish
+  reserved costs less than the two single changes added together on every
+  seed: by +4.2 (SE 1.3), +7.6 (2.2), +2.4 (1.1), +3.6 (1.1) and +3.6 (1.2) pp.
+- **The allocation rule is not a speed lever.** Its share change stays within
+  0.3 pp on every seed.
+- **The outcomes outside the ranking.** Review keyed to the pathway brings
+  authorisation 13.1 to 15.1 days earlier (SE about 1). With the site-licensure
+  step on, the first lot released for supply comes 39.8 to 46.6 days after the
+  first GMP lot on average, and the share supplied within 100 days falls by
+  67.1 to 74.1 pp.
+
+What does not hold:
+
+- **The baseline itself.** The seed-7 default (p50 78.1 days, 86% within 100
+  days) is one draw. Across the five seeds the default first GMP lot p50 is
+  77.0 to 83.5 days and the share within 100 days is 0.79 to 0.89. Quote the
+  range, not the seed-7 value.
+- **The order below rank 4.** Network size, Day-0 reservation, negotiation
+  gating and the allocation rules each move the share by at most about 6 pp
+  and change places between seeds. Reserving half with the wait starting on
+  Day 0 costs a little on every seed (0.2 to 3.2 pp); the others are within
+  about two standard errors of zero on every seed. Read them as small, not as
+  an order.
+
+To reproduce, run the first command under [Reproduce](#reproduce) once per
+seed with `--base-seed 11` (and 13, 17, 23) and a separate `--out` folder.
+Doing this in one command is open as
+[#127](https://github.com/PAG-droid/open-readiness-tower/issues/127).
+
 ## What each lever means, and what it does not
 
 **Fill-finish capacity reserved in advance.** By default every fill-finish
@@ -174,9 +229,10 @@ decision-makers would defer the same items; see
 
 - **One at a time.** Each row moves one setting. Real levers move together,
   and only one interaction (tech transfer with half reservation) is measured.
-- **One seed.** All figures come from seed 7 and 224 simulated outbreaks.
-  Standard errors describe sampling within that set; another seed would move
-  the smaller effects.
+- **One seed per table.** The ranked table comes from seed 7 and 224
+  simulated outbreaks; standard errors describe sampling within that set.
+  [Five seeds](#does-the-ranking-hold-across-seeds) confirm the top three
+  levers and the interaction, and move the baseline and the smaller effects.
 - **Uncalibrated.** Every number rests on registered, uncalibrated priors over
   synthetic nodes. The ranking reflects the size of the assumed changes as
   much as the model's structure: a smaller assumed lead time or a milder

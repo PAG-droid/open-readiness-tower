@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Docs: `what-moves-the-answer.md` reruns the lever ranking on seeds 7, 11,
+  13, 17 and 23. The top three levers and the interaction hold on every seed;
+  the baseline (p50 77.0-83.5 days, 0.79-0.89 within 100 days) and the order
+  below rank 4 do not. A one-command `--seeds` option is open as #127.
+- Docs: credit the #121 contributor in CONTRIBUTING.md; remove completed
+  starter tasks (#96, #97, #103) and list #122, #123 and #124.
 - Check whether the allocation-policy readings hold across seeds:
   `simulation/monte_carlo/compare_policies.py --seeds 7 11 13` runs the
   comparison once per base seed and writes `seeds.json` and `seeds.md` (one row
