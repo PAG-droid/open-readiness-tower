@@ -603,7 +603,8 @@ results exchanged instead of proprietary source documents.
   authorize or execute them. See [delivery guarantees and limitations](commitment-change-demo.md).
 - A strict fixed-window planning path uses explicit equipment identities and
   declared reservation inventory. It checks shared equipment, existing commitments,
-  timing, opt-in formulation and fill-finish steps on exclusive lines, cold-storage
+  timing, opt-in formulation and fill-finish steps on exclusive lines, stated
+  transit legs between facilities, cold-storage
   temperature/cumulative volume, and validity coverage. Six
   reproducible cases generate a standalone interactive report. Missing inputs
   remain unknown. See [the benchmark contract and boundaries](readiness-benchmark.md).
@@ -617,7 +618,8 @@ results exchanged instead of proprietary source documents.
 The original allocator does not schedule within manufacturing date windows or
 check cross-slot facility collisions, routing, or cold-chain constraints. The new
 strict planner selects fixed reservations with equipment, opt-in formulation,
-fill-finish and cold-storage checks; flexible scheduling, transit, drug-substance hold steps, and
+fill-finish, transit-leg and cold-storage checks; flexible scheduling, lane capacity,
+geography-based transit times, drug-substance hold steps, and
 a general dependency graph remain unimplemented. Integration of that planner into the Redis runtime is future work. The state
 machine does not authenticate actors, enforce allocation checks at approval, or
 persist its audit log. The evidence record's verification guard checks signed
