@@ -1,6 +1,6 @@
 import argparse
 import sys
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from pydantic import BaseModel, field_validator
@@ -15,6 +15,7 @@ from open_readiness_schemas.models import CandidateIntervention, ManufacturingCa
 from open_readiness_fsm.engine import ActionStateMachine
 from open_readiness_schemas.timestamps import as_utc
 from services.constraint_solver.solver import BioreactorAllocationSolver
+from services.commitment_decay.decay import DEFAULT_WARN_WITHIN, decay_slots
 
 
 DEFAULT_FIXTURE = ROOT / "simulation/fixtures/mock_data.json"
@@ -42,7 +43,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run a synthetic allocation and action replay.")
     parser.add_argument("--fixture", type=Path, default=DEFAULT_FIXTURE, help="path to a synthetic JSON fixture")
     parser.add_argument("--as-of", type=parse_timestamp, help="override fixture evaluation_time (ISO 8601; naive means UTC)")
+    parser.add_argument("--no-decay", action="store_true",
+                        help="skip the commitment-decay pass before allocation (default: run it)")
+    parser.add_argument("--warn-days", type=float, default=DEFAULT_WARN_WITHIN.days,
+                        help=f"decay warning horizon in days (default {DEFAULT_WARN_WITHIN.days})")
     args = parser.parse_args(argv)
+    if args.warn_days < 0:
+        parser.error("--warn-days must not be negative")
     try:
         data = ReplayFixture.model_validate_json(args.fixture.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as exc:
@@ -57,8 +64,25 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[T+00 Days] Ingested {len(data.candidates)} synthetic candidate interventions.")
     print(f"[T+00 Days] Loaded {len(data.slots)} synthetic manufacturing slots.\n")
 
+    slots = data.slots
+    if not args.no_decay:
+        # Same expiry boundary as the solver, so allocation is unchanged; the pass
+        # makes each lapse a recorded EXPIRED status instead of a silent skip.
+        decay = decay_slots(slots, as_of=evaluation_time or datetime.now(UTC),
+                            warn_within=timedelta(days=args.warn_days))
+        slots = decay.slots
+        print("[T+04 Days] Commitment decay pass (validity metadata only; no evidence verification)...")
+        print(f"Decay summary: {len(decay.transitions)} expired, {len(decay.warnings)} warnings.")
+        for t in decay.transitions:
+            held = f"; was holding '{t.allocated_candidate_id}'" if t.allocated_candidate_id else ""
+            print(f"  [x] Slot '{t.slot_id}' {t.from_status.value} -> EXPIRED: evidence lapsed "
+                  f"{t.evidence_expires_at.isoformat()}{held}")
+        for w in decay.warnings:
+            print(f"  [~] Slot '{w.slot_id}' {w.code}: {w.detail}")
+        print()
+
     print("[T+05 Days] Executing OR-Tools Mixed-Integer Linear Constraint Solver...")
-    result = BioreactorAllocationSolver.solve(data.candidates, data.slots, as_of=evaluation_time)
+    result = BioreactorAllocationSolver.solve(data.candidates, slots, as_of=evaluation_time)
     print(f"Allocation summary: {len(result.allocations)} allocated, {len(result.unallocated_candidates)} unallocated.")
 
     if result.is_feasible:

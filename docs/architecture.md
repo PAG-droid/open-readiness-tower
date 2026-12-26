@@ -627,8 +627,8 @@ strings in fixtures are not cryptographic proofs.
 
 A deterministic [commitment-decay pass](commitment-decay.md) marks capacity slots
 whose commitment evidence has lapsed as `EXPIRED`, with an audit record per
-transition. It reads validity metadata only and is not scheduled or wired into
-the runtime. Federated vault connectors, scheduled decay, general agent execution, production
+transition. It reads validity metadata only. The synthetic replay runs it before
+allocation; it is not scheduled or wired into the Redis runtime. Federated vault connectors, scheduled decay, general agent execution, production
 event processing, operational dashboards, and authorization are future work. Keep these
 requirements separate from claims about current behavior when extending the
 project.
