@@ -66,7 +66,7 @@ transitions). Every result carries `human_authorization: false` and
 
 - It doesn't verify the evidence hash or any signature. It reads
   `evidence_expires_at` and trusts it. The signed synthetic attestations in
-  the [evidence record](architecture.md) have their own expiry, which decay
+  the [evidence record](evidence-record.md) have their own expiry, which decay
   doesn't read yet.
 - It doesn't run on its own. Nothing schedules it, and the Redis runtime and
   the replay don't call it yet. "Automated" means the rule needs no judgement,

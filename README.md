@@ -245,6 +245,7 @@ services/constraint_solver/     OR-Tools capacity allocator and critical-path an
 services/agent_runtime/         Bounded synthetic ingestion and event processing
 services/evidence_record/       Append-only SQLite evidence ledger and hard rule
 services/connector_contract/    Partner connector contract models and conformance suite
+services/commitment_decay/      Marks capacity slots with lapsed commitment evidence EXPIRED
 apps/control-dashboard/         Local exercise dashboard, decision queue and views
 simulation/agents/              Nine deterministic agent groups over simulation MCP
 simulation/assumption_sets/     Opt-in alternative assumption sets (literature-informed priors)
