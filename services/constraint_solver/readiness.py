@@ -1,4 +1,4 @@
-"""Fixed-window allocation with equipment, cold-storage, and explicit unknowns.
+"""Fixed-window allocation with equipment, formulation, cold-storage, and explicit unknowns.
 
 The historical allocator remains a separate compatibility demonstration. This
 planner never silently falls back to its weaker eligibility checks.
@@ -7,7 +7,7 @@ planner never silently falls back to its weaker eligibility checks.
 from time import monotonic
 
 from ortools.linear_solver import pywraplp
-from open_readiness_schemas.planning import Plan
+from open_readiness_schemas.planning import EXCLUSIVE_KINDS, Plan
 
 
 def overlap(a, b):
@@ -58,6 +58,13 @@ def assess_pair(plan, demand, offer, resources):
         if any(r.resource_id == reactor.resource_id and overlap(r, offer) for r in plan.reservations):
             reasons.append(issue("EXISTING_COMMITMENT", f"{reactor.resource_id}: overlaps an existing reservation"))
         uses.append((reactor.resource_id, offer, 1))
+    # Product reaches storage when the last upstream step ends: formulation when
+    # it is required, otherwise drug-substance production.
+    storage_start = offer.end
+    if demand.formulation_required:
+        formulation_reasons, formulation_uses, storage_start = assess_formulation(plan, demand, offer, resources)
+        reasons += formulation_reasons
+        uses += formulation_uses
     if demand.cold_chain_required:
         cold = resources.get(offer.cold_resource_id)
         window = offer.cold_window
@@ -67,8 +74,10 @@ def assess_pair(plan, demand, offer, resources):
             reasons.append(issue("WRONG_RESOURCE_KIND", "Cold-chain dependency must reference cold storage"))
         else:
             reasons += resource_issues(cold, window, plan.as_of)
-            if window.start != offer.end or window.end > min(plan.horizon_end, demand.latest_end):
-                reasons.append(issue("COLD_TIMING_MISMATCH", "Storage must begin at production end and finish by the deadline"))
+            if storage_start is not None and (window.start != storage_start
+                                              or window.end > min(plan.horizon_end, demand.latest_end)):
+                step = "formulation" if demand.formulation_required else "production"
+                reasons.append(issue("COLD_TIMING_MISMATCH", f"Storage must begin at {step} end and finish by the deadline"))
             if cold.temperature_min_c is None or cold.temperature_max_c is None:
                 reasons.append(issue("MISSING_TEMPERATURE", "Cold-storage temperature envelope is unresolved", True))
             elif not cold.temperature_min_c <= demand.storage_temp_c <= cold.temperature_max_c:
@@ -77,6 +86,36 @@ def assess_pair(plan, demand, offer, resources):
                 reasons.append(issue("COLD_CAPACITY", "Cold-storage volume is insufficient"))
             uses.append((cold.resource_id, window, demand.cold_volume_liters))
     return reasons, uses
+
+
+def assess_formulation(plan, demand, offer, resources):
+    """Check the opt-in formulation step; return (reasons, uses, formulation end).
+
+    The step must start when drug-substance production ends (no hold step is
+    modelled), last at least ``formulation_hours`` and finish by the deadline. A
+    formulation line serves one programme at a time. The end is None when the
+    step's timing is unresolved, so storage timing is not judged against a guess.
+    """
+    line = resources.get(offer.formulation_resource_id)
+    window = offer.formulation_window
+    if line is None or window is None or demand.formulation_hours is None:
+        return [issue("MISSING_FORMULATION", "Required formulation line, interval, or duration is unresolved", True)], [], None
+    if line.kind != "FORMULATION_LINE":
+        return [issue("WRONG_RESOURCE_KIND", "Formulation dependency must reference a formulation line")], [], window.end
+    reasons = resource_issues(line, window, plan.as_of)
+    if (window.start != offer.end or window.end > min(plan.horizon_end, demand.latest_end)
+            or (window.end - window.start).total_seconds() < demand.formulation_hours * 3600):
+        reasons.append(issue("FORMULATION_TIMING_MISMATCH",
+                             "Formulation must begin at production end, meet its duration, and finish by the deadline"))
+    if line.platforms is None:
+        reasons.append(issue("MISSING_FORMULATION_PLATFORM", f"{line.resource_id}: supported platforms are unresolved", True))
+    elif demand.platform not in line.platforms:
+        reasons.append(issue("FORMULATION_PLATFORM_MISMATCH", f"{line.resource_id}: does not process the candidate platform"))
+    if line.capacity_liters < demand.volume_liters:
+        reasons.append(issue("FORMULATION_CAPACITY", f"{line.resource_id}: batch volume is insufficient"))
+    if any(r.resource_id == line.resource_id and overlap(r, window) for r in plan.reservations):
+        reasons.append(issue("EXISTING_COMMITMENT", f"{line.resource_id}: overlaps an existing reservation"))
+    return reasons, [(line.resource_id, window, 1)], window.end
 
 
 def resource_issues(resource, window, as_of):
@@ -116,7 +155,7 @@ def solve_plan(plan: Plan):
         solver.Add(solver.Sum(v for (_, slot), v in variables.items() if slot == offer.slot_id) <= 1)
 
     # Every start/end boundary partitions time into constant-usage intervals.
-    # A bioreactor is exclusive; cold storage has cumulative liter capacity.
+    # Bioreactors and formulation lines are exclusive; cold storage has cumulative liter capacity.
     resource_constraints = []
     for resource_id, resource in sorted(resources.items()):
         uses = [(key, interval, quantity) for key, records in usage.items()
@@ -124,10 +163,11 @@ def solve_plan(plan: Plan):
         reservations = [r for r in plan.reservations if r.resource_id == resource_id]
         boundaries = sorted({date for _, interval, _ in uses for date in (interval.start, interval.end)}
                             | {date for r in reservations for date in (r.start, r.end)})
-        capacity = 1 if resource.kind == "BIOREACTOR" else resource.capacity_liters
+        exclusive = resource.kind in EXCLUSIVE_KINDS
+        capacity = 1 if exclusive else resource.capacity_liters
         for time in boundaries[:-1]:
             active = [(key, amount) for key, interval, amount in uses if interval.start <= time < interval.end]
-            reserved = sum(1 if resource.kind == "BIOREACTOR" else r.volume_liters
+            reserved = sum(1 if exclusive else r.volume_liters
                            for r in reservations if r.start <= time < r.end)
             # Existing overload cannot be repaired by this planner. It prevents new
             # usage in the affected interval and is explicitly reported below.
@@ -164,7 +204,7 @@ def solve_plan(plan: Plan):
                 if own is not None:
                     others = sum(amount for item, amount in active if item in selected and item != key)
                     if own + others > remaining:
-                        code = "SHARED_EQUIPMENT_COLLISION" if resources[rid].kind == "BIOREACTOR" else "COLD_CAPACITY_CONFLICT"
+                        code = "SHARED_EQUIPMENT_COLLISION" if resources[rid].kind in EXCLUSIVE_KINDS else "COLD_CAPACITY_CONFLICT"
                         reason = issue(code, f"{rid}: capacity exhausted at {time.isoformat()} in the selected plan")
                         if reason not in reasons:
                             reasons.append(reason)
@@ -183,9 +223,10 @@ def solve_plan(plan: Plan):
     for resource in plan.resources:
         reservations = [r for r in plan.reservations if r.resource_id == resource.resource_id]
         for time in sorted({r.start for r in reservations}):
-            used = sum((1 if resource.kind == "BIOREACTOR" else r.volume_liters)
+            exclusive = resource.kind in EXCLUSIVE_KINDS
+            used = sum((1 if exclusive else r.volume_liters)
                        for r in reservations if r.start <= time < r.end)
-            capacity = 1 if resource.kind == "BIOREACTOR" else resource.capacity_liters
+            capacity = 1 if exclusive else resource.capacity_liters
             if used > capacity:
                 warnings.append(f"Existing commitments already exceed capacity for {resource.resource_id} at {time.isoformat()}")
     return {"allocations": allocations, "unresolved": unresolved, "assessments": assessments,

@@ -64,13 +64,25 @@ integration into the event runtime needs its own versioned event contract and te
   eligibility unknown. This declaration is a synthetic input assertion, not an
   independently checked completeness proof. Existing overloads are reported and
   admit no additional usage during the overloaded interval.
-- **Cold storage:** Required storage starts immediately at production end and ends
-  by the deadline/horizon. Its resource must cover the interval, temperature, and
+- **Formulation (opt-in):** A demand with `formulation_required: true` must name a
+  `FORMULATION_LINE` resource (`formulation_resource_id`) and interval
+  (`formulation_window`) on its offer, and a `formulation_hours` duration. The step
+  starts exactly at production end (no drug-substance hold step is modelled), lasts
+  at least the stated duration, and ends by the deadline/horizon. The line must
+  declare the platforms it processes; an undeclared list is UNKNOWN, never assumed
+  compatible, and a missing platform is BLOCKED. Its batch volume must cover the
+  drug-substance volume, its evidence must cover the interval, and like a
+  bioreactor it serves one programme at a time, so shared lines and existing
+  reservations collide. Missing line, interval or duration is UNKNOWN. The six
+  published cases do not use this step; it is off by default and their results are
+  unchanged. Formulation chemistry, yield, release testing, fill-finish and
+  process validation are not modeled.
+- **Cold storage:** Required storage starts immediately at production end (or at
+  formulation end, when formulation is required) and ends by the deadline/horizon. Its resource must cover the interval, temperature, and
   declared product volume. Concurrent uses and existing reservations share its
   cumulative liter capacity. Product storage volume is supplied explicitly; it is
   not inferred from bioreactor liters or target doses. Transit, geography, fill-finish,
-  formulation, temperature excursions, and validated process compatibility are not
-  modeled. Temperature containment is a simplified fixture assumption.
+  temperature excursions, and validated process compatibility are not modeled. Temperature containment is a simplified fixture assumption.
 - **Evidence metadata:** Offer and resource metadata must contain a digest,
   observation time, and validity end. Observations cannot be in the future. Validity
   must be fresh at evaluation and cover the full reserved interval. Missing
