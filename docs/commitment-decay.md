@@ -29,6 +29,18 @@ and warnings. The same inputs give identical bytes.
 
 From Python: `services.commitment_decay.decay.decay_slots(slots, as_of=...)`.
 
+The synthetic replay runs the pass before allocation and prints what lapsed:
+
+```bash
+python simulation/timeline_emitter/run_replay.py --as-of 2027-03-02T00:00:00Z
+```
+
+The European mRNA slot's evidence lapsed on 1 March, so the replay reports it
+`AVAILABLE -> EXPIRED` and then the mRNA candidate as unallocated. Decay uses
+the allocator's expiry boundary, so it never changes an allocation; it turns a
+silent skip into a recorded status. `--no-decay` skips the pass and
+`--warn-days` sets the warning horizon.
+
 ## Rules
 
 Evaluated at an explicit `as_of`. Naive times are UTC. Evidence that expires
@@ -68,9 +80,9 @@ transitions). Every result carries `human_authorization: false` and
   `evidence_expires_at` and trusts it. The signed synthetic attestations in
   the [evidence record](evidence-record.md) have their own expiry, which decay
   doesn't read yet.
-- It doesn't run on its own. Nothing schedules it, and the Redis runtime and
-  the replay don't call it yet. "Automated" means the rule needs no judgement,
-  not that a scheduler is wired.
+- It doesn't run on its own. Nothing schedules it, and the Redis runtime
+  doesn't call it. "Automated" means the rule needs no judgement, not that a
+  scheduler is wired. The synthetic replay runs it as a step (see below).
 - It doesn't contact partners to ask for reconfirmation, and it creates no
   actions. A warning is information for a person.
 - It covers the original allocator's capacity slots only. Reservations in the

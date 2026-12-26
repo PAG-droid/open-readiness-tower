@@ -72,6 +72,7 @@ See [implementation status](architecture.md) for the full boundaries.
 ```bash
 python simulation/timeline_emitter/run_replay.py --fixture simulation/fixtures/capacity_shortage.json
 python simulation/timeline_emitter/run_replay.py --fixture simulation/fixtures/platform_mismatch.json
+python simulation/timeline_emitter/run_replay.py --as-of 2027-03-02T00:00:00Z
 python simulation/timeline_emitter/run_replay.py --as-of 2030-01-01T00:00:00Z
 ```
 
@@ -80,7 +81,14 @@ python simulation/timeline_emitter/run_replay.py --as-of 2030-01-01T00:00:00Z
 | Default `mock_data.json` | 2 | 0 | Both candidates have eligible slots |
 | `capacity_shortage.json` | 1 | 1 | Two compatible candidates compete for one slot |
 | `platform_mismatch.json` | 0 | 1 | The available slot supports a different platform |
+| Default fixture with `--as-of 2027-03-02T00:00:00Z` | 1 | 1 | The mRNA slot's commitment lapsed on 1 March; the decay pass records it `EXPIRED` |
 | Default fixture with `--as-of 2030-01-01T00:00:00Z` | 0 | 2 | Both evidence timestamps have expired |
+
+Before allocating, the replay runs the [commitment-decay pass](commitment-decay.md):
+it marks slots whose commitment evidence has lapsed `EXPIRED` and warns about
+commitments that lapse within 14 days (`--warn-days`), or before their window
+ends. It reads validity metadata only and never changes the allocation;
+`--no-decay` skips it.
 
 Do not depend on which candidate wins a capacity tie. Each valid scenario exits
 zero, including those reporting a conflict. Missing or malformed files and invalid

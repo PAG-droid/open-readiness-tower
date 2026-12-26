@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Replay: runs the commitment-decay pass before allocation and prints each
+  lapsed commitment (`AVAILABLE -> EXPIRED`) and each warning; `--no-decay`
+  skips it, `--warn-days` sets the horizon. Allocation is unchanged (same
+  expiry boundary; a test pins it). `--as-of 2027-03-02T00:00:00Z` shows the
+  mRNA slot lapsing. Roadmap Phase 3 (partial).
 - Commitment decay (`services/commitment_decay/decay.py`): marks `AVAILABLE`
   and `RESERVED` capacity slots whose `evidence_expires_at` has passed as
   `EXPIRED`, with one audit record per transition, and warns about commitments
