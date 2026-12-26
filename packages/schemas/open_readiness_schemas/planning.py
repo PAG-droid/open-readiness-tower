@@ -38,15 +38,22 @@ class Window(Contract):
         return self
 
 
+# Equipment used by one programme at a time. Cold storage is shared by volume.
+EXCLUSIVE_KINDS = frozenset({"BIOREACTOR", "FORMULATION_LINE"})
+
+
 class Resource(Window):
     resource_id: Identifier
     facility_id: Identifier
-    kind: Literal["BIOREACTOR", "COLD_STORAGE"]
+    kind: Literal["BIOREACTOR", "COLD_STORAGE", "FORMULATION_LINE"]
     capacity_liters: Positive
     status: Literal["AVAILABLE", "UNAVAILABLE", "UNKNOWN"]
     evidence: Evidence | None = None
     temperature_min_c: float | None = None
     temperature_max_c: float | None = None
+    # Platforms a formulation line can process (e.g. LNP encapsulation for mRNA).
+    # Unset means unknown; the planner never assumes a line is platform-agnostic.
+    platforms: list[ProductionPlatform] | None = None
 
     @model_validator(mode="after")
     def temperature_range(self):
@@ -66,6 +73,9 @@ class Demand(Contract):
     cold_chain_required: bool
     cold_volume_liters: Positive | None = None
     storage_temp_c: float | None = None
+    # Opt-in formulation step between drug-substance production and storage.
+    formulation_required: bool = False
+    formulation_hours: Positive | None = None
 
     @model_validator(mode="after")
     def ordered(self):
@@ -82,12 +92,15 @@ class Offer(Window):
     status: Literal["AVAILABLE", "UNAVAILABLE", "UNKNOWN"]
     cold_resource_id: Identifier | None = None
     cold_window: Window | None = None
+    formulation_resource_id: Identifier | None = None
+    formulation_window: Window | None = None
 
 
 class Reservation(Window):
     reservation_id: Identifier
     resource_id: Identifier
-    # Bioreactor reservations occupy the entire equipment; cold storage uses liters.
+    # Bioreactor and formulation-line reservations occupy the entire equipment;
+    # cold storage uses liters.
     volume_liters: Positive | None = None
 
 

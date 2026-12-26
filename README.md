@@ -116,9 +116,9 @@ See [the demonstration and its limits](docs/commitment-change-demo.md).
 
 The [readiness benchmark](docs/readiness-benchmark.md) adds a separate strict
 fixed-window planner and a browser-readable synthetic report. It checks equipment
-collisions, existing commitments, cold-storage capacity/temperature, and explicit
-unknowns. Formulation, transit, event-runtime integration of this planner, and
-general dependency graphs remain open. This report is not the Phase 3 dashboard.
+collisions, existing commitments, cold-storage capacity/temperature, an opt-in
+formulation step, and explicit unknowns. Transit, fill-finish, event-runtime
+integration of this planner, and general dependency graphs remain open. This report is not the Phase 3 dashboard.
 
 A synthetic simulation layer (design Part VI) now runs alongside the planner:
 scenario generation, virtual partners, a discrete-event network model separating
@@ -138,7 +138,7 @@ simulated; none is a forecast or real capacity. See
 
 - [ ] Connect Redis/NATS event bus to stream candidate intervention payloads to workers.
 - [ ] Implement bounded agent runtime manifests (`services/agent_runtime`) to parse mock regulatory filings and CMO contracts into structured `ActionRecord` payloads.
-- [ ] Add cold-chain storage and formulation dependency checks to the constraint solver.
+- [ ] Add cold-chain storage and formulation dependency checks to the constraint solver. (Partial: the strict fixed-window planner checks cold storage and an opt-in formulation step on a dedicated formulation line; the original allocator does neither, and transit, fill-finish and drug-substance hold steps are not modelled.)
 - [x] Expand synthetic fixtures with multi-pathogen outbreak timelines and disruption injects (synthetic scenario generator, network-model shocks, mock Day-0 injects; archetype labels only).
 
 ### Phase 3: Zero-Trust Federated Proofs & Control Dashboard
