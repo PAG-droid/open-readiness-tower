@@ -61,15 +61,27 @@ def assess_pair(plan, demand, offer, resources):
         uses.append((reactor.resource_id, offer, 1))
     # Opt-in process steps run back to back after drug-substance production:
     # production -> [formulation] -> [fill-finish] -> storage. Each starts when
-    # the previous one ends; an unresolved end (None) is never guessed.
+    # the previous one ends, or when a transit leg into it arrives; a leg is
+    # required between facilities. An unresolved end (None) is never guessed.
     step_end, last_step = offer.end, "production"
+    facility = reactor.facility_id if reactor is not None else None
     for step in PROCESS_STEPS:
         if getattr(demand, step.required):
+            line = resources.get(getattr(offer, step.resource))
+            leg_reasons, step_end, last_step = arrive(plan, demand, offer, step.leg, step_end, last_step, facility,
+                                                       line.facility_id if line is not None else None)
+            reasons += leg_reasons
             step_reasons, step_uses, step_end = assess_step(step, plan, demand, offer, resources, step_end, last_step)
             reasons += step_reasons
             uses += step_uses
             last_step = step.label
+            facility = line.facility_id if line is not None else None
     storage_start = step_end
+    if demand.cold_chain_required:
+        cold = resources.get(offer.cold_resource_id)
+        leg_reasons, storage_start, last_step = arrive(plan, demand, offer, "storage", storage_start, last_step,
+                                                        facility, cold.facility_id if cold is not None else None)
+        reasons += leg_reasons
     if demand.cold_chain_required:
         cold = resources.get(offer.cold_resource_id)
         window = offer.cold_window
@@ -101,13 +113,14 @@ class ProcessStep(NamedTuple):
     volume: str         # Demand volume the line's batch capacity must cover
     resource: str       # Offer resource id
     window: str         # Offer interval
+    leg: str            # TransitLeg.to_step for a shipment into this step
 
 
 PROCESS_STEPS = (
     ProcessStep("formulation", "FORMULATION", "FORMULATION_LINE", "formulation_required", "formulation_hours",
-                "volume_liters", "formulation_resource_id", "formulation_window"),
+                "volume_liters", "formulation_resource_id", "formulation_window", "formulation"),
     ProcessStep("fill-finish", "FILL_FINISH", "FILL_FINISH_LINE", "fill_finish_required", "fill_finish_hours",
-                "fill_volume_liters", "fill_finish_resource_id", "fill_finish_window"),
+                "fill_volume_liters", "fill_finish_resource_id", "fill_finish_window", "fill_finish"),
 )
 
 
@@ -146,6 +159,36 @@ def assess_step(step, plan, demand, offer, resources, previous_end, previous_lab
     if any(r.resource_id == line.resource_id and overlap(r, window) for r in plan.reservations):
         reasons.append(issue("EXISTING_COMMITMENT", f"{line.resource_id}: overlaps an existing reservation"))
     return reasons, [(line.resource_id, window, 1)], window.end
+
+
+def arrive(plan, demand, offer, to_step, previous_end, previous_label, from_facility, to_facility):
+    """Check the transit leg into ``to_step``; return (reasons, arrival time, label for the next check).
+
+    A leg is required when both facilities are known and differ; a missing one is
+    UNKNOWN. A supplied leg is checked even within one facility. The leg must
+    leave when the previous step ends, last at least its stated hours, arrive by
+    the deadline, keep the product's storage temperature inside its envelope and
+    carry evidence covering the shipment. Lanes have no capacity in this model.
+    """
+    leg = next((item for item in offer.transit_legs if item.to_step == to_step), None)
+    target = to_step.replace("_", "-")
+    if leg is None:
+        if from_facility is not None and to_facility is not None and from_facility != to_facility:
+            return [issue("MISSING_TRANSIT", f"No transit leg from {from_facility} to {to_facility} ({target})", True)], None, "transit"
+        return [], previous_end, previous_label
+    label = f"transit to {target}"
+    reasons = evidence_issues(leg.evidence, plan.as_of, leg.end, label)
+    if ((previous_end is not None and leg.start != previous_end)
+            or leg.end > min(plan.horizon_end, demand.latest_end)
+            or (leg.end - leg.start).total_seconds() < leg.min_hours * 3600):
+        reasons.append(issue("TRANSIT_TIMING_MISMATCH",
+                             f"{label.capitalize()} must leave at {previous_label} end, meet its stated duration, "
+                             "and arrive by the deadline"))
+    if demand.storage_temp_c is None or leg.temperature_min_c is None or leg.temperature_max_c is None:
+        reasons.append(issue("MISSING_TRANSIT_TEMPERATURE", f"{label}: product temperature or shipping envelope is unresolved", True))
+    elif not leg.temperature_min_c <= demand.storage_temp_c <= leg.temperature_max_c:
+        reasons.append(issue("TRANSIT_TEMPERATURE_MISMATCH", f"{label}: shipping envelope excludes the product temperature"))
+    return reasons, leg.end, "transit"
 
 
 def resource_issues(resource, window, as_of):

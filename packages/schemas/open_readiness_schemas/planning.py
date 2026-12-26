@@ -90,6 +90,22 @@ class Demand(Contract):
         return self
 
 
+class TransitLeg(Window):
+    """A stated shipment into one step: no geography, distance or lane capacity is inferred."""
+    to_step: Literal["formulation", "fill_finish", "storage"]
+    min_hours: Positive
+    temperature_min_c: float | None = None
+    temperature_max_c: float | None = None
+    evidence: Evidence | None = None
+
+    @model_validator(mode="after")
+    def temperature_range(self):
+        if (self.temperature_min_c is not None and self.temperature_max_c is not None
+                and self.temperature_min_c > self.temperature_max_c):
+            raise ValueError("temperature minimum must not exceed maximum")
+        return self
+
+
 class Offer(Window):
     slot_id: Identifier
     resource_id: Identifier | None = None
@@ -102,6 +118,15 @@ class Offer(Window):
     formulation_window: Window | None = None
     fill_finish_resource_id: Identifier | None = None
     fill_finish_window: Window | None = None
+    # Required when consecutive steps sit at different facilities; optional otherwise.
+    transit_legs: list[TransitLeg] = Field(default_factory=list, max_length=3)
+
+    @model_validator(mode="after")
+    def one_leg_per_step(self):
+        steps = [leg.to_step for leg in self.transit_legs]
+        if len(steps) != len(set(steps)):
+            raise ValueError("at most one transit leg per destination step")
+        return self
 
 
 class Reservation(Window):

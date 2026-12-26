@@ -88,11 +88,23 @@ integration into the event runtime needs its own versioned event contract and te
   formulation timing is unknown, the fill-finish start is not judged against a
   guess. Vial or container format, line clearance, media fills, inspection,
   release testing and yield are not modeled.
+- **Transit between facilities:** When two consecutive steps (production,
+  formulation, fill-finish, storage) use resources at different `facility_id`s, the
+  offer must state a transit leg into the later step (`transit_legs`, one per
+  destination `to_step`). A missing leg is UNKNOWN; transit time is never
+  inferred from geography or distance. A leg leaves exactly when the previous step
+  ends, lasts at least its stated `min_hours`, arrives by the deadline/horizon, and
+  the next step starts exactly on arrival. The product's `storage_temp_c` must lie
+  inside the leg's temperature envelope (either side unknown is UNKNOWN), and the
+  leg's evidence must cover the shipment. A leg supplied within one facility is
+  checked the same way. Lanes have no capacity, so shipments never compete.
+  Excursions, customs, routing and carrier performance are not modeled.
 - **Cold storage:** Required storage starts immediately when the last upstream
-  step ends (production, formulation or fill-finish) and ends by the deadline/horizon. Its resource must cover the interval, temperature, and
+  step ends (production, formulation or fill-finish), or on arrival of a transit
+  leg into storage, and ends by the deadline/horizon. Its resource must cover the interval, temperature, and
   declared product volume. Concurrent uses and existing reservations share its
   cumulative liter capacity. Product storage volume is supplied explicitly; it is
-  not inferred from bioreactor liters or target doses. Transit, geography,
+  not inferred from bioreactor liters or target doses. Geography,
   temperature excursions, and validated process compatibility are not modeled. Temperature containment is a simplified fixture assumption.
 - **Evidence metadata:** Offer and resource metadata must contain a digest,
   observation time, and validity end. Observations cannot be in the future. Validity

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Strict planner: stated transit legs between facilities. When consecutive
+  steps (production, formulation, fill-finish, storage) sit at different
+  `facility_id`s, an offer must state a leg into the later step
+  (`Offer.transit_legs`, `to_step`, window, `min_hours`, temperature envelope,
+  evidence); a missing leg is UNKNOWN. Checks departure at the previous step's
+  end, stated duration, arrival by the deadline, the next step starting on
+  arrival, the product temperature inside the envelope, and evidence. No lane
+  capacity, no geography. Same-site plans and the six benchmark results are
+  unchanged; `docs/index.html` regenerated for the new optional field. Roadmap
+  Phase 2.
 - Strict planner: opt-in fill-finish step after formulation (or production)
   and before cold storage (`fill_finish_required`, `fill_finish_hours`, a stated
   `fill_volume_liters`, a `FILL_FINISH_LINE` resource, and an offer's
