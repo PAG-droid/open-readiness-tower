@@ -10,6 +10,12 @@
   stay UNKNOWN. Off by default: the six benchmark results are unchanged, and
   `docs/index.html` is regenerated only because the plan schema gained the new
   optional fields. Roadmap Phase 2.
+- Docs: credit the #130 contributor; replace completed starter task #127
+  with #133.
+- `compare_levers.py --seeds 7 11 13 17 23` runs the lever comparison once per
+  base seed and writes `seeds.json` and `seeds.md` (share change per lever and
+  seed with its SE, baseline per seed, tie-aware ranking per seed, interaction
+  per seed). Without `--seeds` the output is unchanged (#127).
 - Docs: credit the #126 contributor; replace completed starter task #123
   with #127.
 - `compare_policies.py --seeds`: tied policies now share a competition rank
