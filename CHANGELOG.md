@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Docs: credit the #126 contributor; replace completed starter task #123
+  with #127.
 - `compare_policies.py --seeds`: tied policies now share a competition rank
   (1, 2, 2, 2, 5), `rank_by_seed` lists tie groups, and `seeds.md` shows ties
   with `=`, so a tie-break is no longer read as a difference (#123).
