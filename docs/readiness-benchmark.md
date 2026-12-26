@@ -75,13 +75,24 @@ integration into the event runtime needs its own versioned event contract and te
   bioreactor it serves one programme at a time, so shared lines and existing
   reservations collide. Missing line, interval or duration is UNKNOWN. The six
   published cases do not use this step; it is off by default and their results are
-  unchanged. Formulation chemistry, yield, release testing, fill-finish and
-  process validation are not modeled.
-- **Cold storage:** Required storage starts immediately at production end (or at
-  formulation end, when formulation is required) and ends by the deadline/horizon. Its resource must cover the interval, temperature, and
+  unchanged. Formulation chemistry, yield, release testing and process
+  validation are not modeled.
+- **Fill-finish (opt-in):** A demand with `fill_finish_required: true` must name a
+  `FILL_FINISH_LINE` resource (`fill_finish_resource_id`) and interval
+  (`fill_finish_window`), a `fill_finish_hours` duration and a drug-product volume
+  `fill_volume_liters`. The volume is stated, never inferred from drug-substance
+  liters, because drug product is often diluted. The step starts exactly when
+  formulation ends, or when production ends if formulation is not required, and
+  follows the same rules as formulation: duration, deadline, declared platforms
+  (undeclared is UNKNOWN), batch volume, evidence, status and exclusive use. When
+  formulation timing is unknown, the fill-finish start is not judged against a
+  guess. Vial or container format, line clearance, media fills, inspection,
+  release testing and yield are not modeled.
+- **Cold storage:** Required storage starts immediately when the last upstream
+  step ends (production, formulation or fill-finish) and ends by the deadline/horizon. Its resource must cover the interval, temperature, and
   declared product volume. Concurrent uses and existing reservations share its
   cumulative liter capacity. Product storage volume is supplied explicitly; it is
-  not inferred from bioreactor liters or target doses. Transit, geography, fill-finish,
+  not inferred from bioreactor liters or target doses. Transit, geography,
   temperature excursions, and validated process compatibility are not modeled. Temperature containment is a simplified fixture assumption.
 - **Evidence metadata:** Offer and resource metadata must contain a digest,
   observation time, and validity end. Observations cannot be in the future. Validity

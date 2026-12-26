@@ -1,10 +1,11 @@
-"""Fixed-window allocation with equipment, formulation, cold-storage, and explicit unknowns.
+"""Fixed-window allocation with equipment, formulation, fill-finish, cold-storage, and explicit unknowns.
 
 The historical allocator remains a separate compatibility demonstration. This
 planner never silently falls back to its weaker eligibility checks.
 """
 
 from time import monotonic
+from typing import NamedTuple
 
 from ortools.linear_solver import pywraplp
 from open_readiness_schemas.planning import EXCLUSIVE_KINDS, Plan
@@ -58,13 +59,17 @@ def assess_pair(plan, demand, offer, resources):
         if any(r.resource_id == reactor.resource_id and overlap(r, offer) for r in plan.reservations):
             reasons.append(issue("EXISTING_COMMITMENT", f"{reactor.resource_id}: overlaps an existing reservation"))
         uses.append((reactor.resource_id, offer, 1))
-    # Product reaches storage when the last upstream step ends: formulation when
-    # it is required, otherwise drug-substance production.
-    storage_start = offer.end
-    if demand.formulation_required:
-        formulation_reasons, formulation_uses, storage_start = assess_formulation(plan, demand, offer, resources)
-        reasons += formulation_reasons
-        uses += formulation_uses
+    # Opt-in process steps run back to back after drug-substance production:
+    # production -> [formulation] -> [fill-finish] -> storage. Each starts when
+    # the previous one ends; an unresolved end (None) is never guessed.
+    step_end, last_step = offer.end, "production"
+    for step in PROCESS_STEPS:
+        if getattr(demand, step.required):
+            step_reasons, step_uses, step_end = assess_step(step, plan, demand, offer, resources, step_end, last_step)
+            reasons += step_reasons
+            uses += step_uses
+            last_step = step.label
+    storage_start = step_end
     if demand.cold_chain_required:
         cold = resources.get(offer.cold_resource_id)
         window = offer.cold_window
@@ -76,8 +81,7 @@ def assess_pair(plan, demand, offer, resources):
             reasons += resource_issues(cold, window, plan.as_of)
             if storage_start is not None and (window.start != storage_start
                                               or window.end > min(plan.horizon_end, demand.latest_end)):
-                step = "formulation" if demand.formulation_required else "production"
-                reasons.append(issue("COLD_TIMING_MISMATCH", f"Storage must begin at {step} end and finish by the deadline"))
+                reasons.append(issue("COLD_TIMING_MISMATCH", f"Storage must begin at {last_step} end and finish by the deadline"))
             if cold.temperature_min_c is None or cold.temperature_max_c is None:
                 reasons.append(issue("MISSING_TEMPERATURE", "Cold-storage temperature envelope is unresolved", True))
             elif not cold.temperature_min_c <= demand.storage_temp_c <= cold.temperature_max_c:
@@ -88,31 +92,57 @@ def assess_pair(plan, demand, offer, resources):
     return reasons, uses
 
 
-def assess_formulation(plan, demand, offer, resources):
-    """Check the opt-in formulation step; return (reasons, uses, formulation end).
+class ProcessStep(NamedTuple):
+    label: str          # human label in messages
+    code: str           # reason-code stem, e.g. FORMULATION -> FORMULATION_TIMING_MISMATCH
+    kind: str           # required resource kind
+    required: str       # Demand flag
+    hours: str          # Demand minimum duration
+    volume: str         # Demand volume the line's batch capacity must cover
+    resource: str       # Offer resource id
+    window: str         # Offer interval
 
-    The step must start when drug-substance production ends (no hold step is
-    modelled), last at least ``formulation_hours`` and finish by the deadline. A
-    formulation line serves one programme at a time. The end is None when the
-    step's timing is unresolved, so storage timing is not judged against a guess.
+
+PROCESS_STEPS = (
+    ProcessStep("formulation", "FORMULATION", "FORMULATION_LINE", "formulation_required", "formulation_hours",
+                "volume_liters", "formulation_resource_id", "formulation_window"),
+    ProcessStep("fill-finish", "FILL_FINISH", "FILL_FINISH_LINE", "fill_finish_required", "fill_finish_hours",
+                "fill_volume_liters", "fill_finish_resource_id", "fill_finish_window"),
+)
+
+
+def assess_step(step, plan, demand, offer, resources, previous_end, previous_label):
+    """Check one opt-in process step; return (reasons, uses, step end).
+
+    The step must start when the previous step ends (no hold step is modelled),
+    last at least its stated hours and finish by the deadline. Its line serves
+    one programme at a time, must declare the candidate's platform and must
+    hold the step's volume. Missing line, interval, duration or volume is
+    UNKNOWN and returns no end, so later timing is not judged against a guess.
+    When the previous end is unknown, this step's start is not judged either.
     """
-    line = resources.get(offer.formulation_resource_id)
-    window = offer.formulation_window
-    if line is None or window is None or demand.formulation_hours is None:
-        return [issue("MISSING_FORMULATION", "Required formulation line, interval, or duration is unresolved", True)], [], None
-    if line.kind != "FORMULATION_LINE":
-        return [issue("WRONG_RESOURCE_KIND", "Formulation dependency must reference a formulation line")], [], window.end
+    line = resources.get(getattr(offer, step.resource))
+    window = getattr(offer, step.window)
+    hours, volume = getattr(demand, step.hours), getattr(demand, step.volume)
+    if line is None or window is None or hours is None or volume is None:
+        return [issue(f"MISSING_{step.code}",
+                      f"Required {step.label} line, interval, duration, or volume is unresolved", True)], [], None
+    if line.kind != step.kind:
+        return [issue("WRONG_RESOURCE_KIND", f"{step.label.capitalize()} dependency must reference a "
+                                             f"{step.label} line")], [], window.end
     reasons = resource_issues(line, window, plan.as_of)
-    if (window.start != offer.end or window.end > min(plan.horizon_end, demand.latest_end)
-            or (window.end - window.start).total_seconds() < demand.formulation_hours * 3600):
-        reasons.append(issue("FORMULATION_TIMING_MISMATCH",
-                             "Formulation must begin at production end, meet its duration, and finish by the deadline"))
+    if ((previous_end is not None and window.start != previous_end)
+            or window.end > min(plan.horizon_end, demand.latest_end)
+            or (window.end - window.start).total_seconds() < hours * 3600):
+        reasons.append(issue(f"{step.code}_TIMING_MISMATCH",
+                             f"{step.label.capitalize()} must begin at {previous_label} end, meet its duration, "
+                             "and finish by the deadline"))
     if line.platforms is None:
-        reasons.append(issue("MISSING_FORMULATION_PLATFORM", f"{line.resource_id}: supported platforms are unresolved", True))
+        reasons.append(issue(f"MISSING_{step.code}_PLATFORM", f"{line.resource_id}: supported platforms are unresolved", True))
     elif demand.platform not in line.platforms:
-        reasons.append(issue("FORMULATION_PLATFORM_MISMATCH", f"{line.resource_id}: does not process the candidate platform"))
-    if line.capacity_liters < demand.volume_liters:
-        reasons.append(issue("FORMULATION_CAPACITY", f"{line.resource_id}: batch volume is insufficient"))
+        reasons.append(issue(f"{step.code}_PLATFORM_MISMATCH", f"{line.resource_id}: does not process the candidate platform"))
+    if line.capacity_liters < volume:
+        reasons.append(issue(f"{step.code}_CAPACITY", f"{line.resource_id}: batch volume is insufficient"))
     if any(r.resource_id == line.resource_id and overlap(r, window) for r in plan.reservations):
         reasons.append(issue("EXISTING_COMMITMENT", f"{line.resource_id}: overlaps an existing reservation"))
     return reasons, [(line.resource_id, window, 1)], window.end
@@ -155,7 +185,7 @@ def solve_plan(plan: Plan):
         solver.Add(solver.Sum(v for (_, slot), v in variables.items() if slot == offer.slot_id) <= 1)
 
     # Every start/end boundary partitions time into constant-usage intervals.
-    # Bioreactors and formulation lines are exclusive; cold storage has cumulative liter capacity.
+    # Bioreactors and formulation/fill-finish lines are exclusive; cold storage has cumulative liter capacity.
     resource_constraints = []
     for resource_id, resource in sorted(resources.items()):
         uses = [(key, interval, quantity) for key, records in usage.items()

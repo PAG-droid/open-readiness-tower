@@ -39,20 +39,21 @@ class Window(Contract):
 
 
 # Equipment used by one programme at a time. Cold storage is shared by volume.
-EXCLUSIVE_KINDS = frozenset({"BIOREACTOR", "FORMULATION_LINE"})
+EXCLUSIVE_KINDS = frozenset({"BIOREACTOR", "FORMULATION_LINE", "FILL_FINISH_LINE"})
 
 
 class Resource(Window):
     resource_id: Identifier
     facility_id: Identifier
-    kind: Literal["BIOREACTOR", "COLD_STORAGE", "FORMULATION_LINE"]
+    kind: Literal["BIOREACTOR", "COLD_STORAGE", "FORMULATION_LINE", "FILL_FINISH_LINE"]
     capacity_liters: Positive
     status: Literal["AVAILABLE", "UNAVAILABLE", "UNKNOWN"]
     evidence: Evidence | None = None
     temperature_min_c: float | None = None
     temperature_max_c: float | None = None
-    # Platforms a formulation line can process (e.g. LNP encapsulation for mRNA).
-    # Unset means unknown; the planner never assumes a line is platform-agnostic.
+    # Platforms a formulation or fill-finish line can process (e.g. LNP
+    # encapsulation for mRNA, containment for viral vectors). Unset means
+    # unknown; the planner never assumes a line is platform-agnostic.
     platforms: list[ProductionPlatform] | None = None
 
     @model_validator(mode="after")
@@ -76,6 +77,11 @@ class Demand(Contract):
     # Opt-in formulation step between drug-substance production and storage.
     formulation_required: bool = False
     formulation_hours: Positive | None = None
+    # Opt-in fill-finish step after formulation (or production). Drug-product
+    # volume is stated, never inferred from drug-substance liters.
+    fill_finish_required: bool = False
+    fill_finish_hours: Positive | None = None
+    fill_volume_liters: Positive | None = None
 
     @model_validator(mode="after")
     def ordered(self):
@@ -94,13 +100,15 @@ class Offer(Window):
     cold_window: Window | None = None
     formulation_resource_id: Identifier | None = None
     formulation_window: Window | None = None
+    fill_finish_resource_id: Identifier | None = None
+    fill_finish_window: Window | None = None
 
 
 class Reservation(Window):
     reservation_id: Identifier
     resource_id: Identifier
-    # Bioreactor and formulation-line reservations occupy the entire equipment;
-    # cold storage uses liters.
+    # Bioreactor, formulation-line and fill-finish-line reservations occupy the
+    # entire equipment; cold storage uses liters.
     volume_liters: Positive | None = None
 
 
