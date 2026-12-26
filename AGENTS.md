@@ -27,8 +27,9 @@ implementing changes, and keep their duplicated content synchronized.
   scope change explicitly instead of silently extending the architecture.
 - Cryptographic proof verification before VERIFIED is a required target
   safeguard. Until implemented, describe the current evidence-string check
-  accurately. A hash alone does not prove authenticity, and expiry filtering
-  is not the planned automated commitment-decay engine.
+  accurately. A hash alone does not prove authenticity. The commitment-decay
+  pass (`services/commitment_decay`) reads validity metadata only; do not
+  describe it as verifying evidence or as a scheduled runtime service.
 - Update the roadmap and implementation-status documentation when capabilities
   change. Keep unimplemented runtime, federation, and dashboard items unchecked.
 
