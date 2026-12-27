@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Mock Day-0 exercise: close the per-desk blind spots with test items, not a
+  new rubric rule (#108, #110). Fill-finish commitments carry the node's
+  attested status, evidence age and verification (stale at seed 7, so a
+  trusting supply lead now fails false-readiness detection, named in
+  `responsible_roles`), and the burst carries a `cmc_quality` item resting on
+  an unverified self-report and a `regulatory_ethics` item resting on stale
+  evidence (a rubber-stamping quality lead and a trusting regulatory lead now
+  fail the same way). `all_careful` still passes 27/27 and the trusting and
+  freshness-only players still fail; the standard burst is 12 items (18
+  proposals with gate 1), so the decision-load comparison numbers move and the
+  global priority cap now defers the priority-2 cold-chain item at no cost in
+  days. Before/after team verdicts in `docs/day0-teams.md`; no register change.
+
 - Docs: `sensitivity.md` reruns the tornado analysis on seeds 7, 11, 13, 17
   and 23 at `24c982f` (seed 7 reproduces the published tables exactly).
   Regional mRNA tech-transfer speed ranks first on every seed for both
