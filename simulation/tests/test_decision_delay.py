@@ -38,14 +38,19 @@ def test_default_exercise_loses_no_days_and_keeps_its_outcome():
     record, aar = play()
     delay = record["decision_delay"]
     assert delay["label"].startswith("SYNTHETIC") and delay["deferred_wait_days"] == 14
-    assert delay["days_lost_first_gmp_lot"] == 0.0 and delay["caused_by"] == [] and delay["holds"] == {}
+    assert delay["days_lost_first_gmp_lot"] == 0.0 and delay["caused_by"] == []
     assert delay["delayed"] == delay["undelayed"]
     assert round(record["outcome"]["days_to_first_gmp_lot"], 3) == delay["undelayed"]["days_to_first_gmp_lot"] == 95.465
     assert record["outcome"]["illustrative_doses_by_day_100"] == 1000.0
-    # The relevant items that unblock work all surface on arrival; the deferred ones unblock nothing.
+    # The priority-1 items that unblock work surface on arrival. The priority cap defers the priority-2
+    # cold-chain item behind them and the two urgent-looking traps; its 14-day escalation hold on the
+    # second site's tech transfer costs the first GMP lot no days.
     assert {r["item"] for r in delay["items"]} == {"qc-assay-reagent-lot", "fill-finish-media-fill",
                                                    "cold-chain-qualification", "batch-record-template"}
-    assert all(r["effect"] == "no_delay" for r in delay["items"])
+    cold = next(r for r in delay["items"] if r["item"] == "cold-chain-qualification")
+    assert cold["deferred"] and cold["delay_days"] == 14 and cold["effect"] == "held"
+    assert cold["days_lost_alone"] == 0.0 and set(delay["holds"]) == {"tech_transfer_second_site"}
+    assert all(r["effect"] == "no_delay" for r in delay["items"] if r is not cold)
     assert set(delay["days_lost_by_role"].values()) == {0.0}
     assert aar["score"]["passed"] and aar["score"]["total"] == 27
     assert "## Decision delay" in render_markdown(aar)

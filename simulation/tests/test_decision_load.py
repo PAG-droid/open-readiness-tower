@@ -24,8 +24,9 @@ from simulation.register.check import RegisterError  # noqa: E402
 PLAYERS = ROOT / "simulation/fixtures/day0/players"
 CFG = load_config()
 LOAD = load_decision_load_config()
-SUPPLY, PLATFORM, QUALITY, DIRECTOR = ("synthetic_supply_lead", "synthetic_platform_lead", "synthetic_quality_lead",
-                                       "synthetic_exercise_director")
+SUPPLY, PLATFORM, QUALITY, DIRECTOR, REGULATORY = (
+    "synthetic_supply_lead", "synthetic_platform_lead", "synthetic_quality_lead",
+    "synthetic_exercise_director", "synthetic_regulatory_lead")
 
 
 def play(cfg=CFG, player: str = "careful", seed: int = 7, load_cfg=None):
@@ -55,16 +56,20 @@ def test_default_load_is_measured_per_role_and_day_and_stays_within_the_envelope
     assert load["envelope"] == {"max_decisions_per_role_per_day": 4}
     assert day_load(record, PLATFORM, 0)["decisions"] == 4  # four site reservations at gate 1
     assert day_load(record, SUPPLY, 0)["decisions"] == 2  # two fill-finish slots
-    assert day_load(record, SUPPLY, 30)["decisions"] == 2 and day_load(record, QUALITY, 30)["decisions"] == 2
-    assert day_load(record, DIRECTOR, 30)["decisions"] == 1  # an ungrouped item falls back to the director
+    # The priority cap surfaces the five priority-1 items: three relevant blockers and the quality and
+    # regulatory false-readiness traps. The priority-2 cold-chain item and the noise are deferred.
+    assert day_load(record, SUPPLY, 30)["decisions"] == 1 and day_load(record, QUALITY, 30)["decisions"] == 3
+    assert day_load(record, REGULATORY, 30)["decisions"] == 1
+    assert day_load(record, DIRECTOR, 30)["decisions"] == 0  # every ungrouped item is deferred by the cap
     assert load["breaches"] == [] and load["peak_decisions_per_role_day"] == 4
-    assert load["totals"] == {"required": 16, "decisions": 11, "delayed": 0, "deferred": 5, "batched": 0}
-    assert sum(r["queue_end_of_day"] for r in load["per_role_day"] if r["day"] == 30) == 5
-    # The default rubric is unchanged: the careful player still scores 3 on overload handling and passes.
+    assert load["totals"] == {"required": 18, "decisions": 11, "delayed": 0, "deferred": 7, "batched": 0}
+    assert sum(r["queue_end_of_day"] for r in load["per_role_day"] if r["day"] == 30) == 7
+    # The careful player still scores 3 on overload handling and passes 27/27.
     assert aar["score"]["dimensions"]["overload_handling"]["score"] == 3 and aar["score"]["passed"]
     owners = {r.body["proposal"]["proposal_id"]: r.body["decision_owner"] for r in ledger.rows("proposal")
               if "decision_owner" in r.body}
-    assert owners["G1-R01"] == PLATFORM and owners["G1-FA"] == SUPPLY and owners["G2-05"] == DIRECTOR
+    assert owners["G1-R01"] == PLATFORM and owners["G1-FA"] == SUPPLY
+    assert owners["G2-03"] == QUALITY and owners["G2-04"] == REGULATORY and owners["G2-05"] == QUALITY
     assert "## Decision load" in render_markdown(aar)
 
 

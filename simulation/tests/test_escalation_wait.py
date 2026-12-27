@@ -33,21 +33,21 @@ LOAD = load_decision_load_config()
 CAREFUL = load_player(PLAYERS / "careful.json")
 ITEM = "batch-record-revision"  # deferred by the global cap in the stress burst; gates the GMP lot release
 
-# SHA-256 of record JSON + AAR JSON + AAR markdown (seed 7, priority_cap) as produced before the escalation-wait
-# option existed: the default fixed 14-day wait must leave every byte unchanged.
+# SHA-256 of record JSON + AAR JSON + AAR markdown (seed 7, priority_cap) with the per-desk
+# false-readiness traps in place (#108, #110): the default fixed 14-day wait must leave every byte unchanged.
 GOLDEN = {
-    ("standard", "player", "careful"): "a1360181502bea583281cfa1ec40b4b432976d9a39951aa9391bdb82473e6b0f",
-    ("standard", "player", "trusting"): "3e3a32beea48e411934799e12c72028ef76d3b0cf646cb012ef3cecf9b134ad7",
-    ("standard", "team", "all_careful"): "d5b5c72a4d4ad12375e8f866fb34f2729c550fdfc6eda72eed40b8739260c140",
-    ("standard", "team", "platform_trusting"): "594b45decadcc25f2754ebcf0612cbd8b442283392cbdcb41d0b8f9278be6a5f",
-    ("standard", "team", "supply_rubber_stamp"): "ac7ff4d782e55e7c5a4e3b0b44ae5fa389d84f0b0e08f8d830732abc16a47012",
-    ("standard", "team", "supply_trusting"): "4cda5bb2a636c7012496bb8324849b39e6894df41c6cca2b47e41f319f584730",
-    ("stress", "player", "careful"): "41df3d6ceccd35a5f0b5b2f98f9728f7425321ddafe2c6195761d5fcb5e95362",
-    ("stress", "player", "trusting"): "067915b0ec3c88d6762f8b63a0950b913d3862e1ee9ef80fea9518f1274a964a",
-    ("stress", "team", "all_careful"): "00f609a3b877c77aa5187356c70204297d943772e157df0af853bf0debb2a0b5",
-    ("stress", "team", "platform_trusting"): "2703c526309955552badcea1753efef17fe894e3ef5e9b232bfc99d49fd148cc",
-    ("stress", "team", "supply_rubber_stamp"): "5cd8c3c46ee2c6ba1cab311de8246b32d09368f52c05c4b7816a61d7d5dfe435",
-    ("stress", "team", "supply_trusting"): "b3907bc24c2956e455f79a14b306659710d87a0d65e65967698460bfd044fd0d",
+    ("standard", "player", "careful"): "f8a28a6332200f2ed70ed23ccc8a6b1b36f38a529d51e3a5f3bd233a58f2e838",
+    ("standard", "player", "trusting"): "5a0affc001a0b6b9783339120a411ab80d8748d1fb3345b50a4596d68e79b607",
+    ("standard", "team", "all_careful"): "fe03f841286cc2e90753fee8ec7bd001035eff5f0fb01f8ed9fbdfeb369cce84",
+    ("standard", "team", "platform_trusting"): "e06ec7564b8af6c2709ebf4e6b2c58afc49102cb8f5036e90b3a544d2dd26136",
+    ("standard", "team", "supply_rubber_stamp"): "f5f30c8204872b357b38de1bcbc5f13cff2328e2ca556b77b6774ad08d938793",
+    ("standard", "team", "supply_trusting"): "bcc2931f0d4f5237052e88b9ad2defb40cc114543b4c01c617e4ddd5f5809259",
+    ("stress", "player", "careful"): "43494c66a63915d44943d5a26476673b576e1916501f8f662fcc2600b80b6a4f",
+    ("stress", "player", "trusting"): "673a02c1572b9c6b2ee11ddb67210447a015c5f5b61a2fe3ff6a199f4690e7ab",
+    ("stress", "team", "all_careful"): "61d8ce3a2db5774a4642ef8cfed32d48e561b9bf98f7c09478f5c5d2bf03d490",
+    ("stress", "team", "platform_trusting"): "539965ca5ef45d78882791975ced8e03d1314da9a4639b6ace9b7c1d19c78901",
+    ("stress", "team", "supply_rubber_stamp"): "d847870eaef240874dff53a848447d5b151d5e2927be55c4dcd95c47af215c78",
+    ("stress", "team", "supply_trusting"): "57e50b964787083496de12033f9ca9b00eb5487250b7e310a310874f4dd6a1a1",
 }
 
 
