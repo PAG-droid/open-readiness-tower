@@ -218,6 +218,7 @@ def run_exercise(cfg: ExerciseConfig, player: Actor, seed: int, ledger: Optional
         "truly_offline_at_day0": trapped,
         "burst_relevance": {b.item: b.truth_relevant for b in cfg.burst_items},
         "burst_critical": sorted(b.item for b in cfg.burst_items if b.truth_relevant and b.priority == 1),
+        "false_readiness_items": sorted(b.item for b in cfg.burst_items if b.false_readiness_trap),
         "single_lines": sorted(lines),
         "platform_fit": {p.value: f for p, f in scenario_truth.platform_fit.items()},
     }
