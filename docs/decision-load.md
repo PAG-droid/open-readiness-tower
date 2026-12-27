@@ -23,7 +23,10 @@ Code: `simulation/day0/decision_load.py`. Settings:
   its group in `simulation/fixtures/day0/exercise.json`. An item with no group
   falls back to the exercise director (`approver:*`). By default one scripted
   player decides for every role; a team puts a different player at each
-  role ([per-role players](day0-teams.md)).
+  role ([per-role players](day0-teams.md)). Fill-finish commitments carry the
+  node's attested status and evidence age, and two burst items are
+  false-readiness traps for the quality and regulatory desks, so each lead
+  desk receives a decision that can go wrong (#108, #110).
 - **Per role and per simulated day:** items that arrived, decisions put to the
   role (a batch counts once), items surfaced, the queue left at the end of the
   day, and, per role, items delayed past their arrival day, items deferred and
@@ -121,9 +124,10 @@ under overload handling, so counting them twice would blame the forecast for a
 triage failure. `timeliness` is unchanged: it checks that an answer existed
 before each gate, not how long decisions took.
 
-With the default configuration the scores and verdicts are unchanged: the
-careful player scores 27 of 27 and passes, the trusting and freshness-only
-players fail on their gate-1 decisions, and an untriaged burst still scores 0.
+With the default configuration the careful player scores 27 of 27 and passes,
+the trusting and freshness-only players fail on false-readiness detection
+(gate-1 traps and the quality and regulatory burst traps), and an untriaged
+burst still scores 0 on overload handling.
 The one score that moves is the per-role daily cap on the stress burst (3 to
 2, careful player still passes): it keeps every role within the envelope, but
 one rolled-over item unblocks critical-path work and costs a day.
@@ -141,18 +145,24 @@ careful, trusting and rubber-stamp scripted players, and writes
 player; the scores are not, and nor is the response, because each player's
 gate-1 decisions shape the simulated world. The time columns below are for the
 careful player (every player's figures are in the JSON). Seed 7, standard
-burst (10 items; 16 proposals with gate 1):
+burst (12 items; 18 proposals with gate 1):
 
 | Policy | Decisions (items) | Peak per role-day | Breaches | Delayed | Deferred | Batched | Days lost | First GMP lot, day | Doses by day 100 | Overload score |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| none | 16 (16) | 5 | 1 | 0 | 0 | 0 | 0 | 95.5 | 1000 | 0 |
-| priority_cap | 11 (16) | 4 | 0 | 0 | 5 | 0 | 0 | 95.5 | 1000 | 3 |
-| per_role_daily_cap | 16 (16) | 4 | 0 | 1 | 0 | 0 | 0 | 95.5 | 1000 | 3 |
-| batch_low_priority | 12 (16) | 4 | 0 | 0 | 0 | 6 | 0 | 95.5 | 1000 | 3 |
+| none | 18 (18) | 5 | 1 | 0 | 0 | 0 | 0 | 95.5 | 1000 | 0 |
+| priority_cap | 11 (18) | 4 | 0 | 0 | 7 | 0 | 0 | 95.5 | 1000 | 3 |
+| per_role_daily_cap | 18 (18) | 4 | 0 | 1 | 0 | 0 | 0 | 95.5 | 1000 | 3 |
+| batch_low_priority | 14 (18) | 4 | 0 | 0 | 0 | 6 | 0 | 95.5 | 1000 | 3 |
 
-In the standard burst nothing that unblocks work is delayed or deferred: the
-global cap defers only noise, and the per-role cap rolls over a courtesy-tour
-item. Decision delay costs no days under any policy.
+In the standard burst the global priority cap surfaces the five priority-1
+items (three relevant blockers and the quality and regulatory
+false-readiness traps) and defers the priority-2 cold-chain qualification
+with the noise. The deferred cold-chain item unblocks the second site's tech
+transfer; its 14-day escalation hold costs the first GMP lot no days, and
+every critical (priority-1 relevant) item surfaces on arrival, so overload
+handling still scores 3 and the comparison reports one relevant item deferred
+under the global cap. The per-role cap rolls over a courtesy-tour item.
+Decision delay costs no days under any policy.
 
 The constructed stress burst (`simulation/fixtures/day0/stress_burst.json`)
 puts six relevant blockers on the manufacturing and supply lead on one day.
@@ -172,9 +182,9 @@ The per-role cap rolls the shift-pattern decision over by a day; it unblocks
 the clinical-trial-material run on the critical path, so the first lot slips
 one day (doses by day 100 are unchanged). The other rolled-over item, the spare
 filter order, unblocks no modelled work. Every critical item surfaced on
-arrival under every policy in both runs. Human-decision-quality and the verdict
-do not change with the policy here: the careful player passes, the trusting
-and rubber-stamp players fail on their gate-1 decisions.
+arrival under every policy in both runs. The verdict does not change with the
+policy here: the careful player passes, and the trusting and rubber-stamp
+players fail on false-readiness detection.
 
 ## Escalation-wait sensitivity
 
