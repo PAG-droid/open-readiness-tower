@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Original allocator: opt-in dependency checks. `BioreactorAllocationSolver.solve`
+  takes a keyword-only `dependencies` argument (`AllocatorDependencies`) that runs
+  the strict planner's cold-storage, formulation, fill-finish, transit and hold
+  checks (shared code, refactored into `assess_dependencies`,
+  `add_capacity_constraints` and `capacity_conflicts`) on every pair that passes
+  the original filters. BLOCKED or UNKNOWN pairs are not allocatable; lines are
+  exclusive and cold storage cumulative across candidates; conflict messages name
+  the reason codes. Without the argument every result is unchanged. Roadmap Phase 2.
 - Strict planner: stated drug-substance hold steps. An offer may state one
   hold per destination step (`Offer.holds`: `before_step`, window, a
   `COLD_STORAGE` `resource_id`, evidence); the demand states the stability

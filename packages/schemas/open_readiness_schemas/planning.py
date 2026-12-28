@@ -118,6 +118,12 @@ class Hold(Window):
     evidence: Evidence | None = None
 
 
+def one_per_step(items, attribute, label):
+    steps = [getattr(item, attribute) for item in items]
+    if len(steps) != len(set(steps)):
+        raise ValueError(f"at most one {label} per destination step")
+
+
 class Offer(Window):
     slot_id: Identifier
     resource_id: Identifier | None = None
@@ -137,16 +143,12 @@ class Offer(Window):
 
     @model_validator(mode="after")
     def one_leg_per_step(self):
-        steps = [leg.to_step for leg in self.transit_legs]
-        if len(steps) != len(set(steps)):
-            raise ValueError("at most one transit leg per destination step")
+        one_per_step(self.transit_legs, "to_step", "transit leg")
         return self
 
     @model_validator(mode="after")
     def one_hold_per_step(self):
-        steps = [hold.before_step for hold in self.holds]
-        if len(steps) != len(set(steps)):
-            raise ValueError("at most one hold per destination step")
+        one_per_step(self.holds, "before_step", "hold")
         return self
 
 
@@ -176,16 +178,80 @@ class Plan(Contract):
             raise ValueError("as_of must fall within the planning horizon")
         if (self.horizon_end - self.horizon_start).total_seconds() > 100 * 86400:
             raise ValueError("reference horizon must not exceed 100 days")
-        for records, key in ((self.demands, "candidate_id"), (self.resources, "resource_id"),
-                             (self.offers, "slot_id"), (self.reservations, "reservation_id")):
-            values = [getattr(record, key) for record in records]
-            if len(values) != len(set(values)):
-                raise ValueError(f"duplicate {key}")
-        resource_map = {r.resource_id: r for r in self.resources}
-        for reservation in self.reservations:
-            resource = resource_map.get(reservation.resource_id)
-            if resource is None:
-                raise ValueError("reservation references unknown resource")
-            if resource.kind == "COLD_STORAGE" and reservation.volume_liters is None:
-                raise ValueError("cold-storage reservation requires volume_liters")
+        unique_and_referenced(((self.demands, "candidate_id"), (self.resources, "resource_id"),
+                               (self.offers, "slot_id"), (self.reservations, "reservation_id")),
+                              self.resources, self.reservations)
+        return self
+
+
+def unique_and_referenced(groups, resources, reservations):
+    """Reject duplicate IDs and reservations on undeclared resources or without cold-storage liters."""
+    for records, key in groups:
+        values = [getattr(record, key) for record in records]
+        if len(values) != len(set(values)):
+            raise ValueError(f"duplicate {key}")
+    resource_map = {r.resource_id: r for r in resources}
+    for reservation in reservations:
+        resource = resource_map.get(reservation.resource_id)
+        if resource is None:
+            raise ValueError("reservation references unknown resource")
+        if resource.kind == "COLD_STORAGE" and reservation.volume_liters is None:
+            raise ValueError("cold-storage reservation requires volume_liters")
+
+
+# Opt-in dependency inputs for the original BioreactorAllocationSolver. The
+# strict planner's checks are reused; only the shape of the inputs differs.
+
+class DependencyRequirements(Contract):
+    """What one allocator candidate needs after drug-substance production.
+
+    Platform, drug-substance volume and storage temperature are read from the
+    candidate itself; every other value is stated here and never inferred.
+    """
+    candidate_id: Identifier
+    latest_end: datetime
+    cold_chain_required: bool
+    cold_volume_liters: Positive | None = None
+    formulation_required: bool = False
+    formulation_hours: Positive | None = None
+    fill_finish_required: bool = False
+    fill_finish_hours: Positive | None = None
+    fill_volume_liters: Positive | None = None
+    hold_max_hours: Positive | None = None
+    hold_temp_c: float | None = None
+    hold_volume_liters: Positive | None = None
+
+
+class SlotDependencies(Contract):
+    """The dependency resources and windows offered with one capacity slot (same fields as ``Offer``)."""
+    slot_id: Identifier
+    cold_resource_id: Identifier | None = None
+    cold_window: Window | None = None
+    formulation_resource_id: Identifier | None = None
+    formulation_window: Window | None = None
+    fill_finish_resource_id: Identifier | None = None
+    fill_finish_window: Window | None = None
+    transit_legs: list[TransitLeg] = Field(default_factory=list, max_length=3)
+    holds: list[Hold] = Field(default_factory=list, max_length=3)
+
+    @model_validator(mode="after")
+    def one_per_destination(self):
+        one_per_step(self.transit_legs, "to_step", "transit leg")
+        one_per_step(self.holds, "before_step", "hold")
+        return self
+
+
+class AllocatorDependencies(Contract):
+    """Opt-in input to ``BioreactorAllocationSolver.solve(..., dependencies=...)``."""
+    requirements: list[DependencyRequirements] = Field(max_length=50)
+    slots: list[SlotDependencies] = Field(max_length=50)
+    resources: list[Resource] = Field(max_length=50)
+    reservations: list[Reservation] = Field(default_factory=list, max_length=100)
+    reservation_inventory_complete: bool | None = None
+
+    @model_validator(mode="after")
+    def consistent(self):
+        unique_and_referenced(((self.requirements, "candidate_id"), (self.slots, "slot_id"),
+                               (self.resources, "resource_id"), (self.reservations, "reservation_id")),
+                              self.resources, self.reservations)
         return self

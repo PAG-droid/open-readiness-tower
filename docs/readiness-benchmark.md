@@ -49,6 +49,33 @@ reconstructs deterministic artifacts, not a live queue or new institutional acti
 documented behavior. They do not automatically gain these stricter checks. An
 integration into the event runtime needs its own versioned event contract and tests.
 
+**Opt-in dependency checks in the original allocator.** `BioreactorAllocationSolver.solve`
+accepts a keyword-only `dependencies` argument (`AllocatorDependencies`: per-candidate
+`DependencyRequirements`, per-slot `SlotDependencies`, the planner `Resource`s,
+`Reservation`s and `reservation_inventory_complete`). Without it, every result is
+unchanged. With it, every candidate-slot pair that passes the original platform,
+capacity, status and evidence filters also runs the planner's own cold-storage,
+formulation, fill-finish, transit and hold checks below (the same code, not a copy):
+
+- production is the slot's fixed window, so the chain starts at `window_end`, at the
+  slot's `facility_id`; the candidate supplies platform, drug-substance volume and
+  storage temperature, and the requirements state everything else, including a
+  deadline (`latest_end`);
+- a pair with any BLOCKED or UNKNOWN reason gets no allocation variable; there is no
+  fallback to the weaker checks;
+- a candidate without stated requirements is UNKNOWN
+  (`MISSING_DEPENDENCY_REQUIREMENTS`); a slot without stated dependencies offers none,
+  so any required step is UNKNOWN; a pair that would use a dependency resource while
+  the reservation inventory is not declared complete is UNKNOWN
+  (`UNKNOWN_RESERVATIONS`);
+- formulation and fill-finish lines are exclusive and cold storage cumulative across
+  candidates and reservations, with the planner's interval-boundary constraints;
+- each unallocated candidate's conflict message names the reason codes per slot,
+  and `AllocationResult.dependency_assessments` lists every assessed pair.
+
+The allocator keeps its own objective (maximum count, no lexicographic tie-break) and
+does not check that a slot's window lies inside a horizon or after evaluation time.
+
 - **Equipment identity:** Offers reference a canonical `resource_id`, distinct from
   `facility_id`. Separate bioreactors at one facility may operate simultaneously.
   The planner trusts supplied identity mappings; it cannot discover that two

@@ -59,36 +59,49 @@ def assess_pair(plan, demand, offer, resources):
         if any(r.resource_id == reactor.resource_id and overlap(r, offer) for r in plan.reservations):
             reasons.append(issue("EXISTING_COMMITMENT", f"{reactor.resource_id}: overlaps an existing reservation"))
         uses.append((reactor.resource_id, offer, 1))
+    reasons_after, uses_after = assess_dependencies(plan, demand, offer, resources, offer.end,
+                                                    reactor.facility_id if reactor is not None else None)
+    return reasons + reasons_after, uses + uses_after
+
+
+def assess_dependencies(context, demand, offer, resources, production_end, facility):
+    """Check the opt-in chain after drug-substance production; return (reasons, uses).
+
+    Shared by the strict planner and the original allocator's opt-in dependency
+    checks. ``context`` supplies ``as_of``, ``horizon_end`` and ``reservations``
+    (a ``Plan`` does); ``demand`` and ``offer`` supply the planner's dependency
+    fields; ``facility`` is where production ran, or None when unresolved.
+    """
     # Opt-in process steps run back to back after drug-substance production:
     # production -> [formulation] -> [fill-finish] -> storage. Each starts when
     # the previous one ends, after a stated hold, or when a transit leg into it
     # arrives; a leg is required between facilities. An unresolved end (None)
     # is never guessed.
-    step_end, last_step = offer.end, "production"
-    facility = reactor.facility_id if reactor is not None else None
+    reasons, uses = [], []
+    step_end, last_step = production_end, "production"
     for step in PROCESS_STEPS:
         if getattr(demand, step.required):
             line = resources.get(getattr(offer, step.resource))
-            hold_reasons, hold_uses, step_end, last_step = hold_before(plan, demand, offer, resources, step.leg,
+            hold_reasons, hold_uses, step_end, last_step = hold_before(context, demand, offer, resources, step.leg,
                                                                        step_end, last_step, facility)
             reasons += hold_reasons
             uses += hold_uses
-            leg_reasons, step_end, last_step = arrive(plan, demand, offer, step.leg, step_end, last_step, facility,
+            leg_reasons, step_end, last_step = arrive(context, demand, offer, step.leg, step_end, last_step, facility,
                                                        line.facility_id if line is not None else None)
             reasons += leg_reasons
-            step_reasons, step_uses, step_end = assess_step(step, plan, demand, offer, resources, step_end, last_step)
+            step_reasons, step_uses, step_end = assess_step(step, context, demand, offer, resources, step_end, last_step)
             reasons += step_reasons
             uses += step_uses
             last_step = step.label
             facility = line.facility_id if line is not None else None
     storage_start = step_end
     if demand.cold_chain_required:
-        hold_reasons, hold_uses, storage_start, last_step = hold_before(plan, demand, offer, resources, "storage",
+        hold_reasons, hold_uses, storage_start, last_step = hold_before(context, demand, offer, resources, "storage",
                                                                         storage_start, last_step, facility)
         reasons += hold_reasons
         uses += hold_uses
         cold = resources.get(offer.cold_resource_id)
-        leg_reasons, storage_start, last_step = arrive(plan, demand, offer, "storage", storage_start, last_step,
+        leg_reasons, storage_start, last_step = arrive(context, demand, offer, "storage", storage_start, last_step,
                                                         facility, cold.facility_id if cold is not None else None)
         reasons += leg_reasons
     if demand.cold_chain_required:
@@ -99,9 +112,9 @@ def assess_pair(plan, demand, offer, resources):
         elif cold.kind != "COLD_STORAGE":
             reasons.append(issue("WRONG_RESOURCE_KIND", "Cold-chain dependency must reference cold storage"))
         else:
-            reasons += resource_issues(cold, window, plan.as_of)
+            reasons += resource_issues(cold, window, context.as_of)
             if storage_start is not None and (window.start != storage_start
-                                              or window.end > min(plan.horizon_end, demand.latest_end)):
+                                              or window.end > min(context.horizon_end, demand.latest_end)):
                 reasons.append(issue("COLD_TIMING_MISMATCH", f"Storage must begin at {last_step} end and finish by the deadline"))
             if cold.temperature_min_c is None or cold.temperature_max_c is None:
                 reasons.append(issue("MISSING_TEMPERATURE", "Cold-storage temperature envelope is unresolved", True))
@@ -251,6 +264,52 @@ def resource_issues(resource, window, as_of):
     return reasons
 
 
+def add_capacity_constraints(solver, variables, usage, resources, reservations):
+    """Add interval-boundary capacity constraints; return them for conflict explanations.
+
+    Every start/end boundary partitions time into constant-usage intervals.
+    Bioreactors and formulation/fill-finish lines are exclusive; cold storage
+    has cumulative liter capacity. ``usage`` maps a variable key to its
+    (resource_id, interval, quantity) records. Shared by the strict planner and
+    the original allocator's opt-in dependency checks.
+    """
+    resource_constraints = []
+    for resource_id, resource in sorted(resources.items()):
+        uses = [(key, interval, quantity) for key, records in usage.items()
+                for rid, interval, quantity in records if rid == resource_id]
+        held = [r for r in reservations if r.resource_id == resource_id]
+        boundaries = sorted({date for _, interval, _ in uses for date in (interval.start, interval.end)}
+                            | {date for r in held for date in (r.start, r.end)})
+        exclusive = resource.kind in EXCLUSIVE_KINDS
+        capacity = 1 if exclusive else resource.capacity_liters
+        for time in boundaries[:-1]:
+            active = [(key, amount) for key, interval, amount in uses if interval.start <= time < interval.end]
+            reserved = sum(1 if exclusive else r.volume_liters
+                           for r in held if r.start <= time < r.end)
+            # Existing overload cannot be repaired by this planner. It prevents new
+            # usage in the affected interval and is explicitly reported by the caller.
+            remaining = max(0, capacity - reserved)
+            if active:
+                solver.Add(solver.Sum(variables[key] * amount for key, amount in active) <= remaining)
+                resource_constraints.append((resource_id, time, active, remaining))
+    return resource_constraints
+
+
+def capacity_conflicts(key, selected, resource_constraints, resources):
+    """Explain why a feasible, unselected key does not fit beside the selected plan."""
+    reasons = []
+    for rid, time, active, remaining in resource_constraints:
+        own = next((amount for item, amount in active if item == key), None)
+        if own is not None:
+            others = sum(amount for item, amount in active if item in selected and item != key)
+            if own + others > remaining:
+                code = "SHARED_EQUIPMENT_COLLISION" if resources[rid].kind in EXCLUSIVE_KINDS else "COLD_CAPACITY_CONFLICT"
+                reason = issue(code, f"{rid}: capacity exhausted at {time.isoformat()} in the selected plan")
+                if reason not in reasons:
+                    reasons.append(reason)
+    return reasons
+
+
 def solve_plan(plan: Plan):
     resources = {r.resource_id: r for r in plan.resources}
     solver = pywraplp.Solver.CreateSolver("SCIP")
@@ -278,27 +337,7 @@ def solve_plan(plan: Plan):
     for offer in plan.offers:
         solver.Add(solver.Sum(v for (_, slot), v in variables.items() if slot == offer.slot_id) <= 1)
 
-    # Every start/end boundary partitions time into constant-usage intervals.
-    # Bioreactors and formulation/fill-finish lines are exclusive; cold storage has cumulative liter capacity.
-    resource_constraints = []
-    for resource_id, resource in sorted(resources.items()):
-        uses = [(key, interval, quantity) for key, records in usage.items()
-                for rid, interval, quantity in records if rid == resource_id]
-        reservations = [r for r in plan.reservations if r.resource_id == resource_id]
-        boundaries = sorted({date for _, interval, _ in uses for date in (interval.start, interval.end)}
-                            | {date for r in reservations for date in (r.start, r.end)})
-        exclusive = resource.kind in EXCLUSIVE_KINDS
-        capacity = 1 if exclusive else resource.capacity_liters
-        for time in boundaries[:-1]:
-            active = [(key, amount) for key, interval, amount in uses if interval.start <= time < interval.end]
-            reserved = sum(1 if exclusive else r.volume_liters
-                           for r in reservations if r.start <= time < r.end)
-            # Existing overload cannot be repaired by this planner. It prevents new
-            # usage in the affected interval and is explicitly reported below.
-            remaining = max(0, capacity - reserved)
-            if active:
-                solver.Add(solver.Sum(variables[key] * amount for key, amount in active) <= remaining)
-                resource_constraints.append((resource_id, time, active, remaining))
+    resource_constraints = add_capacity_constraints(solver, variables, usage, resources, plan.reservations)
 
     selected = set()
     if variables:
@@ -323,15 +362,9 @@ def solve_plan(plan: Plan):
     for key, reasons in evaluations.items():
         reasons = list(reasons)
         if key in variables and key not in selected:
-            for rid, time, active, remaining in resource_constraints:
-                own = next((amount for item, amount in active if item == key), None)
-                if own is not None:
-                    others = sum(amount for item, amount in active if item in selected and item != key)
-                    if own + others > remaining:
-                        code = "SHARED_EQUIPMENT_COLLISION" if resources[rid].kind in EXCLUSIVE_KINDS else "COLD_CAPACITY_CONFLICT"
-                        reason = issue(code, f"{rid}: capacity exhausted at {time.isoformat()} in the selected plan")
-                        if reason not in reasons:
-                            reasons.append(reason)
+            for reason in capacity_conflicts(key, selected, resource_constraints, resources):
+                if reason not in reasons:
+                    reasons.append(reason)
             if not reasons:
                 reasons.append(issue("ALTERNATIVE_NOT_SELECTED", "Feasible alternative omitted by the maximum-count allocation and ID tie-break"))
         state = "ALLOCATED" if key in selected else ("BLOCKED" if any(r["classification"] == "BLOCKED" for r in reasons) else "UNKNOWN")

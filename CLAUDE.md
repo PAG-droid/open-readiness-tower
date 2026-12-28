@@ -94,7 +94,7 @@ simulated; none is a forecast or real capacity. See
 
 - [ ] Connect Redis/NATS event bus to stream candidate intervention payloads to workers.
 - [ ] Implement bounded agent runtime manifests (`services/agent_runtime`) to parse mock regulatory filings and CMO contracts into structured `ActionRecord` payloads.
-- [ ] Add cold-chain storage and formulation dependency checks to the constraint solver. (Partial: the strict fixed-window planner checks cold storage and opt-in formulation and fill-finish steps on dedicated lines; stated transit legs between facilities (timing, temperature envelope, evidence; no lane capacity or geography); stated drug-substance holds in cold storage between steps (stability limit, temperature, volume, facility); the original allocator does none of these.)
+- [ ] Add cold-chain storage and formulation dependency checks to the constraint solver. (Partial: the strict fixed-window planner checks cold storage and opt-in formulation and fill-finish steps on dedicated lines; stated transit legs between facilities (timing, temperature envelope, evidence; no lane capacity or geography); stated drug-substance holds in cold storage between steps (stability limit, temperature, volume, facility). The original allocator applies the same checks, with lines exclusive and cold storage cumulative across candidates, only when given the opt-in `dependencies` argument; by default it does none of these.)
 - [x] Expand synthetic fixtures with multi-pathogen outbreak timelines and disruption injects (synthetic scenario generator, network-model shocks, mock Day-0 injects; archetype labels only).
 
 ### Phase 3: Zero-Trust Federated Proofs & Control Dashboard

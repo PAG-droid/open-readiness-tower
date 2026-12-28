@@ -616,7 +616,9 @@ results exchanged instead of proprietary source documents.
 ## Design requirements still to implement
 
 The original allocator does not schedule within manufacturing date windows or
-check cross-slot facility collisions, routing, or cold-chain constraints. The new
+check cross-slot facility collisions or routing. It checks cold-chain, formulation,
+fill-finish, transit and hold dependencies only when a caller passes the opt-in
+`dependencies` argument, reusing the strict planner's checks. The new
 strict planner selects fixed reservations with equipment, opt-in formulation,
 fill-finish, transit-leg, drug-substance hold and cold-storage checks; flexible
 scheduling, lane capacity, geography-based transit times, hold-time stability
