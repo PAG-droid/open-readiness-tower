@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Docs: use tie-aware ranks in the cross-seed lever table in
+  `docs/what-moves-the-answer.md` (#133): negotiation gating varies 5 to 8
+  and review keyed to the pathway varies 8 to 10, with tied levers sharing
+  a rank. No share change or SE changed.
 - Commitment decay: optional signed attestations. `decay_slots` takes
   attestations keyed by slot id and a key registry; a verified attestation's
   `valid_until` counts only when it is earlier than `evidence_expires_at`
