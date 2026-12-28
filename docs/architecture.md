@@ -618,9 +618,9 @@ results exchanged instead of proprietary source documents.
 The original allocator does not schedule within manufacturing date windows or
 check cross-slot facility collisions, routing, or cold-chain constraints. The new
 strict planner selects fixed reservations with equipment, opt-in formulation,
-fill-finish, transit-leg and cold-storage checks; flexible scheduling, lane capacity,
-geography-based transit times, drug-substance hold steps, and
-a general dependency graph remain unimplemented. Integration of that planner into the Redis runtime is future work. The state
+fill-finish, transit-leg, drug-substance hold and cold-storage checks; flexible
+scheduling, lane capacity, geography-based transit times, hold-time stability
+modelling, and a general dependency graph remain unimplemented. Integration of that planner into the Redis runtime is future work. The state
 machine does not authenticate actors, enforce allocation checks at approval, or
 persist its audit log. The evidence record's verification guard checks signed
 attestations, but only against synthetic keys derived from public seeds, so
