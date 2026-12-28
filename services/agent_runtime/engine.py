@@ -18,6 +18,12 @@ def canonical(value) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
+class OutOfOrderEvent(ValueError):
+    def __init__(self, *, is_tick: bool):
+        super().__init__("out-of-order event requires human investigation")
+        self.is_tick = is_tick
+
+
 class ScenarioEngine:
     def __init__(self, scenario: Scenario, database: Path):
         self.scenario = scenario
@@ -90,11 +96,11 @@ class ScenarioEngine:
             self.db.execute("ROLLBACK")
             raise
 
-    def _check_time(self, state, at):
+    def _check_time(self, state, at, *, is_tick=False):
         if not self.scenario.start_at <= at <= self.scenario.start_at + timedelta(days=100):
             raise ValueError("event is outside the 100-day scenario horizon")
         if at < as_utc(datetime.fromisoformat(state["as_of"])):
-            raise ValueError("out-of-order event requires human investigation")
+            raise OutOfOrderEvent(is_tick=is_tick)
 
     def _apply_commitment(self, event: CommitmentUpdate, state):
         self._check_time(state, event.effective_at)
@@ -137,7 +143,7 @@ class ScenarioEngine:
         person set and never restores an expired slot (see services/commitment_decay).
         Warnings and allocation changes are reported; no proposal is created.
         """
-        self._check_time(state, tick.as_of)
+        self._check_time(state, tick.as_of, is_tick=True)
         before = self._evaluate(state, as_utc(datetime.fromisoformat(state["as_of"])))
         slots = [ManufacturingCapacitySlot.model_validate(s) for s in state["slots"]]
         result = decay_slots(slots, as_of=tick.as_of, warn_within=timedelta(days=tick.warn_within_days))

@@ -319,3 +319,31 @@ def test_demo_with_decay_ticks(tmp_path, capsys):
 def test_demo_rejects_bad_decay_interval(tmp_path, value):
     with pytest.raises(SystemExit):
         main(["--output", str(tmp_path), "--decay-every", value])
+
+
+@pytest.mark.parametrize("transport", ["memory", "redis"])
+def test_bus_distinguishes_late_events_from_invalid_payloads(engine, redis_bus, transport):
+    bus = MemoryBus(engine) if transport == "memory" else redis_bus
+    accepted = tick(35).model_dump_json()
+    bus.publish(accepted)
+    original = bus.run_once()
+    assert original["status"] == "processed"
+    state, results = engine._state(), engine.results()
+
+    for payload in (tick(20).model_dump_json(), event().model_dump_json(), "not json"):
+        bus.publish(payload)
+        assert bus.run_once() == {"status": "rejected"}
+        assert engine._state() == state and engine.results() == results
+
+    bus.publish(accepted)
+    assert bus.run_once() == {"status": "duplicate", "result": original["result"]}
+    assert bus.run_once() is None
+    if transport == "memory":
+        records = bus.rejections
+    else:
+        records = [fields for _, fields in bus.client.xrange(bus.rejected)]
+        assert bus.client.xpending(bus.stream, bus.GROUP)["pending"] == 0
+    assert [row["reason"] for row in records] == ["late_decay_tick", "out_of_order_event", "invalid_event"]
+    for row in records:
+        assert len(row["payload_sha256"]) == 64
+        assert set(row) <= {"payload_sha256", "reason", "message_id"}

@@ -43,6 +43,11 @@ silent skip into a recorded status. `--no-decay` skips the pass and
 
 ## Running it in the runtime
 
+Both buses reject events older than the current state without changing it. The
+rejection reason is `late_decay_tick` for a stale tick, `out_of_order_event` for
+a stale commitment update and `invalid_event` for malformed input. Replaying an
+already processed tick returns the stored result without a rejection.
+
 The synthetic scenario engine (`services/agent_runtime`) runs the same pass as
 an event. A `DecayTick` carries the scenario, an `as_of` instant and the
 warning horizon. Its `event_id` is a digest of those three fields, so the same

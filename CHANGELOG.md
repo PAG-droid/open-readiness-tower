@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Runtime: distinguish late decay ticks and out-of-order commitment updates from malformed events in both rejection logs.
+
 - Original allocator: opt-in dependency checks. `BioreactorAllocationSolver.solve`
   takes a keyword-only `dependencies` argument (`AllocatorDependencies`) that runs
   the strict planner's cold-storage, formulation, fill-finish, transit and hold
