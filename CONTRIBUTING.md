@@ -98,16 +98,16 @@ repository root; a test checks that each one exists.
 | Simulation register | `simulation/register/register.json`, `simulation/register/check.py` | [walkthrough step 5](docs/walkthrough.md#5-distributions-not-single-numbers) |
 | Sensitivity analysis | `simulation/monte_carlo/sensitivity.py` | [architecture](docs/architecture.md#current-prototype) |
 | Opt-in fill-finish reservation (acquisition lead time for capacity not pre-reserved) and its comparison | `simulation/twin/des.py` (`FillFinishReservation`), `simulation/fixtures/fill_finish_reservation.json`, `simulation/monte_carlo/compare_fill_finish_reservation.py` | [literature priors](docs/literature-priors.md) section 4 |
-| Opt-in alternative assumption sets (literature-informed priors) and their comparison | `simulation/assumption_sets/overlay.py`, `simulation/fixtures/assumption_sets/`, `simulation/monte_carlo/compare_assumption_sets.py` | [literature priors](docs/literature-priors.md) |
+| Opt-in alternative assumption sets (literature-informed priors) and their comparison | `simulation/assumption_sets/overlay.py`, `simulation/fixtures/assumption_sets/`, `simulation/monte_carlo/compare_assumption_sets.py` | [walkthrough step 6](docs/walkthrough.md#6-default-assumptions-versus-pandemic_observed), [literature priors](docs/literature-priors.md) |
 | Opt-in authorisation step (review time as a milestone after the dossier) | `simulation/twin/authorisation.py`, `simulation/fixtures/authorisation_step.json` | [literature priors](docs/literature-priors.md#the-authorisation-step) |
 | Opt-in site-licensure step (approval of a new site before its lots go to supply) | `simulation/twin/site_licensure.py`, `simulation/fixtures/site_licensure_step.json` | [literature priors](docs/literature-priors.md#the-site-licensure-step) |
 | One comparison of all opt-in levers (one seed, common random numbers, ranked by change in the 100-day share) | `simulation/monte_carlo/compare_levers.py`, `simulation/tests/test_compare_levers.py` | [what moves the 100-day answer](docs/what-moves-the-answer.md) |
 | Calibration data contract and backtest harness | `simulation/calibration/contract.py`, `simulation/calibration/backtest.py`, `simulation/fixtures/calibration/` | [calibration contract](docs/calibration-contract.md) |
-| Evidence record and the hard rule | `services/evidence_record/ledger.py` | [walkthrough step 6](docs/walkthrough.md#6-the-hard-rule) |
+| Evidence record and the hard rule | `services/evidence_record/ledger.py` | [walkthrough step 7](docs/walkthrough.md#7-the-hard-rule) |
 | Operating states | `packages/fsm_engine/open_readiness_fsm/operating_state.py`, `simulation/twin/operating_states.py`, `simulation/fixtures/operating_policy.json` | [walkthrough step 2](docs/walkthrough.md#2-operating-states) |
 | Rule-based behaviour policies | `simulation/behaviour/policy.py`, `simulation/behaviour/validator.py`, `simulation/behaviour/negotiation.py`, `simulation/fixtures/behaviour_policy.json` | [architecture](docs/architecture.md#current-prototype) |
 | Language-model persona (replay-only) | `simulation/behaviour/llm_policy.py`, `simulation/behaviour/requalify.py` | [architecture](docs/architecture.md#current-prototype) |
-| Mock Day-0 exercise | `simulation/day0/`, `simulation/fixtures/day0/` | [walkthrough step 7](docs/walkthrough.md#7-a-mock-day-0-exercise) |
+| Mock Day-0 exercise | `simulation/day0/`, `simulation/fixtures/day0/` | [walkthrough step 8](docs/walkthrough.md#8-a-mock-day-0-exercise) |
 | Decision load and burst-triage policies | `simulation/day0/decision_load.py`, `simulation/day0/compare_triage.py`, `simulation/fixtures/day0/decision_load.json` | [decision load](docs/decision-load.md) |
 | Time cost of late or deferred decisions | `simulation/day0/decision_delay.py` | [decision load](docs/decision-load.md#time-cost-of-decision-delay) |
 | Escalation wait of deferred decisions (sampled prior; sweep via `--escalation-sweep`) | `simulation/day0/decision_delay.py`, `simulation/day0/compare_triage.py`, `simulation/tests/test_escalation_wait.py` | [decision load](docs/decision-load.md#escalation-wait-sensitivity) |
@@ -117,8 +117,8 @@ repository root; a test checks that each one exists.
 | Commitment decay: lapsed slots to `EXPIRED`, audit records, warnings | `services/commitment_decay/decay.py` | [commitment decay](docs/commitment-decay.md) |
 | Reference partner-side connector (one synthetic site) | `simulation/partner_connector/server.py` | [connector contract](docs/connector-contract.md#two-kinds-of-server) |
 | Signed attestations: synthetic keys, key registry, verification | `simulation/twin/signing_keys.py`, `services/connector_contract/signatures.py` | [connector contract](docs/connector-contract.md#signed-attestations), [evidence record](docs/evidence-record.md) |
-| Nine agent groups | `simulation/agents/`, `simulation/fixtures/agents/` | [walkthrough step 8](docs/walkthrough.md#8-nine-agent-groups-over-mcp) |
-| "How many days?" query page | `simulation/query/build.py`, `docs/query.html` | [walkthrough step 9](docs/walkthrough.md#9-how-many-days) |
+| Nine agent groups | `simulation/agents/`, `simulation/fixtures/agents/` | [walkthrough step 9](docs/walkthrough.md#9-nine-agent-groups-over-mcp) |
+| "How many days?" query page | `simulation/query/build.py`, `docs/query.html` | [walkthrough step 10](docs/walkthrough.md#10-how-many-days) |
 | Local dashboard, roles, critical-path and supply-chain views | `apps/control-dashboard/server.py`, `simulation/fixtures/dashboard/roles.json` | [dashboard](docs/dashboard.md) |
 
 ## Rules for simulation changes

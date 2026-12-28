@@ -400,6 +400,11 @@ added as files in the same folder.
     python simulation/monte_carlo/compare_assumption_sets.py --n 280 --base-seed 7
     python simulation/assumption_sets/overlay.py --show pandemic_observed
 
+The newcomer tour (`python simulation/tour.py`) runs the 4-node arm under the
+default assumptions and under `pandemic_observed` and prints first-GMP-lot p50
+and the share within 100 days for each. Those tour figures are synthetic and
+uncalibrated, from a short stratified run, not the published comparison below.
+
 Each patched value is registered under its own id,
 `assumption_set.pandemic_observed.<id>`, as `uncalibrated` with a source
 pointing here; the default entries and their value hashes are unchanged. The

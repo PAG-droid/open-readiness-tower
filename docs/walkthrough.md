@@ -63,14 +63,27 @@ python simulation/monte_carlo/run_mc.py --n 280 --base-seed 7 \
 - **The register.** Every parameter must be in the simulation register (`simulation/register/register.json`), and every metric carries a confidence flag. It is `low` today, because nothing is calibrated.
 - **Sensitivity.** `simulation/monte_carlo/sensitivity.py` ranks which assumptions move the answer.
 
-## 6. The hard rule
+## 6. Default assumptions versus `pandemic_observed`
+
+```sh
+python simulation/monte_carlo/run_mc.py --n 280 --base-seed 7 \
+  --arm simulation/fixtures/monte_carlo/arm_4_nodes.json
+python simulation/monte_carlo/run_mc.py --n 280 --base-seed 7 \
+  --arm simulation/fixtures/monte_carlo/arm_4_nodes.json \
+  --assumption-set pandemic_observed
+```
+
+- **What it does.** Runs the 4-node arm under the default assumptions and under the opt-in `pandemic_observed` set, with the same small stratified replicate count as the Monte-Carlo step, and prints first-GMP-lot p50 and the share within 100 days for each. Under the alternative set, far fewer replicates reach a first GMP lot within 100 days.
+- **Synthetic and uncalibrated.** Both figures are synthetic and uncalibrated. The set informs priors and calibrates nothing. See [literature priors](literature-priors.md).
+
+## 7. The hard rule
 
 **No simulated result may move a readiness metric.**
 
 - **Where it lives.** The append-only evidence record (`services/evidence_record/ledger.py`) enforces the rule in code.
 - **How it works.** It refuses VERIFIED to any action whose proposal or evidence is not operational. Operational rows are disabled in this public repository.
 
-## 7. A mock Day-0 exercise
+## 8. A mock Day-0 exercise
 
 ```sh
 python simulation/day0/run_exercise.py --seed 7 --player simulation/fixtures/day0/players/careful.json
@@ -79,7 +92,7 @@ python simulation/day0/run_exercise.py --seed 7 --player simulation/fixtures/day
 - **What it does.** Plays one scenario with injects: stale attestations (a site and the fill-finish CMO), an unverified self-report, a double-counted fill-finish line, and an overload burst carrying false-readiness traps for the quality and regulatory desks. A scripted player decides at the commit gate.
 - **How it is scored.** The after-action review scores nine dimensions against the hidden truth. Any zero fails the exercise, so a correct answer resting on a stale attestation still fails. Try the `trusting.json` player to see this, or `freshness_only.json` to see that declining stale attestations alone still fails when an unverified self-report is approved.
 
-## 8. Nine agent groups over MCP
+## 9. Nine agent groups over MCP
 
 ```sh
 python simulation/agents/run_groups.py --seed 7
@@ -89,7 +102,7 @@ python simulation/mcp_server/server.py --seed 7      # the tool layer on its own
 - **What they do.** Deterministic agent groups read through the simulation MCP server and file PROPOSED actions. They never approve anything.
 - **Connecting a client.** To connect an MCP client such as Claude Code, run `claude mcp add openreadiness-sim -- python simulation/mcp_server/server.py --seed 7`.
 
-## 9. How many days?
+## 10. How many days?
 
 ```sh
 python simulation/query/build.py --print --seed 7

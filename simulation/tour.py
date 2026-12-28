@@ -4,6 +4,7 @@
 
 The tour exercises the scenario generator, the virtual-partner federation, the
 discrete-event network model, the Monte-Carlo runner and its register, the
+opt-in ``pandemic_observed`` assumption set beside the defaults, the
 evidence record's hard rule, the mock Day-0 exercise, the nine agent groups
 over MCP, and the "how many days?" answer. Each step prints the command a
 newcomer can run for more, and the tour exits non-zero if any step fails, so CI
@@ -80,6 +81,22 @@ def step_monte_carlo() -> str:
             f"confidence {report['confidence']['level']} (every parameter is registered and uncalibrated)")
 
 
+def step_assumption_set() -> str:
+    from simulation.assumption_sets.overlay import load_assumption_set
+    from simulation.monte_carlo.run_mc import load_arm, run_experiment
+    arm = load_arm(ROOT / "simulation/fixtures/monte_carlo/arm_4_nodes.json")
+    lines = []
+    for label, aset in (("default", None),
+                        ("pandemic_observed", load_assumption_set("pandemic_observed"))):
+        report, _ = run_experiment([arm], 7, 28, early_stop=False, assumption_set=aset)
+        lot = report["arms"][0]["metrics"]["days_to_first_gmp_lot"]
+        lines.append(f"{label}: {report['config']['replicates_run']} stratified runs: "
+                     f"first GMP lot p50 {lot['p50']} d, "
+                     f"{lot['fraction_within_window']:.0%} within 100 d "
+                     f"(synthetic and uncalibrated)")
+    return "\n".join(lines)
+
+
 def step_hard_rule() -> str:
     from open_readiness_schemas.models import ActionRecord
     from services.evidence_record.ledger import EvidenceLedger, VerificationRefused
@@ -137,6 +154,7 @@ STEPS: List[Tuple[str, str, Callable[[], str]]] = [
     ("Virtual partners", "python simulation/twin/federation.py --seed 7 --population regional_mrna_dcvm=2 cmo_fillfinish=1", step_federation),
     ("Network model (true vs attested)", "python simulation/twin/des.py --seed 7", step_network_model),
     ("Monte-Carlo over scenarios", "python simulation/monte_carlo/run_mc.py --n 280 --base-seed 7 --arm simulation/fixtures/monte_carlo/arm_4_nodes.json", step_monte_carlo),
+    ("Default versus pandemic_observed", "python simulation/monte_carlo/run_mc.py --n 280 --base-seed 7 --arm simulation/fixtures/monte_carlo/arm_4_nodes.json --assumption-set pandemic_observed", step_assumption_set),
     ("Evidence record and the hard rule", "python -m pytest services/evidence_record", step_hard_rule),
     ("Mock Day-0 exercise", "python simulation/day0/run_exercise.py --seed 7 --player simulation/fixtures/day0/players/careful.json", step_day0),
     ("Nine agent groups over MCP", "python simulation/agents/run_groups.py --seed 7", step_agents),
@@ -157,7 +175,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             result, status = traceback.format_exc(limit=3), "FAILED"
             failures += 1
         print(f"{n}. {title} [{status}, {time.perf_counter() - started:.1f} s]")
-        print(f"   {result}")
+        for line in result.splitlines() or [result]:
+            print(f"   {line}")
         print(f"   more: {command}\n")
     print("Next: open the dashboard with  python apps/control-dashboard/server.py  (http://127.0.0.1:8765)")
     print("      or the published page docs/query.html, and read docs/walkthrough.md.")
