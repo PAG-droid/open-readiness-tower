@@ -79,7 +79,7 @@ The table above is one seed. The same comparison was rerun with base seeds 11,
 13, 17 and 23; each seed uses its own converged default set (224, 140, 196,
 280 and 252 replicates for seeds 7, 11, 13, 17 and 23). Seed 7 reproduces the
 table above exactly. Each cell is the share change in percentage points
-against the lever's reference row, with its SE.
+against the lever's reference row, with its SE. Levers tied on a seed share a rank.
 
 | Lever | Seed 7 | Seed 11 | Seed 13 | Seed 17 | Seed 23 | Rank on every seed? |
 |---|---|---|---|---|---|---|
@@ -89,10 +89,10 @@ against the lever's reference row, with its SE.
 | Half reserved, waiting starts when needed | -7.8 (1.8) | -9.4 (2.5) | -4.8 (1.5) | -5.3 (1.3) | -6.6 (1.6) | 4, except 5 on seed 13 |
 | 4 nodes instead of 4 + 20 | -3.3 (2.5) | -2.7 (3.0) | -5.8 (3.1) | -1.4 (2.7) | -2.9 (2.6) | varies (4 to 7) |
 | Half reserved, waiting starts on Day 0 | -2.9 (1.1) | -3.2 (1.5) | -0.2 (0.3) | -1.1 (0.6) | -2.1 (0.9) | varies (6 to 8) |
-| Negotiation gating | -0.3 (1.6) | -3.7 (2.3) | +1.1 (1.6) | -0.8 (1.7) | 0.0 (1.6) | varies (5 to 9) |
+| Negotiation gating | -0.3 (1.6) | -3.7 (2.3) | +1.1 (1.6) | -0.8 (1.7) | 0.0 (1.6) | varies (5 to 8) |
 | `mission_priority` (3 programmes) | +0.3 (0.2) | +0.3 (0.5) | 0.0 (0.0) | -0.1 (0.1) | 0.0 (0.2) | varies (8 to 9) |
 | `first_ready` (3 programmes) | +0.2 (0.2) | -0.1 (0.1) | +0.2 (0.2) | -0.1 (0.1) | -0.2 (0.2) | varies (7 to 9) |
-| Review keyed to the pathway | 0 | 0 | 0 | 0 | 0 | last by construction |
+| Review keyed to the pathway | 0 | 0 | 0 | 0 | 0 | varies (8 to 10) |
 
 What holds on every seed:
 
