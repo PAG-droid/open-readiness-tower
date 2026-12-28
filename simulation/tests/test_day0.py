@@ -11,10 +11,10 @@ sys.path[:0] = [str(ROOT), str(ROOT / "packages/schemas"), str(ROOT / "packages/
 
 from pydantic import ValidationError  # noqa: E402
 
-from simulation.day0.aar import after_action, reconstruct  # noqa: E402
-from simulation.day0.injects import DIMENSIONS, BurstItem, ExerciseConfig, load_config, load_player  # noqa: E402
-from simulation.day0.rubric import verdict  # noqa: E402
-from simulation.day0.run_exercise import main, run_exercise  # noqa: E402
+    from simulation.day0.aar import after_action, reconstruct  # noqa: E402
+    from simulation.day0.injects import DIMENSIONS, BurstItem, ExerciseConfig, load_config, load_player  # noqa: E402
+    from simulation.day0.rubric import verdict  # noqa: E402
+    from simulation.day0.run_exercise import main, run_exercise  # noqa: E402
 
 PLAYERS = ROOT / "simulation/fixtures/day0/players"
 CFG = load_config()
@@ -166,3 +166,18 @@ def test_a_false_readiness_burst_trap_must_carry_stale_or_unverified_evidence():
     cfg["burst_items"] = [json.loads(fresh.model_dump_json())]
     with pytest.raises(ValidationError, match="neither stale nor unverified"):
         ExerciseConfig.model_validate(cfg)
+
+
+def test_a_shared_line_flag_alone_does_not_count_as_evidence_flagged():
+    # A fill-finish slot always carries shared_single_line when system flags are on. If that were the
+    # only flag on a stale trap, the system never flagged the evidence: approving it is a software gap,
+    # not a human gap.
+    from simulation.day0.aar import diagnose
+    from simulation.day0.rubric import evidence_flagged
+    trap = {"proposal_id": "G1-FC", "kind": "fill_finish", "node": "VP-02", "group": "line:VP-02",
+            "evidence": {"item": None}, "flags": ["shared_single_line"]}
+    assert evidence_flagged(trap) is False
+    assert evidence_flagged({**trap, "flags": ["stale_evidence", "shared_single_line"]}) is True
+    record = {"proposals": [trap], "decisions": {"G1-FC": "approve"}}
+    truth = {"truly_offline_at_day0": ["VP-02"], "false_readiness_items": []}
+    assert diagnose("false_readiness_detection", {"score": 0}, record, truth) == "software_gap"

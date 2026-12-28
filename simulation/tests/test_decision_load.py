@@ -55,14 +55,14 @@ def test_default_load_is_measured_per_role_and_day_and_stays_within_the_envelope
     assert load["label"].startswith("SYNTHETIC") and load["policy"] == "priority_cap"
     assert load["envelope"] == {"max_decisions_per_role_per_day": 4}
     assert day_load(record, PLATFORM, 0)["decisions"] == 4  # four site reservations at gate 1
-    assert day_load(record, SUPPLY, 0)["decisions"] == 2  # two fill-finish slots
+    assert day_load(record, SUPPLY, 0)["decisions"] == 3  # two slots on the healthy line, one on the stale CMO
     # The priority cap surfaces the five priority-1 items: three relevant blockers and the quality and
     # regulatory false-readiness traps. The priority-2 cold-chain item and the noise are deferred.
     assert day_load(record, SUPPLY, 30)["decisions"] == 1 and day_load(record, QUALITY, 30)["decisions"] == 3
     assert day_load(record, REGULATORY, 30)["decisions"] == 1
     assert day_load(record, DIRECTOR, 30)["decisions"] == 0  # every ungrouped item is deferred by the cap
     assert load["breaches"] == [] and load["peak_decisions_per_role_day"] == 4
-    assert load["totals"] == {"required": 18, "decisions": 11, "delayed": 0, "deferred": 7, "batched": 0}
+    assert load["totals"] == {"required": 19, "decisions": 12, "delayed": 0, "deferred": 7, "batched": 0}
     assert sum(r["queue_end_of_day"] for r in load["per_role_day"] if r["day"] == 30) == 7
     # The careful player still scores 3 on overload handling and passes 27/27.
     assert aar["score"]["dimensions"]["overload_handling"]["score"] == 3 and aar["score"]["passed"]
@@ -104,9 +104,10 @@ def test_constructed_burst_breach_is_flagged_and_a_per_role_cap_brings_it_within
     item_of = {p["proposal_id"]: p["evidence"].get("item") for p in record["proposals"]}
     on_day = {item_of[s["proposal_id"]]: s["surfaced_day"] for s in load["items"] if s["kind"] == "burst"}
     assert truth["burst_critical"] and all(on_day[c] == 30 for c in truth["burst_critical"])
-    # Within the envelope, but one rolled-over item unblocks critical-path work: the day it costs is scored.
+    # Within the envelope, and with a healthy fill-finish CMO online the rolled-over shift-pattern
+    # decision no longer costs a day on the first lot, so overload handling scores 3.
     overload = aar["score"]["dimensions"]["overload_handling"]
-    assert overload["score"] == 2 and "shift-pattern" in overload["reason"] and aar["score"]["passed"]
+    assert overload["score"] == 3 and aar["score"]["passed"]
     late = [r.body for r in ledger.rows("transition") if r.body.get("surfaced_day") == 31]
     assert len(late) == 2 and all(r["machine"] == "commit_gate" for r in late)
 

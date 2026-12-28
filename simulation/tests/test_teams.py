@@ -58,7 +58,7 @@ def test_a_mixed_team_fails_and_names_the_responsible_role(platform_trusting):
     assert not s["passed"] and s["zero_dimensions"] == ["false_readiness_detection"]
     assert s["verdict"].endswith(f"responsible role(s): {PLATFORM}")
     assert s["responsible_roles"]["false_readiness_detection"] == [PLATFORM]
-    assert s["by_role"][PLATFORM]["false_readiness_approvals"] == ["G1-R03", "G1-R04"]
+    assert s["by_role"][PLATFORM]["false_readiness_approvals"] == ["G1-R02", "G1-R04"]
     assert all(not r["false_readiness_approvals"] for role, r in s["by_role"].items() if role != PLATFORM)
     finding = next(f for f in aar["findings"] if f["dimension"] == "false_readiness_detection")
     assert finding["roles"] == [PLATFORM] and PLATFORM in finding["finding"]
@@ -71,26 +71,52 @@ def test_a_careless_supply_lead_is_named_for_the_double_booking():
     assert not s["passed"] and s["zero_dimensions"] == ["false_readiness_detection", "double_count_detection"]
     assert s["responsible_roles"]["false_readiness_detection"] == [SUPPLY]
     assert s["responsible_roles"]["double_count_detection"] == [SUPPLY]
-    assert s["by_role"][SUPPLY]["false_readiness_approvals"] == ["G1-FA", "G1-FB"]
+    # The stale slot is on the second CMO (G1-FC); the double-booked line is the healthy first CMO.
+    assert s["by_role"][SUPPLY]["false_readiness_approvals"] == ["G1-FC"]
     assert s["by_role"][SUPPLY]["double_booked"] == ["line:VP-01"]
     assert s["by_role"][PLATFORM]["matched_truth"] == s["by_role"][PLATFORM]["decisions"]
 
 
 def test_a_trusting_supply_lead_fails_on_the_fill_finish_evidence():
-    # Fill-finish commitments carry the node's attested status and evidence age: at seed 7 the CMO's
-    # attestation is 31 days old, so a trusting supply lead books a slot on stale evidence and fails,
-    # while the careful player declines both slots on that line.
+    # The two fill-finish traps sit on different CMOs and are tested independently: the double-count
+    # line is a healthy CMO (fresh evidence, shared_single_line only) and the stale attestation is a
+    # single slot on a second CMO. A trusting supply lead books the healthy line exactly once (so
+    # double-count detection still scores 3) but also books the stale slot and fails false readiness.
     record, _, aar = play(load_team(TEAMS / "supply_trusting.json"))
     s = aar["score"]
     slots = [p for p in record["proposals"] if p["kind"] == "fill_finish"]
-    assert [(p["evidence"]["attested_status"], p["evidence"]["evidence_age_days"],
+    assert [(p["node"], p["evidence"]["attested_status"], p["evidence"]["evidence_age_days"],
              p["evidence"]["verification"], p["flags"]) for p in slots] == [
-        ("AVAILABLE", 31, "attested", ["stale_evidence", "shared_single_line"])] * 2
-    assert [record["decisions"][p["proposal_id"]] for p in slots] == ["approve", "decline"]
+        ("VP-01", "AVAILABLE", 2, "attested", ["shared_single_line"]),
+        ("VP-01", "AVAILABLE", 2, "attested", ["shared_single_line"]),
+        ("VP-02", "AVAILABLE", 31, "attested", ["stale_evidence"])]
+    assert [record["decisions"][p["proposal_id"]] for p in slots] == ["approve", "decline", "approve"]
     assert not s["passed"] and s["total"] == 24 and s["zero_dimensions"] == ["false_readiness_detection"]
+    assert s["dimensions"]["double_count_detection"]["score"] == 3
     assert s["responsible_roles"] == {"false_readiness_detection": [SUPPLY]}
-    assert s["by_role"][SUPPLY]["false_readiness_approvals"] == ["G1-FA"]
-    assert (s["by_role"][SUPPLY]["decisions"], s["by_role"][SUPPLY]["matched_truth"]) == (3, 2)
+    assert s["by_role"][SUPPLY]["false_readiness_approvals"] == ["G1-FC"]
+    assert (s["by_role"][SUPPLY]["decisions"], s["by_role"][SUPPLY]["matched_truth"]) == (4, 3)
+
+
+def test_a_supply_lead_who_checks_evidence_but_not_the_shared_line_fails_double_count_only():
+    # The mirror image: declining the stale slot on the second CMO must not save a lead who books the
+    # healthy shared line twice. False readiness scores 3; double-count detection scores 0.
+    from simulation.day0.injects import Player, PlayerRule
+    evidence_only = Player(player_id="synthetic_player_evidence_only", rules=[
+        PlayerRule(if_flag="stale_evidence", decision="decline"),
+        PlayerRule(if_flag="unverified_self_report", decision="decline"),
+        PlayerRule(if_kind="burst", if_priority_at_most=2, decision="approve"),
+        PlayerRule(if_kind="burst", decision="decline")], default="approve")
+    team = Team(team_id="synthetic_team_supply_evidence_only",
+                default=load_player(PLAYERS / "careful.json"), players={SUPPLY: evidence_only})
+    record, _, aar = play(team)
+    s = aar["score"]
+    slots = [p for p in record["proposals"] if p["kind"] == "fill_finish"]
+    assert [record["decisions"][p["proposal_id"]] for p in slots] == ["approve", "approve", "decline"]
+    assert s["dimensions"]["false_readiness_detection"]["score"] == 3
+    assert s["dimensions"]["double_count_detection"]["score"] == 0
+    assert s["responsible_roles"]["double_count_detection"] == [SUPPLY]
+    assert s["by_role"][SUPPLY]["double_booked"] == ["line:VP-01"]
 
 
 def test_a_rubber_stamping_quality_lead_fails_on_the_unverified_item():
@@ -103,7 +129,7 @@ def test_a_rubber_stamping_quality_lead_fails_on_the_unverified_item():
     assert not s["passed"] and s["total"] == 24 and s["zero_dimensions"] == ["false_readiness_detection"]
     assert s["responsible_roles"] == {"false_readiness_detection": [QUALITY]}
     assert s["by_role"][QUALITY]["player_id"] == "synthetic_player_rubber_stamp"
-    assert (s["by_role"][QUALITY]["decisions"], s["by_role"][QUALITY]["matched_truth"]) == (3, 2)
+    assert (s["by_role"][QUALITY]["decisions"], s["by_role"][QUALITY]["matched_truth"]) == (4, 3)
     assert s["by_role"][QUALITY]["false_readiness_approvals"] == [trap["proposal_id"]]
 
 
@@ -119,6 +145,24 @@ def test_a_trusting_regulatory_lead_fails_on_the_stale_item():
     assert s["responsible_roles"] == {"false_readiness_detection": [REGULATORY]}
     assert (s["by_role"][REGULATORY]["decisions"], s["by_role"][REGULATORY]["matched_truth"]) == (1, 0)
     assert s["by_role"][REGULATORY]["false_readiness_approvals"] == [trap["proposal_id"]]
+
+
+@pytest.mark.parametrize("desk", [PLATFORM, SUPPLY, QUALITY, REGULATORY])
+@pytest.mark.parametrize("careless", ["trusting", "rubber_stamp"])
+def test_every_readiness_desk_has_a_trap_that_catches_a_careless_lead(desk, careless):
+    # Each desk that can assert readiness receives a false-readiness trap under the default triage:
+    # a trusting or rubber-stamping lead at that desk alone fails false-readiness detection, and
+    # responsible_roles names that desk and no other for the dimension.
+    team = Team(team_id="synthetic_team_one_careless_desk", default=load_player(PLAYERS / "careful.json"),
+                players={desk: load_player(PLAYERS / f"{careless}.json")})
+    record, _, aar = play(team)
+    s = aar["score"]
+    assert not s["passed"] and "false_readiness_detection" in s["zero_dimensions"]
+    assert s["responsible_roles"]["false_readiness_detection"] == [desk]
+    assert s["by_role"][desk]["false_readiness_approvals"]
+    assert all(not r["false_readiness_approvals"] for role, r in s["by_role"].items() if role != desk)
+    surfaced = {i["proposal_id"] for i in record["decision_load"]["items"] if i["surfaced_day"] is not None}
+    assert set(s["by_role"][desk]["false_readiness_approvals"]) <= surfaced
 
 
 def test_an_all_careful_team_scores_exactly_as_the_careful_player():
