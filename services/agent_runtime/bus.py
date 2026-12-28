@@ -8,20 +8,34 @@ Multi-consumer failover and production retention/security are outside this slice
 from hashlib import sha256
 from collections import deque
 
+from pydantic_core import from_json
 from redis.exceptions import ResponseError
 
-from .contracts import CommitmentUpdate
-from .engine import ScenarioEngine, canonical
+from .contracts import CommitmentUpdate, DecayTick
+from .engine import OutOfOrderEvent, ScenarioEngine, canonical
 
 
 MAX_EVENT_BYTES = 16384
 
 
-def process_payload(engine: ScenarioEngine, payload: str):
+def parse_event(payload: str) -> CommitmentUpdate | DecayTick:
+    """Validate a stream payload as a commitment update or, if it says so, a decay tick."""
     if len(payload.encode()) > MAX_EVENT_BYTES:
         raise ValueError("event exceeds size limit")
-    event = CommitmentUpdate.model_validate_json(payload)
-    return engine.apply(event)
+    document = from_json(payload)
+    if isinstance(document, dict) and document.get("event_type") == "decay_tick":
+        return DecayTick.model_validate_json(payload)
+    return CommitmentUpdate.model_validate_json(payload)
+
+
+def process_payload(engine: ScenarioEngine, payload: str):
+    return engine.apply(parse_event(payload))
+
+
+def _rejection_reason(error: ValueError) -> str:
+    if isinstance(error, OutOfOrderEvent):
+        return "late_decay_tick" if error.is_tick else "out_of_order_event"
+    return "invalid_event"
 
 
 class MemoryBus:
@@ -41,8 +55,8 @@ class MemoryBus:
         try:
             result, duplicate = process_payload(self.engine, payload)
             outcome = {"status": "duplicate" if duplicate else "processed", "result": result}
-        except ValueError:
-            self.rejections.append({"payload_sha256": sha256(payload.encode()).hexdigest(), "reason": "invalid_event"})
+        except ValueError as error:
+            self.rejections.append({"payload_sha256": sha256(payload.encode()).hexdigest(), "reason": _rejection_reason(error)})
             outcome = {"status": "rejected"}
         self.queue.popleft()
         return outcome
@@ -76,10 +90,10 @@ class RedisBus:
             if set(fields) != {"payload"}:
                 raise ValueError("unexpected stream envelope")
             result, duplicate = process_payload(self.engine, payload)
-        except ValueError:
+        except ValueError as error:
             # Store a digest and fixed reason, never the malformed/raw document.
             with self.client.pipeline(transaction=True) as pipe:
-                pipe.xadd(self.rejected, {"message_id": message_id, "payload_sha256": sha256(canonical(fields).encode()).hexdigest(), "reason": "invalid_event"})
+                pipe.xadd(self.rejected, {"message_id": message_id, "payload_sha256": sha256(canonical(fields).encode()).hexdigest(), "reason": _rejection_reason(error)})
                 pipe.xack(self.stream, self.GROUP, message_id)
                 pipe.execute()
             return {"status": "rejected"}

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- - Mock Day-0 exercise: close the per-desk blind spots with test items, not a
+- Mock Day-0 exercise: close the per-desk blind spots with test items, not a
   new rubric rule (#108, #110). Fill-finish commitments carry the node's
   attested status, evidence age and verification. The two fill-finish traps
   sit on different CMOs (`population.cmo_fillfinish: 2`) so they are tested
@@ -28,6 +28,36 @@
   defers the priority-2 cold-chain item at no cost in days. Before/after team
   verdicts in `docs/day0-teams.md`; no register change.
 
+- Runtime: distinguish late decay ticks and out-of-order commitment updates
+  from malformed events in both rejection logs (`late_decay_tick`,
+  `out_of_order_event`, `invalid_event`; #145). Contributed by @Aditya27-02 in
+  #146, thank you.
+
+- Original allocator: opt-in dependency checks. `BioreactorAllocationSolver.solve`
+  takes a keyword-only `dependencies` argument (`AllocatorDependencies`) that runs
+  the strict planner's cold-storage, formulation, fill-finish, transit and hold
+  checks (shared code, refactored into `assess_dependencies`,
+  `add_capacity_constraints` and `capacity_conflicts`) on every pair that passes
+  the original filters. BLOCKED or UNKNOWN pairs are not allocatable; lines are
+  exclusive and cold storage cumulative across candidates; conflict messages name
+  the reason codes. Without the argument every result is unchanged. Roadmap Phase 2.
+- Strict planner: stated drug-substance hold steps. An offer may state one
+  hold per destination step (`Offer.holds`: `before_step`, window, a
+  `COLD_STORAGE` `resource_id`, evidence); the demand states the stability
+  limit, temperature and volume (`hold_max_hours`, `hold_temp_c`,
+  `hold_volume_liters`). Checks start at the previous step's end, the limit,
+  the deadline, the previous step's facility, the temperature envelope,
+  capacity, status and evidence (`HOLD_*`, `MISSING_HOLD`,
+  `WRONG_RESOURCE_KIND`); the held volume competes for cumulative cold-storage
+  capacity. Without a hold every result is unchanged; `docs/index.html`
+  regenerated for the new optional fields. Roadmap Phase 2.
+- Runtime: commitment decay runs in the synthetic scenario engine as a
+  content-addressed `DecayTick` event, through the same durable, idempotent
+  path as commitment updates (SQLite commit before Redis acknowledgement; a
+  replayed tick returns the stored result). A deterministic scheduler
+  (`services/agent_runtime/scheduler.py`, injectable clock) publishes ticks on
+  a fixed grid; `run_demo.py --decay-every DAYS` enables it, off by default
+  with unchanged output. Ticks create no proposals. Roadmap Phase 3 (partial).
 - Docs: `sensitivity.md` reruns the tornado analysis on seeds 7, 11, 13, 17
   and 23 at `24c982f` (seed 7 reproduces the published tables exactly).
   Regional mRNA tech-transfer speed ranks first on every seed for both

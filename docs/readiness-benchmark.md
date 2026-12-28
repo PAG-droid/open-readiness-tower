@@ -49,6 +49,33 @@ reconstructs deterministic artifacts, not a live queue or new institutional acti
 documented behavior. They do not automatically gain these stricter checks. An
 integration into the event runtime needs its own versioned event contract and tests.
 
+**Opt-in dependency checks in the original allocator.** `BioreactorAllocationSolver.solve`
+accepts a keyword-only `dependencies` argument (`AllocatorDependencies`: per-candidate
+`DependencyRequirements`, per-slot `SlotDependencies`, the planner `Resource`s,
+`Reservation`s and `reservation_inventory_complete`). Without it, every result is
+unchanged. With it, every candidate-slot pair that passes the original platform,
+capacity, status and evidence filters also runs the planner's own cold-storage,
+formulation, fill-finish, transit and hold checks below (the same code, not a copy):
+
+- production is the slot's fixed window, so the chain starts at `window_end`, at the
+  slot's `facility_id`; the candidate supplies platform, drug-substance volume and
+  storage temperature, and the requirements state everything else, including a
+  deadline (`latest_end`);
+- a pair with any BLOCKED or UNKNOWN reason gets no allocation variable; there is no
+  fallback to the weaker checks;
+- a candidate without stated requirements is UNKNOWN
+  (`MISSING_DEPENDENCY_REQUIREMENTS`); a slot without stated dependencies offers none,
+  so any required step is UNKNOWN; a pair that would use a dependency resource while
+  the reservation inventory is not declared complete is UNKNOWN
+  (`UNKNOWN_RESERVATIONS`);
+- formulation and fill-finish lines are exclusive and cold storage cumulative across
+  candidates and reservations, with the planner's interval-boundary constraints;
+- each unallocated candidate's conflict message names the reason codes per slot,
+  and `AllocationResult.dependency_assessments` lists every assessed pair.
+
+The allocator keeps its own objective (maximum count, no lexicographic tie-break) and
+does not check that a slot's window lies inside a horizon or after evaluation time.
+
 - **Equipment identity:** Offers reference a canonical `resource_id`, distinct from
   `facility_id`. Separate bioreactors at one facility may operate simultaneously.
   The planner trusts supplied identity mappings; it cannot discover that two
@@ -67,7 +94,7 @@ integration into the event runtime needs its own versioned event contract and te
 - **Formulation (opt-in):** A demand with `formulation_required: true` must name a
   `FORMULATION_LINE` resource (`formulation_resource_id`) and interval
   (`formulation_window`) on its offer, and a `formulation_hours` duration. The step
-  starts exactly at production end (no drug-substance hold step is modelled), lasts
+  starts exactly at production end (or at the end of a stated hold), lasts
   at least the stated duration, and ends by the deadline/horizon. The line must
   declare the platforms it processes; an undeclared list is UNKNOWN, never assumed
   compatible, and a missing platform is BLOCKED. Its batch volume must cover the
@@ -99,9 +126,28 @@ integration into the event runtime needs its own versioned event contract and te
   leg's evidence must cover the shipment. A leg supplied within one facility is
   checked the same way. Lanes have no capacity, so shipments never compete.
   Excursions, customs, routing and carrier performance are not modeled.
+- **Drug-substance hold (opt-in):** An offer may state at most one hold before
+  each of formulation, fill-finish and storage (`holds`, each with `before_step`,
+  a window, a `COLD_STORAGE` `resource_id` and evidence). The chain then reads
+  previous step -> hold -> transit leg (if any) -> next step. The hold starts
+  exactly when the previous step ends, lasts no longer than the demand's stated
+  stability limit `hold_max_hours`, and ends by the deadline/horizon
+  (`HOLD_TIMING_MISMATCH`, `HOLD_TOO_LONG`); the leg or next step must start at its
+  end, using the existing timing codes. It sits at the facility where the previous
+  step ran when both are known (`HOLD_FACILITY_MISMATCH`), in cold storage whose
+  envelope includes `hold_temp_c` (`HOLD_TEMPERATURE_MISMATCH`; an unknown envelope
+  is UNKNOWN) and whose capacity covers `hold_volume_liters` (`HOLD_CAPACITY`); a
+  non-cold-storage resource is `WRONG_RESOURCE_KIND`. Resource status, availability
+  and evidence are checked as for storage, and the held volume shares the room's
+  cumulative liter capacity with storage and reservations. A hold supplied while
+  the demand's limit, temperature or volume, or the hold resource, is unresolved
+  is UNKNOWN (`MISSING_HOLD`); none is ever inferred. Without a hold, timing is
+  unchanged. A hold stated before a step the demand does not require is not
+  checked, like a transit leg into such a step. Stability kinetics, freeze-thaw,
+  and hold-time validation are not modeled.
 - **Cold storage:** Required storage starts immediately when the last upstream
-  step ends (production, formulation or fill-finish), or on arrival of a transit
-  leg into storage, and ends by the deadline/horizon. Its resource must cover the interval, temperature, and
+  step ends (production, formulation or fill-finish), at the end of a stated hold,
+  or on arrival of a transit leg into storage, and ends by the deadline/horizon. Its resource must cover the interval, temperature, and
   declared product volume. Concurrent uses and existing reservations share its
   cumulative liter capacity. Product storage volume is supplied explicitly; it is
   not inferred from bioreactor liters or target doses. Geography,

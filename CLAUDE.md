@@ -73,8 +73,8 @@ See [the demonstration and its limits](docs/commitment-change-demo.md).
 The [readiness benchmark](docs/readiness-benchmark.md) adds a separate strict
 fixed-window planner and a browser-readable synthetic report. It checks equipment
 collisions, existing commitments, cold-storage capacity/temperature, opt-in
-formulation and fill-finish steps, stated transit legs between facilities, and
-explicit unknowns. Event-runtime integration of this planner, and general dependency graphs remain open. This report is not the Phase 3 dashboard.
+formulation and fill-finish steps, stated transit legs between facilities, stated
+drug-substance holds, and explicit unknowns. Event-runtime integration of this planner, and general dependency graphs remain open. This report is not the Phase 3 dashboard.
 
 A synthetic simulation layer (design Part VI) now runs alongside the planner:
 scenario generation, virtual partners, a discrete-event network model separating
@@ -94,13 +94,13 @@ simulated; none is a forecast or real capacity. See
 
 - [ ] Connect Redis/NATS event bus to stream candidate intervention payloads to workers.
 - [ ] Implement bounded agent runtime manifests (`services/agent_runtime`) to parse mock regulatory filings and CMO contracts into structured `ActionRecord` payloads.
-- [ ] Add cold-chain storage and formulation dependency checks to the constraint solver. (Partial: the strict fixed-window planner checks cold storage and opt-in formulation and fill-finish steps on dedicated lines; stated transit legs between facilities (timing, temperature envelope, evidence; no lane capacity or geography); the original allocator does none of these, and drug-substance hold steps are not modelled.)
+- [ ] Add cold-chain storage and formulation dependency checks to the constraint solver. (Partial: the strict fixed-window planner checks cold storage and opt-in formulation and fill-finish steps on dedicated lines; stated transit legs between facilities (timing, temperature envelope, evidence; no lane capacity or geography); stated drug-substance holds in cold storage between steps (stability limit, temperature, volume, facility). The original allocator applies the same checks, with lines exclusive and cold storage cumulative across candidates, only when given the opt-in `dependencies` argument; by default it does none of these.)
 - [x] Expand synthetic fixtures with multi-pathogen outbreak timelines and disruption injects (synthetic scenario generator, network-model shocks, mock Day-0 injects; archetype labels only).
 
 ### Phase 3: Zero-Trust Federated Proofs & Control Dashboard
 
 - [ ] Implement Vault Connector edge adapters calculating and verifying SHA-256 evidence hashes. (Partial: a public [partner connector contract](docs/connector-contract.md) with a conformance suite, a synthetic reference connector, and Ed25519-signed synthetic attestations verified against a key registry with rotation and revocation exist; real connectors, partner-held keys, key distribution and authentication do not.)
-- [ ] Automated cryptographic decay engine (marking unconfirmed reservations as `EXPIRED`). (Partial: a deterministic [commitment-decay pass](docs/commitment-decay.md) marks capacity slots whose commitment evidence has lapsed as `EXPIRED`, with an audit record per transition and warnings for commitments about to lapse; it reads validity metadata only, never overwrites a status a person set, never restores an expired slot, and runs as a step of the synthetic replay; it is not scheduled or wired into the Redis runtime.)
+- [ ] Automated cryptographic decay engine (marking unconfirmed reservations as `EXPIRED`). (Partial: a deterministic [commitment-decay pass](docs/commitment-decay.md) marks capacity slots whose commitment evidence has lapsed as `EXPIRED`, with an audit record per transition and warnings for commitments about to lapse; it reads validity metadata only, never overwrites a status a person set, never restores an expired slot, and runs as a step of the synthetic replay; the synthetic runtime can also run it as a durable, idempotent decay-tick event published onto the Redis or in-memory bus by a deterministic scheduler (opt-in in the commitment-change demo with `--decay-every`); there is no production scheduling service.)
 - [ ] Web-based operational readiness dashboard (`apps/control-dashboard`) for human decision queues and supply chain graph visualization. (Partial: a local, synthetic exercise dashboard with a role-gated decision queue, a critical-path graph and a first-cut Day-0 supply-chain view of sites, stages and material shocks exists; authentication, per-site material routing and live network-model state do not.)
 
 In Phase 3, "decay" means expiration of evidence validity or commitments, not

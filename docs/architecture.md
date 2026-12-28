@@ -607,7 +607,7 @@ results exchanged instead of proprietary source documents.
 - A strict fixed-window planning path uses explicit equipment identities and
   declared reservation inventory. It checks shared equipment, existing commitments,
   timing, opt-in formulation and fill-finish steps on exclusive lines, stated
-  transit legs between facilities, cold-storage
+  transit legs between facilities, stated drug-substance holds, cold-storage
   temperature/cumulative volume, and validity coverage. Six
   reproducible cases generate a standalone interactive report. Missing inputs
   remain unknown. See [the benchmark contract and boundaries](readiness-benchmark.md).
@@ -619,11 +619,13 @@ results exchanged instead of proprietary source documents.
 ## Design requirements still to implement
 
 The original allocator does not schedule within manufacturing date windows or
-check cross-slot facility collisions, routing, or cold-chain constraints. The new
+check cross-slot facility collisions or routing. It checks cold-chain, formulation,
+fill-finish, transit and hold dependencies only when a caller passes the opt-in
+`dependencies` argument, reusing the strict planner's checks. The new
 strict planner selects fixed reservations with equipment, opt-in formulation,
-fill-finish, transit-leg and cold-storage checks; flexible scheduling, lane capacity,
-geography-based transit times, drug-substance hold steps, and
-a general dependency graph remain unimplemented. Integration of that planner into the Redis runtime is future work. The state
+fill-finish, transit-leg, drug-substance hold and cold-storage checks; flexible
+scheduling, lane capacity, geography-based transit times, hold-time stability
+modelling, and a general dependency graph remain unimplemented. Integration of that planner into the Redis runtime is future work. The state
 machine does not authenticate actors, enforce allocation checks at approval, or
 persist its audit log. The evidence record's verification guard checks signed
 attestations, but only against synthetic keys derived from public seeds, so
@@ -633,7 +635,8 @@ strings in fixtures are not cryptographic proofs.
 A deterministic [commitment-decay pass](commitment-decay.md) marks capacity slots
 whose commitment evidence has lapsed as `EXPIRED`, with an audit record per
 transition. It reads validity metadata only. The synthetic replay runs it before
-allocation; it is not scheduled or wired into the Redis runtime. Federated vault connectors, scheduled decay, general agent execution, production
+allocation, and the synthetic Redis runtime can run it as an idempotent decay-tick
+event from a deterministic scheduler (opt-in). Federated vault connectors, production decay scheduling, general agent execution, production
 event processing, operational dashboards, and authorization are future work. Keep these
 requirements separate from claims about current behavior when extending the
 project.
