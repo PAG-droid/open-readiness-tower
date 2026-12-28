@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Runtime: commitment decay runs in the synthetic scenario engine as a
+  content-addressed `DecayTick` event, through the same durable, idempotent
+  path as commitment updates (SQLite commit before Redis acknowledgement; a
+  replayed tick returns the stored result). A deterministic scheduler
+  (`services/agent_runtime/scheduler.py`, injectable clock) publishes ticks on
+  a fixed grid; `run_demo.py --decay-every DAYS` enables it, off by default
+  with unchanged output. Ticks create no proposals. Roadmap Phase 3 (partial).
 - Docs: `sensitivity.md` reruns the tornado analysis on seeds 7, 11, 13, 17
   and 23 at `24c982f` (seed 7 reproduces the published tables exactly).
   Regional mRNA tech-transfer speed ranks first on every seed for both

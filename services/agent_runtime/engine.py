@@ -1,16 +1,17 @@
 """Transactional synthetic scenario state, impact records, and human-review proposals."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from hashlib import sha256
 import json
 from pathlib import Path
 import sqlite3
 
-from open_readiness_schemas.models import ActionRecord, ActionState, ManufacturingCapacitySlot
+from open_readiness_schemas.models import ActionRecord, ActionState, ManufacturingCapacitySlot, SlotStatus
 from open_readiness_schemas.timestamps import as_utc
+from services.commitment_decay.decay import decay_slots
 from services.constraint_solver.solver import BioreactorAllocationSolver
 
-from .contracts import CommitmentUpdate, Scenario
+from .contracts import CommitmentUpdate, DecayTick, Scenario
 
 
 def canonical(value) -> str:
@@ -48,7 +49,6 @@ class ScenarioEngine:
                 "unallocated_candidates": result.unallocated_candidates, "conflicts": result.conflicts}
 
     def snapshot(self, as_of):
-        from datetime import datetime
         as_of = as_utc(as_of)
         state = self._state()
         if as_of < as_utc(datetime.fromisoformat(state["as_of"])):
@@ -61,8 +61,11 @@ class ScenarioEngine:
     def results(self):
         return [json.loads(row[0]) for row in self.db.execute("SELECT result FROM events ORDER BY rowid")]
 
-    def apply(self, event: CommitmentUpdate):
-        from datetime import datetime
+    def decay_transitions(self):
+        """Audit records of every slot a decay tick moved to EXPIRED, in commit order."""
+        return [t for r in self.results() if r.get("event_type") == "decay_tick" for t in r["transitions"]]
+
+    def apply(self, event: CommitmentUpdate | DecayTick):
         payload_hash = sha256(canonical(event.model_dump(mode="json")).encode()).hexdigest()
         self.db.execute("BEGIN IMMEDIATE")
         try:
@@ -75,40 +78,10 @@ class ScenarioEngine:
             state = self._state()
             if event.scenario_id != self.scenario.scenario_id:
                 raise ValueError("event belongs to another scenario")
-            if not self.scenario.start_at <= event.effective_at <= self.scenario.start_at + timedelta(days=100):
-                raise ValueError("event is outside the 100-day scenario horizon")
-            if event.effective_at < as_utc(datetime.fromisoformat(state["as_of"])):
-                raise ValueError("out-of-order event requires human investigation")
-            matches = [s for s in state["slots"] if s["slot_id"] == event.slot_id]
-            if len(matches) != 1:
-                raise ValueError("event refers to an unknown slot")
-            before = self._evaluate(state, as_utc(datetime.fromisoformat(state["as_of"])))
-            # Parsed changes remain synthetic claims; no source authenticity is asserted.
-            matches[0].update(status=event.status.value, evidence_expires_at=event.evidence_expires_at.isoformat(), evidence_hash=event.source_sha256)
-            state["as_of"] = event.effective_at.isoformat()
-            after = self._evaluate(state, event.effective_at)
-            newly_unallocated = sorted(set(after["unallocated_candidates"]) - set(before["unallocated_candidates"]))
-            changes = sorted(c.candidate_id for c in self.scenario.candidates
-                             if before["allocations"].get(c.candidate_id) != after["allocations"].get(c.candidate_id))
-            actions = []
-            for candidate_id in newly_unallocated:
-                action = ActionRecord(
-                    action_id=f"review-{sha256((event.event_id + ':' + candidate_id).encode()).hexdigest()[:24]}",
-                    domain="MANUFACTURING", state=ActionState.PROPOSED,
-                    title=f"Review lost allocation for {candidate_id}",
-                    description="Review the commitment evidence and assess an alternative slot. This proposal does not reserve capacity or authorize operations.",
-                    assigned_human_owner=self.scenario.accountable_human_owner,
-                    executing_partner_id="UNASSIGNED_PENDING_HUMAN_REVIEW",
-                    created_at=event.effective_at, updated_at=event.effective_at,
-                ).model_dump(mode="json")
-                actions.append(action)
-                self.db.execute("INSERT INTO proposals VALUES (?, ?)", (action["action_id"], canonical(action)))
-            report = {"event_id": event.event_id, "scenario_id": event.scenario_id,
-                      "source_sha256": event.source_sha256, "source_name": event.source_name,
-                      "slot_id": event.slot_id, "effective_at": event.effective_at.isoformat(),
-                      "before": before, "after": after, "allocation_changed_candidates": changes,
-                      "newly_unallocated_candidates": newly_unallocated, "proposals_created": actions,
-                      "human_authorization": False, "independent_evidence_verification": False}
+            if isinstance(event, DecayTick):
+                report = self._apply_decay(event, state)
+            else:
+                report = self._apply_commitment(event, state)
             self.db.execute("UPDATE state SET body=? WHERE id=1", (canonical(state),))
             self.db.execute("INSERT INTO events VALUES (?, ?, ?)", (event.event_id, payload_hash, canonical(report)))
             self.db.execute("COMMIT")
@@ -116,3 +89,71 @@ class ScenarioEngine:
         except BaseException:
             self.db.execute("ROLLBACK")
             raise
+
+    def _check_time(self, state, at):
+        if not self.scenario.start_at <= at <= self.scenario.start_at + timedelta(days=100):
+            raise ValueError("event is outside the 100-day scenario horizon")
+        if at < as_utc(datetime.fromisoformat(state["as_of"])):
+            raise ValueError("out-of-order event requires human investigation")
+
+    def _apply_commitment(self, event: CommitmentUpdate, state):
+        self._check_time(state, event.effective_at)
+        matches = [s for s in state["slots"] if s["slot_id"] == event.slot_id]
+        if len(matches) != 1:
+            raise ValueError("event refers to an unknown slot")
+        before = self._evaluate(state, as_utc(datetime.fromisoformat(state["as_of"])))
+        # Parsed changes remain synthetic claims; no source authenticity is asserted.
+        matches[0].update(status=event.status.value, evidence_expires_at=event.evidence_expires_at.isoformat(), evidence_hash=event.source_sha256)
+        state["as_of"] = event.effective_at.isoformat()
+        after = self._evaluate(state, event.effective_at)
+        newly_unallocated = sorted(set(after["unallocated_candidates"]) - set(before["unallocated_candidates"]))
+        changes = sorted(c.candidate_id for c in self.scenario.candidates
+                         if before["allocations"].get(c.candidate_id) != after["allocations"].get(c.candidate_id))
+        actions = []
+        for candidate_id in newly_unallocated:
+            action = ActionRecord(
+                action_id=f"review-{sha256((event.event_id + ':' + candidate_id).encode()).hexdigest()[:24]}",
+                domain="MANUFACTURING", state=ActionState.PROPOSED,
+                title=f"Review lost allocation for {candidate_id}",
+                description="Review the commitment evidence and assess an alternative slot. This proposal does not reserve capacity or authorize operations.",
+                assigned_human_owner=self.scenario.accountable_human_owner,
+                executing_partner_id="UNASSIGNED_PENDING_HUMAN_REVIEW",
+                created_at=event.effective_at, updated_at=event.effective_at,
+            ).model_dump(mode="json")
+            actions.append(action)
+            self.db.execute("INSERT INTO proposals VALUES (?, ?)", (action["action_id"], canonical(action)))
+        return {"event_id": event.event_id, "scenario_id": event.scenario_id,
+                "source_sha256": event.source_sha256, "source_name": event.source_name,
+                "slot_id": event.slot_id, "effective_at": event.effective_at.isoformat(),
+                "before": before, "after": after, "allocation_changed_candidates": changes,
+                "newly_unallocated_candidates": newly_unallocated, "proposals_created": actions,
+                "human_authorization": False, "independent_evidence_verification": False}
+
+    def _apply_decay(self, tick: DecayTick, state):
+        """Run the commitment-decay pass at the tick's instant; validity metadata only.
+
+        Only the status of each slot decay moved to EXPIRED changes, in place, so slot
+        order and every other field are untouched. Decay never overwrites a status a
+        person set and never restores an expired slot (see services/commitment_decay).
+        Warnings and allocation changes are reported; no proposal is created.
+        """
+        self._check_time(state, tick.as_of)
+        before = self._evaluate(state, as_utc(datetime.fromisoformat(state["as_of"])))
+        slots = [ManufacturingCapacitySlot.model_validate(s) for s in state["slots"]]
+        result = decay_slots(slots, as_of=tick.as_of, warn_within=timedelta(days=tick.warn_within_days))
+        expired = {t.slot_id for t in result.transitions}
+        for slot in state["slots"]:
+            if slot["slot_id"] in expired:
+                slot["status"] = SlotStatus.EXPIRED.value
+        state["as_of"] = tick.as_of.isoformat()
+        after = self._evaluate(state, tick.as_of)
+        newly_unallocated = sorted(set(after["unallocated_candidates"]) - set(before["unallocated_candidates"]))
+        changes = sorted(c.candidate_id for c in self.scenario.candidates
+                         if before["allocations"].get(c.candidate_id) != after["allocations"].get(c.candidate_id))
+        return {"event_type": "decay_tick", "event_id": tick.event_id, "scenario_id": tick.scenario_id,
+                "as_of": tick.as_of.isoformat(), "warn_within_days": tick.warn_within_days,
+                "transitions": [t.model_dump(mode="json") for t in result.transitions],
+                "warnings": [w.model_dump(mode="json") for w in result.warnings],
+                "before": before, "after": after, "allocation_changed_candidates": changes,
+                "newly_unallocated_candidates": newly_unallocated, "proposals_created": [],
+                "human_authorization": False, "independent_evidence_verification": False}
