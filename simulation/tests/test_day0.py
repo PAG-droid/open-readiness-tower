@@ -11,10 +11,10 @@ sys.path[:0] = [str(ROOT), str(ROOT / "packages/schemas"), str(ROOT / "packages/
 
 from pydantic import ValidationError  # noqa: E402
 
-    from simulation.day0.aar import after_action, reconstruct  # noqa: E402
-    from simulation.day0.injects import DIMENSIONS, BurstItem, ExerciseConfig, load_config, load_player  # noqa: E402
-    from simulation.day0.rubric import verdict  # noqa: E402
-    from simulation.day0.run_exercise import main, run_exercise  # noqa: E402
+from simulation.day0.aar import after_action, reconstruct  # noqa: E402
+from simulation.day0.injects import DIMENSIONS, BurstItem, ExerciseConfig, load_config, load_player  # noqa: E402
+from simulation.day0.rubric import verdict  # noqa: E402
+from simulation.day0.run_exercise import main, run_exercise  # noqa: E402
 
 PLAYERS = ROOT / "simulation/fixtures/day0/players"
 CFG = load_config()
