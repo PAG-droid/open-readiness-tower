@@ -2,7 +2,10 @@
 
 ## Unreleased
 
-- Runtime: distinguish late decay ticks and out-of-order commitment updates from malformed events in both rejection logs.
+- Runtime: distinguish late decay ticks and out-of-order commitment updates
+  from malformed events in both rejection logs (`late_decay_tick`,
+  `out_of_order_event`, `invalid_event`; #145). Contributed by @Aditya27-02 in
+  #146, thank you.
 
 - Original allocator: opt-in dependency checks. `BioreactorAllocationSolver.solve`
   takes a keyword-only `dependencies` argument (`AllocatorDependencies`) that runs
