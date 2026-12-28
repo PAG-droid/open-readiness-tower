@@ -136,7 +136,9 @@ class ScenarioEngine:
                 "human_authorization": False, "independent_evidence_verification": False}
 
     def _apply_decay(self, tick: DecayTick, state):
-        """Run the commitment-decay pass at the tick's instant; validity metadata only.
+        """Run the commitment-decay pass at the tick's instant.
+
+        This call does not pass attestations, so it reads ``evidence_expires_at`` only.
 
         Only the status of each slot decay moved to EXPIRED changes, in place, so slot
         order and every other field are untouched. Decay never overwrites a status a

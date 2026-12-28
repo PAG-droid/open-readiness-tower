@@ -12,10 +12,16 @@ sys.path[:0] = [str(ROOT), str(ROOT / "packages/schemas")]
 from open_readiness_schemas.outbreak import NetworkState, PlatformDecision  # noqa: E402
 from open_readiness_schemas.partners import FederationSpec  # noqa: E402
 from open_readiness_schemas.simulation import RandomStreams, Triangular  # noqa: E402
+from services.constraint_solver.critical_path import ResourceState, solve, spof_sweep  # noqa: E402
+from simulation.monte_carlo.run_mc import _chain_resources  # noqa: E402
 from simulation.scenarios.generator import generate_scenario, load_axes  # noqa: E402
 from simulation.twin.attestation import load_config  # noqa: E402
 from simulation.twin.des import (  # noqa: E402
+    FILL_FINISH_ACQUISITION,
     FillFinishReservation,
+    apply_fill_finish_acquisition,
+    fill_finish_activity_ids,
+    fill_finish_lead_stream,
     load_fill_finish_reservation_config,
     load_graph,
     load_twin_config,
@@ -69,7 +75,7 @@ def single(nodes, draws, scenario, twin, reservation=None):
 def lead(node_id, dist=None):
     """The lead time the run draws for ``node_id`` (its own named stream)."""
     dist = dist or load_fill_finish_reservation_config().acquisition_lead_time_days
-    return dist.sample(RandomStreams(SEED).stream(f"fill_finish_lead_time:{node_id}"))
+    return dist.sample(RandomStreams(SEED).stream(fill_finish_lead_stream(node_id)))
 
 
 def reservation(reserved=(), clock="binding", dist=None):
@@ -225,3 +231,111 @@ def test_comparison_is_deterministic_and_full_reservation_matches_the_default():
     assert full["first_lot_p50"] == res["default"]["first_lot_p50"]
     assert res["reserved 0%"]["share_bound_node_reserved"] == 0.0
     assert "| 4 nodes | reserved 0% |" in render_markdown(a)
+
+
+def _reference_graph():
+    graph = load_graph("reference_100d")
+    ids = fill_finish_activity_ids(graph, load_twin_config().fill_finish_resources)
+    assert ids == [FILL]
+    return graph, ResourceState(), ids
+
+
+def test_acquisition_lead_time_is_on_the_critical_path_when_it_delays_the_fill():
+    graph, state, fill_ids = _reference_graph()
+    base = solve(graph, state)
+    assert base.milestones["days_to_first_gmp_lot"].days == 67.0
+    base_chain = base.milestones["days_to_first_gmp_lot"].critical_chain
+
+    # Binding clock: acquisition starts when the fill is ready, so 20 days extends the chain
+    # and, at 87 days, losing it breaks the 100-day window.
+    binding = apply_fill_finish_acquisition(graph, state, 20, "binding", fill_ids)
+    path = solve(binding, state)
+    chain = path.milestones["days_to_first_gmp_lot"].critical_chain
+    assert chain == [*base_chain[:-1], FILL_FINISH_ACQUISITION, FILL]
+    assert path.milestones["days_to_first_gmp_lot"].days == pytest.approx(87.0)
+    assert FILL_FINISH_ACQUISITION in _chain_resources(binding, state, chain)
+    assert FILL_FINISH_ACQUISITION in path.milestones["days_to_eua_dossier"].critical_chain
+    spofs = {s.resource for s in spof_sweep(binding, state, milestone="days_to_first_gmp_lot")}
+    assert FILL_FINISH_ACQUISITION in spofs
+
+    # The same wait pushed past the window stays on the chain and is not a single point of failure:
+    # the base case is already late, so the sweep attributes it to no one resource.
+    late = apply_fill_finish_acquisition(graph, state, 40, "binding", fill_ids)
+    late_path = solve(late, state)
+    assert late_path.milestones["days_to_first_gmp_lot"].days == pytest.approx(107.0)
+    assert late_path.milestones["days_to_first_gmp_lot"].critical_chain[-2:] == [FILL_FINISH_ACQUISITION, FILL]
+    assert FILL_FINISH_ACQUISITION in _chain_resources(
+        late, state, late_path.milestones["days_to_first_gmp_lot"].critical_chain)
+    assert FILL_FINISH_ACQUISITION not in {
+        s.resource for s in spof_sweep(late, state, milestone="days_to_first_gmp_lot")}
+
+    # Arrival clock, lead longer than the drug-substance path: the wait is the critical chain.
+    arrival = apply_fill_finish_acquisition(graph, state, 80, "arrival", fill_ids)
+    arrived = solve(arrival, state)
+    assert arrived.milestones["days_to_first_gmp_lot"].critical_chain == [FILL_FINISH_ACQUISITION, FILL]
+    assert arrived.milestones["days_to_first_gmp_lot"].days == pytest.approx(86.0)
+    assert FILL_FINISH_ACQUISITION in _chain_resources(
+        arrival, state, arrived.milestones["days_to_first_gmp_lot"].critical_chain)
+
+    from simulation.monte_carlo.run_mc import ArmConfig, load_arm, run_experiment
+
+    base_arm = load_arm(ARMS / "arm_4_nodes.json")
+    none = ArmConfig.model_validate(dict(base_arm.model_dump(), fill_finish_reserved_share=0.0))
+    report, _ = run_experiment([none], base_seed=SEED, n=14)
+    arm = report["arms"][0]
+    milestone = "days_to_first_gmp_lot"
+    # Only a replicate that bound an unreserved node and whose static fill is feasible carries the wait.
+    delayed = []
+    for row in arm["replicates"]:
+        chain = row["critical_activities"][milestone]
+        if row["fill_finish_reservation"]["bound_node_reserved"] is False and chain:
+            delayed.append(row)
+            assert chain[-2:] == [FILL_FINISH_ACQUISITION, FILL]
+            assert FILL_FINISH_ACQUISITION in row["bottlenecks"][milestone]
+    assert delayed
+    frequency = arm["metrics"]["bottleneck_frequency"]
+    assert frequency["activities"][milestone][FILL_FINISH_ACQUISITION] > 0
+    assert frequency["resources"][milestone][FILL_FINISH_ACQUISITION] > 0
+
+
+def test_acquisition_lead_time_is_absorbed_when_slack_covers_it():
+    graph, state, fill_ids = _reference_graph()
+    base = solve(graph, state)
+    ready = base.activities[FILL].start_day
+    assert ready == 61.0
+    # Arrival clock: a lead time that finishes with or before the fill's predecessors adds no activity.
+    for lead_days in (ready - 1, ready):
+        same = apply_fill_finish_acquisition(graph, state, lead_days, "arrival", fill_ids)
+        assert same is graph
+    path = solve(graph, state)
+    for milestone in path.milestones:
+        assert FILL_FINISH_ACQUISITION not in path.milestones[milestone].critical_chain
+        assert FILL_FINISH_ACQUISITION not in _chain_resources(
+            graph, state, path.milestones[milestone].critical_chain)
+    assert all(s.resource != FILL_FINISH_ACQUISITION for s in spof_sweep(graph, state))
+
+
+def test_critical_path_figures_match_when_reservation_is_off_or_complete():
+    from simulation.monte_carlo.run_mc import ArmConfig, load_arm, report_bytes, run_experiment
+
+    base = load_arm(ARMS / "arm_4_nodes.json")
+    full = ArmConfig.model_validate(dict(base.model_dump(), fill_finish_reserved_share=1.0))
+    off, _ = run_experiment([base], base_seed=SEED, n=14, early_stop=False)
+    reserved, _ = run_experiment([full], base_seed=SEED, n=14, early_stop=False)
+    figures = ("critical_activities", "bottlenecks", "spof")
+
+    def rows(report):
+        return [{k: r[k] for k in figures} for r in report["arms"][0]["replicates"]]
+
+    assert rows(off) == rows(reserved)
+    off_metrics = off["arms"][0]["metrics"]
+    full_metrics = reserved["arms"][0]["metrics"]
+    # The confidence stamp counts registered parameters and differs once a share is set.
+    # The chain frequencies themselves stay equal.
+    for key in ("resources", "activities"):
+        assert off_metrics["bottleneck_frequency"][key] == full_metrics["bottleneck_frequency"][key]
+    assert off_metrics["spof_frequency"]["resources"] == full_metrics["spof_frequency"]["resources"]
+    assert off_metrics["spof_frequency"]["baseline_not_attributable_share"] == \
+        full_metrics["spof_frequency"]["baseline_not_attributable_share"]
+    assert b"fill_finish_acquisition" not in report_bytes(off)
+    assert b"fill_finish_acquisition" not in report_bytes(reserved)

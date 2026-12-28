@@ -324,9 +324,12 @@ results exchanged instead of proprietary source documents.
   runs once, whichever programme binds it first. Follow-on lots come after the
   first fill, so the lead time never delays them. It is a new mechanism rather
   than a new value, so it is an arm setting and not an assumption-set patch
-  (the overlay only replaces values of existing parameters). The static
-  critical path does not include the lead time. With the option off no draw,
-  event or ordering changes and reports keep their bytes;
+  (the overlay only replaces values of existing parameters). When the lead
+  time delays the first fill, the static critical path includes it as the
+  pseudo-activity `fill_finish_acquisition` (see [literature priors](literature-priors.md)
+  section 4); a lead time absorbed by slack is omitted. With the option off,
+  or with every node reserved, no draw, event, ordering or critical-path
+  activity is added and reports keep their bytes;
   `simulation/monte_carlo/compare_fill_finish_reservation.py` compares
   0, 50 and 100% reserved (and 0 and 50% with the Day-0 clock) on the default
   run's replicates.
@@ -634,7 +637,10 @@ strings in fixtures are not cryptographic proofs.
 
 A deterministic [commitment-decay pass](commitment-decay.md) marks capacity slots
 whose commitment evidence has lapsed as `EXPIRED`, with an audit record per
-transition. It reads validity metadata only. The synthetic replay runs it before
+transition. By default it reads `evidence_expires_at` only. A caller can also
+pass signed attestations; a verified attestation's validity end counts only
+when it is earlier, and a failed signature never extends a slot. A signature
+does not prove the attested fact. The synthetic replay runs it before
 allocation, and the synthetic Redis runtime can run it as an idempotent decay-tick
 event from a deterministic scheduler (opt-in). Federated vault connectors, production decay scheduling, general agent execution, production
 event processing, operational dashboards, and authorization are future work. Keep these

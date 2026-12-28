@@ -112,7 +112,12 @@ Critical-path activities from an ``ActivityGraph`` run over the clock:
   bound (``clock="binding"``) or from Day 0 (``clock="arrival"``). The fill
   step waits for it; follow-on lots come after the first fill, so they are
   never delayed by it. Binding then prefers reserved nodes after attested
-  status. Without it no draw, event or ordering changes.
+  status. When that lead time delays the first fill, ``apply_fill_finish_acquisition``
+  adds the pseudo-activity ``fill_finish_acquisition`` for the static critical
+  path: in series after the fill's predecessors on the binding clock, or in
+  parallel from Day 0 on the arrival clock, so a lead time that finishes first
+  is absorbed by slack and is not on the chain. Without a reservation no draw,
+  event, ordering or critical-path activity is added.
 - The run stops at the first event after ``until_day``.
 
 Weekly observations call the existing planner on the attested states over a
@@ -142,7 +147,13 @@ from open_readiness_schemas.models import ProductionPlatform  # noqa: E402
 from open_readiness_schemas.outbreak import MaterialCategory, OfflineWindow, OutbreakScenario  # noqa: E402
 from open_readiness_schemas.partners import PartnerParameterDraw, VirtualPartner  # noqa: E402
 from open_readiness_schemas.simulation import BaseDist, RandomStreams  # noqa: E402
-from services.constraint_solver.critical_path import Activity, ActivityGraph  # noqa: E402
+from services.constraint_solver.critical_path import (  # noqa: E402
+    Activity,
+    ActivityGraph,
+    Requirement,
+    ResourceState,
+    solve,
+)
 from simulation.twin.attestation import AttestationConfig, AttestedState, assess, attests  # noqa: E402
 
 DEFAULT_TWIN_CONFIG = ROOT / "simulation/fixtures/twin_config.json"
@@ -252,6 +263,85 @@ def reserved_fill_finish_nodes(nodes: Sequence[VirtualPartner], share: float, st
         raise ValueError("the reserved share must be in [0, 1]")
     return sorted(n.id for n in nodes if n.capacity.fill_finish_capacity_per_day
                   and streams.stream(f"fill_finish_reserved:{n.id}").random() < share)
+
+
+FILL_FINISH_ACQUISITION = "fill_finish_acquisition"
+
+
+def fill_finish_lead_stream(node_id: str) -> str:
+    """Named stream of one fill-finish node's acquisition lead time. One draw per node."""
+    return f"fill_finish_lead_time:{node_id}"
+
+
+def fill_finish_activity_ids(graph: ActivityGraph, resources: Sequence[str]) -> List[str]:
+    """Activities that need a fill-finish resource (the reference graphs' ``gmp_lot_released``)."""
+    needed = set(resources)
+    return [a.activity_id for a in graph.activities
+            if any(r in needed for req in a.requires for r in req.any_of)]
+
+
+def apply_fill_finish_acquisition(graph: ActivityGraph, state: ResourceState, lead_days: float,
+                                  clock: FillFinishLeadTimeClock, fill_ids: Sequence[str]) -> ActivityGraph:
+    """Graph plus a pseudo-activity for an unreserved node's acquisition wait, when that wait delays the fill.
+
+    The wait is time until fill-finish capacity can be used, so it is its own
+    activity ``fill_finish_acquisition``. The critical-path solver then names it
+    only when it is what the first fill waits on.
+
+    - ``binding``: the activity starts when the fill step's predecessors finish
+      (acquisition begins once a lot is waiting). A positive lead time extends
+      the fill and sits on its critical chain.
+    - ``arrival``: the activity starts at Day 0, in parallel with the rest of
+      the graph. The fill starts at the later of its other predecessors and the
+      lead time, so a lead time that finishes first is absorbed by slack.
+
+    The pseudo-activity requires a resource of the same name, so a bottleneck
+    list of resources on the chain names the wait, and a single-point-of-failure
+    sweep can too: removing the resource makes the fill infeasible, which the
+    sweep counts only while the base milestone is still inside its window.
+
+    Returns ``graph`` itself when the lead time is absent, non-positive, the
+    fill cannot start, or slack absorbs the wait. No activity is added then, and
+    a later solve is unchanged.
+    """
+    if not (lead_days > 0) or not fill_ids:
+        return graph
+    solved = solve(graph, state)
+    by_id = graph.by_id()
+    delayed = []
+    for fid in fill_ids:
+        record = solved.activities[fid]
+        if not record.feasible:
+            continue
+        ready = max((solved.activities[d].finish_day for d in by_id[fid].depends_on), default=0.0)
+        acquired = ready + lead_days if clock == "binding" else lead_days
+        if acquired > ready:
+            delayed.append(fid)
+    if not delayed:
+        return graph
+    return _graph_with_fill_finish_acquisition(graph, lead_days, clock, delayed)
+
+
+def _graph_with_fill_finish_acquisition(graph: ActivityGraph, lead_days: float, clock: FillFinishLeadTimeClock,
+                                        fill_ids: Sequence[str]) -> ActivityGraph:
+    by_id = graph.by_id()
+    # One pseudo-activity. The reference graphs have a single fill step; with
+    # several, a binding-clock wait starts at the latest of their predecessors.
+    preds = (sorted({d for fid in fill_ids for d in by_id[fid].depends_on}) if clock == "binding" else [])
+    pseudo = Activity(
+        activity_id=FILL_FINISH_ACQUISITION,
+        duration_days=lead_days,
+        depends_on=preds,
+        requires=[Requirement(any_of=[FILL_FINISH_ACQUISITION])],
+    )
+    wanted = set(fill_ids)
+    activities = []
+    for activity in graph.activities:
+        if activity.activity_id in wanted:
+            activity = activity.model_copy(update={"depends_on": [*activity.depends_on, FILL_FINISH_ACQUISITION]})
+        activities.append(activity)
+    activities.append(pseudo)
+    return graph.model_copy(update={"activities": activities})
 
 
 class TwinConfig(_Strict):
@@ -667,7 +757,7 @@ class _Run:
         """Opt-in: start the acquisition lead time of an unreserved fill-finish node (once per node)."""
         if node_id in self.ff_reserved or node_id in self.ff_ready:
             return
-        lead = self.ff_reservation.lead_time.sample(self.streams.stream(f"fill_finish_lead_time:{node_id}"))
+        lead = self.ff_reservation.lead_time.sample(self.streams.stream(fill_finish_lead_stream(node_id)))
         start = float(day) if self.ff_reservation.clock == "binding" else 0.0
         ready = start + lead
         self.ff_ready[node_id] = ready

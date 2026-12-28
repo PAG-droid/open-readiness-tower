@@ -265,6 +265,22 @@ only once a lot is waiting, an upper bound), or at Day 0 (`arrival`:
 acquisition of every unreserved node starts at once, a lower bound). Binding
 prefers reserved nodes after attested status. Default runs never read it.
 
+The static critical path, bottleneck and single-point-of-failure figures
+represent that wait as a pseudo-activity, `fill_finish_acquisition`. The wait
+is time until an unreserved fill-finish node can take a first fill, so it is
+recorded as its own activity, with a resource of the same name, and the
+existing solver decides whether the activity is on the chain. On the binding
+clock the activity starts when the fill step's predecessors finish, and a
+positive lead time extends that chain. On the arrival clock it starts at Day
+0, in parallel with the drug-substance steps, and the fill starts at the later
+of the two; a lead time that finishes first is absorbed by slack and is left
+off the chain, the bottleneck list and the single-point-of-failure sweep. The
+sweep names the wait when removing its resource would make a milestone
+infeasible and the base case still reaches that milestone inside the window. A
+base case the lead time has already pushed past the window is not attributed
+to the wait. With the option off, or with every node reserved, no
+pseudo-activity is added and those figures are unchanged.
+
     python simulation/monte_carlo/compare_fill_finish_reservation.py --n 280 --base-seed 7
 
 **Synthetic, illustrative, uncalibrated; simulated, not a forecast.** Seed 7,
@@ -308,11 +324,13 @@ node is the default. The lead-time prior is weak evidence and the 100-day
 shares move strongly with it, so read the table as "pre-reserved fill-finish
 capacity is a precondition of the default timeline", not as a quantity.
 
-**Limits.** The static critical path, bottleneck and single-point-of-failure
-frequencies do not include the lead time. Reservation is drawn per node, so
-the realised share varies by replicate around the expected one. Acquisition
-always succeeds; there is no failed contract, and no cost. A node's lead time
-runs once even when several programmes use it.
+**Limits.** Reservation is drawn per node, so the realised share varies by
+replicate around the expected one. The critical-path figures use the static
+graph's durations (tech-transfer multipliers and sampled step lengths), so
+they name the wait when it delays that static first fill; a network-model
+pause can move the simulated fill without moving those figures, and the
+reverse. Acquisition always succeeds; there is no failed contract, and no
+cost. A node's lead time runs once even when several programmes use it.
 
 ## 5. Emergency regulatory review
 

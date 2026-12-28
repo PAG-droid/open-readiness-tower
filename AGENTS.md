@@ -28,8 +28,11 @@ implementing changes, and keep their duplicated content synchronized.
 - Cryptographic proof verification before VERIFIED is a required target
   safeguard. Until implemented, describe the current evidence-string check
   accurately. A hash alone does not prove authenticity. The commitment-decay
-  pass (`services/commitment_decay`) reads validity metadata only; do not
-  describe it as verifying evidence or as a scheduled runtime service.
+  pass (`services/commitment_decay`) reads `evidence_expires_at` and, only when
+  a caller supplies one, a verified attestation's earlier validity end (a
+  failed signature never extends a commitment). Do not describe a signature
+  check as proof that the evidence is true, or the pass as a scheduled
+  runtime service.
 - Update the roadmap and implementation-status documentation when capabilities
   change. Keep unimplemented runtime, federation, and dashboard items unchecked.
 

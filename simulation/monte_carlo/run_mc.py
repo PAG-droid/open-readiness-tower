@@ -100,9 +100,14 @@ Design choices:
   registered prior ``simulation/fixtures/fill_finish_reservation.json``
   (docs/literature-priors.md section 4), counted from binding (default) or from
   Day 0 (``fill_finish_lead_time_clock: arrival``). Binding prefers reserved
-  nodes after attested status. The static critical path does not include the
-  lead time. Without a share nothing is added, so existing reports keep their
-  bytes; ``compare_fill_finish_reservation.py`` compares shares.
+  nodes after attested status. When that lead time delays the first fill, the
+  static critical path includes the pseudo-activity ``fill_finish_acquisition``
+  (``apply_fill_finish_acquisition``), and the arm summary's bottleneck
+  frequencies count it; the single-point-of-failure sweep names it when the
+  base milestone is still inside the window. A lead time absorbed by slack is
+  omitted. Without a share, or with every fill-finish node reserved, nothing
+  is added to the chain, so those figures keep their bytes;
+  ``compare_fill_finish_reservation.py`` compares shares.
 - Site-licensure step (opt-in: an arm's ``site_licensure_step``, or
   ``--site-licensure-step`` for every arm): the network model adds
   ``days_to_site_licensure`` (approval of the bound site, a sampled time after
@@ -204,7 +209,10 @@ from simulation.twin.des import (  # noqa: E402
     FillFinishReservationConfig,
     NetworkTimeline,
     TwinConfig,
+    apply_fill_finish_acquisition,
     choose_platform,
+    fill_finish_activity_ids,
+    fill_finish_lead_stream,
     load_allocation_config,
     load_fill_finish_reservation_config,
     load_graph,
@@ -453,6 +461,15 @@ def run_replicate(arm: ArmConfig, replicate: int, ctx: dict, stratum: Optional[d
                                      fill_finish_reservation=reservation, site_licensure=site_licensure)
     graph_r, state, slots = static_view(scenario, site_nodes, draws, ctx["graph"], ctx["twin"],
                                         RandomStreams(base_seed, replicate))
+    bound_ff = timeline.fill_finish_node
+    if reservation is not None and bound_ff is not None and bound_ff not in reservation.reserved_nodes:
+        # A fresh stream reproduces the network model's one draw of this node's lead time.
+        # Sampling ``streams`` again would take a second value.
+        lead = reservation.lead_time.sample(
+            RandomStreams(streams.base_seed, streams.replicate).stream(fill_finish_lead_stream(bound_ff)))
+        graph_r = apply_fill_finish_acquisition(
+            graph_r, state, lead, reservation.clock,
+            fill_finish_activity_ids(graph_r, ctx["twin"].fill_finish_resources))
     path = solve(graph_r, state)
     spofs = spof_sweep(graph_r, state, window_days=ctx["window_days"], degradations=arm.spof_degradations or None)
     elapsed = time.perf_counter() - started
