@@ -8,7 +8,7 @@
   (`reason_code: ATTESTATION_EXPIRED`). A failed verification is a warning
   and never extends the slot. Without attestations, `result_bytes` is
   unchanged. Synthetic keys only. See `docs/commitment-decay.md`. Roadmap
-  Phase 3 (partial).
+  Phase 3 (partial). Contributed by @Mannerless in #150 (#136), thank you.
 - Monte Carlo critical path: an unreserved fill-finish node's acquisition lead
   time is the pseudo-activity `fill_finish_acquisition` when it delays the
   first fill, so that replicate's critical activities and bottlenecks name it
@@ -16,12 +16,12 @@
   single-point-of-failure sweep names it when the lot is still inside the
   window. A lead time absorbed by slack is omitted. Off, or with every node
   reserved, those figures are unchanged (`docs/literature-priors.md` section
-  4). Roadmap Phase 2.
+  4). Roadmap Phase 2. Contributed by @Mannerless in #149 (#107), thank you.
 - Tour: a newcomer step after Monte-Carlo runs the 4-node arm under the default
   assumptions and under the opt-in `pandemic_observed` set, with the same small
   stratified replicate count as the Monte-Carlo step, and prints first-GMP-lot
   p50 and the share within 100 days for each (synthetic and uncalibrated). See
-  `docs/walkthrough.md`.
+  `docs/walkthrough.md`. Contributed by @Mannerless in #148 (#95), thank you.
 - Runtime: distinguish late decay ticks and out-of-order commitment updates
   from malformed events in both rejection logs (`late_decay_tick`,
   `out_of_order_event`, `invalid_event`; #145). Contributed by @Aditya27-02 in
