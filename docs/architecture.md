@@ -604,7 +604,7 @@ results exchanged instead of proprietary source documents.
 - A strict fixed-window planning path uses explicit equipment identities and
   declared reservation inventory. It checks shared equipment, existing commitments,
   timing, opt-in formulation and fill-finish steps on exclusive lines, stated
-  transit legs between facilities, cold-storage
+  transit legs between facilities, stated drug-substance holds, cold-storage
   temperature/cumulative volume, and validity coverage. Six
   reproducible cases generate a standalone interactive report. Missing inputs
   remain unknown. See [the benchmark contract and boundaries](readiness-benchmark.md).

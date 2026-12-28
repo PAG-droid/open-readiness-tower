@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Strict planner: stated drug-substance hold steps. An offer may state one
+  hold per destination step (`Offer.holds`: `before_step`, window, a
+  `COLD_STORAGE` `resource_id`, evidence); the demand states the stability
+  limit, temperature and volume (`hold_max_hours`, `hold_temp_c`,
+  `hold_volume_liters`). Checks start at the previous step's end, the limit,
+  the deadline, the previous step's facility, the temperature envelope,
+  capacity, status and evidence (`HOLD_*`, `MISSING_HOLD`,
+  `WRONG_RESOURCE_KIND`); the held volume competes for cumulative cold-storage
+  capacity. Without a hold every result is unchanged; `docs/index.html`
+  regenerated for the new optional fields. Roadmap Phase 2.
 - Docs: `sensitivity.md` reruns the tornado analysis on seeds 7, 11, 13, 17
   and 23 at `24c982f` (seed 7 reproduces the published tables exactly).
   Regional mRNA tech-transfer speed ranks first on every seed for both

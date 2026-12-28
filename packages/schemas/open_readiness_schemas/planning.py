@@ -82,6 +82,11 @@ class Demand(Contract):
     fill_finish_required: bool = False
     fill_finish_hours: Positive | None = None
     fill_volume_liters: Positive | None = None
+    # Drug-substance hold between steps (used only when an offer states a hold):
+    # the stability limit, holding temperature and held volume are stated, never inferred.
+    hold_max_hours: Positive | None = None
+    hold_temp_c: float | None = None
+    hold_volume_liters: Positive | None = None
 
     @model_validator(mode="after")
     def ordered(self):
@@ -106,6 +111,13 @@ class TransitLeg(Window):
         return self
 
 
+class Hold(Window):
+    """A stated drug-substance hold in cold storage before one step, at the previous step's facility."""
+    before_step: Literal["formulation", "fill_finish", "storage"]
+    resource_id: Identifier
+    evidence: Evidence | None = None
+
+
 class Offer(Window):
     slot_id: Identifier
     resource_id: Identifier | None = None
@@ -120,12 +132,21 @@ class Offer(Window):
     fill_finish_window: Window | None = None
     # Required when consecutive steps sit at different facilities; optional otherwise.
     transit_legs: list[TransitLeg] = Field(default_factory=list, max_length=3)
+    # Optional; none means every step starts when the previous one ends (or on arrival).
+    holds: list[Hold] = Field(default_factory=list, max_length=3)
 
     @model_validator(mode="after")
     def one_leg_per_step(self):
         steps = [leg.to_step for leg in self.transit_legs]
         if len(steps) != len(set(steps)):
             raise ValueError("at most one transit leg per destination step")
+        return self
+
+    @model_validator(mode="after")
+    def one_hold_per_step(self):
+        steps = [hold.before_step for hold in self.holds]
+        if len(steps) != len(set(steps)):
+            raise ValueError("at most one hold per destination step")
         return self
 
 

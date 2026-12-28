@@ -61,13 +61,18 @@ def assess_pair(plan, demand, offer, resources):
         uses.append((reactor.resource_id, offer, 1))
     # Opt-in process steps run back to back after drug-substance production:
     # production -> [formulation] -> [fill-finish] -> storage. Each starts when
-    # the previous one ends, or when a transit leg into it arrives; a leg is
-    # required between facilities. An unresolved end (None) is never guessed.
+    # the previous one ends, after a stated hold, or when a transit leg into it
+    # arrives; a leg is required between facilities. An unresolved end (None)
+    # is never guessed.
     step_end, last_step = offer.end, "production"
     facility = reactor.facility_id if reactor is not None else None
     for step in PROCESS_STEPS:
         if getattr(demand, step.required):
             line = resources.get(getattr(offer, step.resource))
+            hold_reasons, hold_uses, step_end, last_step = hold_before(plan, demand, offer, resources, step.leg,
+                                                                       step_end, last_step, facility)
+            reasons += hold_reasons
+            uses += hold_uses
             leg_reasons, step_end, last_step = arrive(plan, demand, offer, step.leg, step_end, last_step, facility,
                                                        line.facility_id if line is not None else None)
             reasons += leg_reasons
@@ -78,6 +83,10 @@ def assess_pair(plan, demand, offer, resources):
             facility = line.facility_id if line is not None else None
     storage_start = step_end
     if demand.cold_chain_required:
+        hold_reasons, hold_uses, storage_start, last_step = hold_before(plan, demand, offer, resources, "storage",
+                                                                        storage_start, last_step, facility)
+        reasons += hold_reasons
+        uses += hold_uses
         cold = resources.get(offer.cold_resource_id)
         leg_reasons, storage_start, last_step = arrive(plan, demand, offer, "storage", storage_start, last_step,
                                                         facility, cold.facility_id if cold is not None else None)
@@ -127,7 +136,7 @@ PROCESS_STEPS = (
 def assess_step(step, plan, demand, offer, resources, previous_end, previous_label):
     """Check one opt-in process step; return (reasons, uses, step end).
 
-    The step must start when the previous step ends (no hold step is modelled),
+    The step must start when the previous step, stated hold or transit leg ends,
     last at least its stated hours and finish by the deadline. Its line serves
     one programme at a time, must declare the candidate's platform and must
     hold the step's volume. Missing line, interval, duration or volume is
@@ -159,6 +168,48 @@ def assess_step(step, plan, demand, offer, resources, previous_end, previous_lab
     if any(r.resource_id == line.resource_id and overlap(r, window) for r in plan.reservations):
         reasons.append(issue("EXISTING_COMMITMENT", f"{line.resource_id}: overlaps an existing reservation"))
     return reasons, [(line.resource_id, window, 1)], window.end
+
+
+def hold_before(plan, demand, offer, resources, to_step, previous_end, previous_label, facility):
+    """Check a stated drug-substance hold before ``to_step``; return (reasons, uses, hold end, label).
+
+    No stated hold leaves timing unchanged. A hold starts when the previous step
+    ends, lasts no longer than the demand's stability limit, finishes by the
+    deadline, and sits in cold storage at the previous step's facility (judged
+    only when both facilities are known). The next leg or step must start at its
+    end, which the existing timing checks enforce. Its cold-storage volume
+    competes with storage for cumulative capacity. A hold supplied without the
+    demand's limit, temperature or volume, or with an unresolved resource, is
+    UNKNOWN; its stated end still times the next step.
+    """
+    hold = next((item for item in offer.holds if item.before_step == to_step), None)
+    if hold is None:
+        return [], [], previous_end, previous_label
+    label = f"hold before {to_step.replace('_', '-')}"
+    cold = resources.get(hold.resource_id)
+    if (cold is None or demand.hold_max_hours is None or demand.hold_temp_c is None
+            or demand.hold_volume_liters is None):
+        return [issue("MISSING_HOLD", f"{label}: hold resource, stability limit, temperature, or volume is unresolved",
+                      True)], [], hold.end, "hold"
+    if cold.kind != "COLD_STORAGE":
+        return [issue("WRONG_RESOURCE_KIND", f"{label.capitalize()} must reference cold storage")], [], hold.end, "hold"
+    reasons = evidence_issues(hold.evidence, plan.as_of, hold.end, label) + resource_issues(cold, hold, plan.as_of)
+    if ((previous_end is not None and hold.start != previous_end)
+            or hold.end > min(plan.horizon_end, demand.latest_end)):
+        reasons.append(issue("HOLD_TIMING_MISMATCH",
+                             f"{label.capitalize()} must begin at {previous_label} end and finish by the deadline"))
+    if (hold.end - hold.start).total_seconds() > demand.hold_max_hours * 3600:
+        reasons.append(issue("HOLD_TOO_LONG", f"{label}: exceeds the stated drug-substance hold limit"))
+    if facility is not None and cold.facility_id != facility:
+        reasons.append(issue("HOLD_FACILITY_MISMATCH", f"{label}: {cold.resource_id} is not at {facility}, "
+                                                       f"where {previous_label} ran"))
+    if cold.temperature_min_c is None or cold.temperature_max_c is None:
+        reasons.append(issue("MISSING_TEMPERATURE", f"{label}: cold-storage temperature envelope is unresolved", True))
+    elif not cold.temperature_min_c <= demand.hold_temp_c <= cold.temperature_max_c:
+        reasons.append(issue("HOLD_TEMPERATURE_MISMATCH", f"{label}: storage envelope excludes the hold temperature"))
+    if cold.capacity_liters < demand.hold_volume_liters:
+        reasons.append(issue("HOLD_CAPACITY", f"{label}: cold-storage volume is insufficient"))
+    return reasons, [(cold.resource_id, hold, demand.hold_volume_liters)], hold.end, "hold"
 
 
 def arrive(plan, demand, offer, to_step, previous_end, previous_label, from_facility, to_facility):
