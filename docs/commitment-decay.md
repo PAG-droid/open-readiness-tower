@@ -41,6 +41,45 @@ the allocator's expiry boundary, so it never changes an allocation; it turns a
 silent skip into a recorded status. `--no-decay` skips the pass and
 `--warn-days` sets the warning horizon.
 
+## Running it in the runtime
+
+The synthetic scenario engine (`services/agent_runtime`) runs the same pass as
+an event. A `DecayTick` carries the scenario, an `as_of` instant and the
+warning horizon. Its `event_id` is a digest of those three fields, so the same
+tick published twice is one event. The engine handles it on the same path as a
+commitment update:
+
+- It checks the scenario, the 100-day horizon and ordering (a tick earlier
+  than the engine's current state is rejected), then runs `decay_slots` on the
+  stored slots at `as_of`.
+- Only the status of each slot that decay moved to `EXPIRED` changes. Slot
+  order and every other field stay as they were.
+- The new state and a result (transitions, warnings, allocations before and
+  after) are committed to SQLite in one transaction, before the Redis message
+  is acknowledged. A redelivered or replayed tick returns the stored result and
+  runs nothing twice. `ScenarioEngine.decay_transitions()` lists every audit
+  record in commit order.
+- A tick creates no proposal, even when a candidate loses its allocation over
+  the elapsed time. The result reports it in `newly_unallocated_candidates`
+  for a person to act on.
+
+`services/agent_runtime/scheduler.py` publishes ticks onto the in-memory or
+Redis bus. Ticks fall on a fixed grid, `anchor + k * interval`, up to an
+optional end. Each poll publishes every grid instant at or before the clock's
+reading that it hasn't published yet. What gets published depends on the grid
+and the clock reading, not on how often the scheduler polls. The clock is
+injected: tests and the demo use the scenario clock. A restarted scheduler
+republishes from the anchor, and the engine treats those ticks as duplicates.
+
+```bash
+python simulation/commitment_change/run_demo.py --decay-every 7
+```
+
+With ticks every 7 simulated days, the day-35 tick moves `slot_beta` from
+`AVAILABLE` to `EXPIRED`. Its evidence lapsed on day 30. The allocations at
+each checkpoint are the same as without ticks. See the
+[commitment-change demo](commitment-change-demo.md).
+
 ## Rules
 
 Evaluated at an explicit `as_of`. Naive times are UTC. Evidence that expires
@@ -80,11 +119,13 @@ transitions). Every result carries `human_authorization: false` and
   `evidence_expires_at` and trusts it. The signed synthetic attestations in
   the [evidence record](evidence-record.md) have their own expiry, which decay
   doesn't read yet.
-- It doesn't run on its own. Nothing schedules it, and the Redis runtime
-  doesn't call it. "Automated" means the rule needs no judgement, not that a
-  scheduler is wired. The synthetic replay runs it as a step (see below).
+- It isn't a production service. The synthetic runtime runs it when a decay
+  tick arrives, and the scheduler below publishes ticks on a clock the caller
+  supplies, but nothing runs continuously and nothing is deployed. The
+  commitment-change demo enables ticks only with `--decay-every`.
 - It doesn't contact partners to ask for reconfirmation, and it creates no
-  actions. A warning is information for a person.
+  actions, even in the runtime. A warning is information for a person, and so
+  is a candidate reported as newly unallocated after a tick.
 - It covers the original allocator's capacity slots only. Reservations in the
   strict planner carry no evidence of their own (the resources they use do),
   so they don't decay here.
