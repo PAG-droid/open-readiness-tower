@@ -35,8 +35,8 @@ python simulation/day0/compare_teams.py --seed 7
   other identity is rejected.
 - **`default_player`** decides for every role the team does not name. Player
   paths are relative to the repository root.
-- `--team` and `--player` are mutually exclusive. `--player` behaves exactly as
-  before: same evidence-record rows, same review, same bytes.
+- `--team` and `--player` are mutually exclusive. With `--player`, one scripted
+  player decides for every role, as before teams existed.
 
 ## Routing
 
@@ -48,6 +48,26 @@ director. A batch decision (`batch_low_priority` triage) goes to the batch's
 role. A player decides the proposals on its own desk in proposal order, so
 `approve_first` (book a shared line once) applies within that desk; both
 fill-finish slots on one line land on the same desk.
+
+Every desk that can assert readiness now receives a decision that can go wrong
+(#108, #110). Fill-finish commitments carry the node's attested status,
+evidence age and verification, flagged when the evidence is stale or unverified,
+exactly as site reservations do. The two fill-finish traps sit on different
+CMOs so they are tested independently: the double-count line is a healthy CMO
+(fresh evidence, two slots presented as independent capacity on one line, book
+it exactly once), and the stale attestation is a single slot on a second CMO
+(31-day-old evidence at seed 7, truly offline, decline it). Declining the
+stale slot therefore cannot be what saves a lead who never noticed the shared
+line, and booking the healthy line once does not require booking the stale
+node. With a healthy CMO online the careful run's first GMP lot comes on day
+79.4 with 3000 illustrative doses by day 100, and approving the media-fill
+item is consistent: it schedules the run on that healthy line. The burst likewise carries two urgent-looking false-readiness
+traps: a `cmc_quality` item resting on an unverified self-report and a
+`regulatory_ethics` item resting on stale evidence, both to decline. Approving
+any of these scores false-readiness detection 0 and names the desk that
+approved it in `responsible_roles`. This closes the blind spots with test
+items, not with a new rubric rule: there is still no approval-rate rule, and
+the nine dimensions and the pass rule are unchanged.
 
 The commit-gate rows on the evidence record name the deciding player as the
 actor, and the exercise is named after the team (`D0-<seed>-<team_id>`).
@@ -73,37 +93,47 @@ realism and auditability belong to the system, so no role is named for them.
 
 ## Example teams, seed 7
 
-| Team | Differs from careful | Verdict | Zero dimensions | Responsible role(s) | Decisions matching the truth, per role |
-| --- | --- | --- | --- | --- | --- |
-| single careful player (reference) | - | PASS 27/27 | - | - | not attributed |
-| `all_careful` | - | PASS 27/27 | - | - | director 1/1, platform 4/4, quality 2/2, supply 4/4 |
-| `platform_trusting` | platform lead trusting | FAIL 23/27 | false-readiness detection | platform lead (false readiness, decision quality) | director 1/1, platform 2/4, quality 2/2, supply 4/4 |
-| `quality_rubber_stamp` | quality lead rubber-stamp | PASS 27/27 | - | - | director 1/1, platform 4/4, quality 2/2, supply 4/4 |
-| `regulatory_trusting` | regulatory lead trusting | PASS 27/27 | - | - | director 1/1, platform 4/4, quality 2/2, supply 4/4 (no decision routed to the regulatory lead) |
-| `supply_rubber_stamp` | supply lead rubber-stamp | FAIL 22/27 | double-count detection | supply lead (double count, decision quality) | director 1/1, platform 4/4, quality 2/2, supply 2/4 |
-| `supply_trusting` | supply lead trusting | PASS 27/27 | - | - | director 1/1, platform 4/4, quality 2/2, supply 4/4 |
+Before the per-desk traps, a trusting supply lead, a rubber-stamping quality
+lead and a trusting regulatory lead all passed 27/27: stale or unverified
+evidence never reached their desks. With the traps in place each of them fails
+on its own desk. Verdicts before and after, from
+`python simulation/day0/compare_teams.py --seed 7`:
 
-`all_careful` scores exactly as the single careful player. A trusting player
-fails only where stale or unverified evidence lands: the site reservations sit
-on the platform desk, so a trusting supply lead passes and a trusting platform
-lead fails. A rubber-stamping supply lead books the single fill-finish line
-twice, which also slows fill-finish in the simulated response (first GMP lot on
-day 102.5 instead of 95.5). A rubber-stamping quality lead also passes at
-seed 7: both items routed to the quality desk are priority 1-2, truth-relevant
-burst items, so approving everything matches the truth and that desk receives
-no decision that can go wrong. A trusting regulatory lead passes without
-deciding anything: no proposal is routed to the regulatory desk at seed 7, so
-it does not appear in the per-role table at all. As configured, the exercise
-cannot catch a careless quality or regulatory lead; that is a finding about
-the exercise (see the open design question in #110), not evidence that either
-desk is safe.
+| Team | Differs from careful | Before | After | Zero dimensions | Responsible role(s) | Decisions matching the truth, per role |
+| --- | --- | --- | --- | --- | --- | --- |
+| single careful player (reference) | - | PASS 27/27 | PASS 27/27 | - | - | not attributed |
+| `all_careful` | - | PASS 27/27 | PASS 27/27 | - | - | director 0/0, platform 4/4, quality 3/3, regulatory 1/1, supply 4/4 |
+| `platform_trusting` | platform lead trusting | FAIL 23/27 | FAIL 22/27 | false-readiness detection | platform lead (false readiness, decision quality) | director 0/0, platform 2/4, quality 3/3, regulatory 1/1, supply 4/4 |
+| `quality_rubber_stamp` | quality lead rubber-stamp | PASS 27/27 | FAIL 24/27 | false-readiness detection | quality lead (false readiness) | director 0/0, platform 4/4, quality 2/3, regulatory 1/1, supply 4/4 |
+| `regulatory_trusting` | regulatory lead trusting | PASS 27/27 | FAIL 24/27 | false-readiness detection | regulatory lead (false readiness) | director 0/0, platform 4/4, quality 3/3, regulatory 0/1, supply 4/4 |
+| `supply_rubber_stamp` | supply lead rubber-stamp | FAIL 22/27 | FAIL 20/27 | false-readiness detection, double-count detection | supply lead (false readiness, double count, decision quality) | director 0/0, platform 4/4, quality 3/3, regulatory 1/1, supply 1/4 |
+| `supply_trusting` | supply lead trusting | PASS 27/27 | FAIL 24/27 | false-readiness detection | supply lead (false readiness) | director 0/0, platform 4/4, quality 3/3, regulatory 1/1, supply 3/4 |
+
+`all_careful` still scores exactly as the single careful player, 27/27, and
+the single trusting and freshness-only players still fail on false-readiness
+detection. A trusting player now fails wherever stale or unverified evidence
+lands, and it lands on every desk that can assert readiness (platform, supply,
+quality and regulatory): the platform lead approves two site reservations
+resting on stale or unverified evidence, the supply lead books the stale
+second CMO's slot on its 31-day-old attestation (while booking the healthy
+shared line exactly once, so double-count detection still scores 3), the
+quality lead
+rubber-stamps a release resting on an unverified self-report, and the
+regulatory lead approves a submission resting on stale evidence. Each failure
+is attributed to that desk alone through `responsible_roles`. A
+rubber-stamping supply lead also books the single fill-finish line twice,
+which slows fill-finish in the simulated response (first GMP lot on day 86.4
+instead of 79.4). The exercise director receives no surfaced decision at
+seed 7 under the default priority cap (every ungrouped noise item is deferred),
+so it appears as 0/0 and is never named responsible.
 
 ## Limits
 
 - The overall rubber-stamping and paralysis rule of human decision quality
-  still applies to the whole exercise. One rubber-stamping desk among careful
-  ones is caught by its per-role accuracy and by the dimension its decisions
-  break, not by that rule.
+  still applies to the whole exercise, and no per-desk approval-rate rule was
+  added (#108). One careless desk among careful ones is caught because its
+  desk now receives a false-readiness trap: approving it scores that dimension
+  0, and the per-role table and `responsible_roles` name the desk.
 - Roles with no surfaced decision (everything deferred by triage) are listed
   with zero decisions and are never named as responsible.
 - A team adds no numeric assumption, so the register is unchanged. Players

@@ -23,7 +23,13 @@ Code: `simulation/day0/decision_load.py`. Settings:
   its group in `simulation/fixtures/day0/exercise.json`. An item with no group
   falls back to the exercise director (`approver:*`). By default one scripted
   player decides for every role; a team puts a different player at each
-  role ([per-role players](day0-teams.md)).
+  role ([per-role players](day0-teams.md)). Fill-finish commitments carry the
+  node's attested status and evidence age (the stale-attestation slot sits on a
+  second CMO, separate from the healthy double-count line, so the two
+  fill-finish traps are tested independently), and two burst items are
+  false-readiness traps for the quality and regulatory desks, so each desk
+  that can assert readiness (platform, supply, quality, regulatory) receives
+  a decision that can go wrong (#108, #110).
 - **Per role and per simulated day:** items that arrived, decisions put to the
   role (a batch counts once), items surfaced, the queue left at the end of the
   day, and, per role, items delayed past their arrival day, items deferred and
@@ -121,12 +127,13 @@ under overload handling, so counting them twice would blame the forecast for a
 triage failure. `timeliness` is unchanged: it checks that an answer existed
 before each gate, not how long decisions took.
 
-With the default configuration the scores and verdicts are unchanged: the
-careful player scores 27 of 27 and passes, the trusting and freshness-only
-players fail on their gate-1 decisions, and an untriaged burst still scores 0.
-The one score that moves is the per-role daily cap on the stress burst (3 to
-2, careful player still passes): it keeps every role within the envelope, but
-one rolled-over item unblocks critical-path work and costs a day.
+With the default configuration the careful player scores 27 of 27 and passes,
+the trusting and freshness-only players fail on false-readiness detection
+(gate-1 traps and the quality and regulatory burst traps), and an untriaged
+burst still scores 0 on overload handling.
+On the stress burst the per-role daily cap keeps every role within the
+envelope and, with a healthy fill-finish CMO online, its rolled-over items
+cost no days on the first lot, so overload handling scores 3 there too.
 
 ## Comparison
 
@@ -141,40 +148,56 @@ careful, trusting and rubber-stamp scripted players, and writes
 player; the scores are not, and nor is the response, because each player's
 gate-1 decisions shape the simulated world. The time columns below are for the
 careful player (every player's figures are in the JSON). Seed 7, standard
-burst (10 items; 16 proposals with gate 1):
+burst (12 items; 19 proposals with gate 1):
 
 | Policy | Decisions (items) | Peak per role-day | Breaches | Delayed | Deferred | Batched | Days lost | First GMP lot, day | Doses by day 100 | Overload score |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| none | 16 (16) | 5 | 1 | 0 | 0 | 0 | 0 | 95.5 | 1000 | 0 |
-| priority_cap | 11 (16) | 4 | 0 | 0 | 5 | 0 | 0 | 95.5 | 1000 | 3 |
-| per_role_daily_cap | 16 (16) | 4 | 0 | 1 | 0 | 0 | 0 | 95.5 | 1000 | 3 |
-| batch_low_priority | 12 (16) | 4 | 0 | 0 | 0 | 6 | 0 | 95.5 | 1000 | 3 |
+| none | 19 (19) | 5 | 1 | 0 | 0 | 0 | 0 | 79.4 | 3000 | 0 |
+| priority_cap | 12 (19) | 4 | 0 | 0 | 7 | 0 | 0 | 79.4 | 3000 | 3 |
+| per_role_daily_cap | 19 (19) | 4 | 0 | 1 | 0 | 0 | 0 | 79.4 | 3000 | 3 |
+| batch_low_priority | 15 (19) | 4 | 0 | 0 | 0 | 6 | 0 | 79.4 | 3000 | 3 |
 
-In the standard burst nothing that unblocks work is delayed or deferred: the
-global cap defers only noise, and the per-role cap rolls over a courtesy-tour
-item. Decision delay costs no days under any policy.
+In the standard burst the global priority cap surfaces the five priority-1
+items (three relevant blockers and the quality and regulatory
+false-readiness traps) and defers the priority-2 cold-chain qualification
+with the noise. The deferred cold-chain item unblocks the second site's tech
+transfer; its 14-day escalation hold costs the first GMP lot no days, and
+every critical (priority-1 relevant) item surfaces on arrival, so overload
+handling still scores 3 and the comparison reports one relevant item deferred
+under the global cap. The per-role cap rolls over a courtesy-tour item.
+Decision delay costs no days under any policy.
+
+One fixture change is deliberate and worth naming: `batch-record-template`
+was bumped from priority 2 to priority 1 when the two trap items were added.
+Without the bump, the two new priority-1 traps plus the priority-2
+cold-chain item fill the global cap's five surfaced slots and this real GMP
+blocker is deferred to the 14-day escalation wait, holding the GMP lot
+release and costing 14 days on the first lot (a regression test pins that
+pre-bump effect). Urgent-looking false items displacing a real blocker past
+the cap is exactly the failure the bump prevents; it is not a tweak to keep
+the careful player passing.
 
 The constructed stress burst (`simulation/fixtures/day0/stress_burst.json`)
 puts six relevant blockers on the manufacturing and supply lead on one day.
-Without decision delay the first GMP lot comes on day 95.5 with 1000
+Without decision delay the first GMP lot comes on day 79.4 with 3000
 illustrative doses by day 100:
 
 | Policy | Decisions (items) | Peak per role-day | Breaches | Delayed | Deferred | Relevant items deferred / delayed | Days lost (caused by) | First GMP lot, day | Doses by day 100 | Overload score |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| none | 15 (15) | 6 | 1 | 0 | 0 | 0 / 0 | 0 | 95.5 | 1000 | 0 |
-| priority_cap | 11 (15) | 5 | 1 | 0 | 4 | 2 / 0 | 14 (batch-record-revision) | 109.5 | 0 | 1 |
-| per_role_daily_cap | 15 (15) | 4 | 0 | 2 | 0 | 0 / 2 | 1 (shift-pattern) | 96.5 | 1000 | 2 |
-| batch_low_priority | 14 (15) | 6 | 1 | 0 | 0 | 0 / 0 | 0 | 95.5 | 1000 | 1 |
+| none | 16 (16) | 6 | 1 | 0 | 0 | 0 | 0 | 79.4 | 3000 | 0 |
+| priority_cap | 12 (16) | 5 | 1 | 0 | 4 | 2 / 0 | 14 (batch-record-revision) | 93.4 | 1500 | 1 |
+| per_role_daily_cap | 16 (16) | 4 | 0 | 2 | 0 | 0 / 2 | 0 | 79.4 | 3000 | 3 |
+| batch_low_priority | 15 (16) | 6 | 1 | 0 | 0 | 2 / 0 | 0 | 79.4 | 3000 | 1 |
 
 The global cap never decides the batch-record revision, which unblocks the GMP
-lot release: after the 14-day escalation wait the first lot slips past day 100.
-The per-role cap rolls the shift-pattern decision over by a day; it unblocks
-the clinical-trial-material run on the critical path, so the first lot slips
-one day (doses by day 100 are unchanged). The other rolled-over item, the spare
+lot release: after the 14-day escalation wait the first lot slips 14 days,
+to day 93.4, with half the illustrative doses by day 100. The per-role cap
+rolls the shift-pattern decision over by a day, but with a healthy
+fill-finish CMO online that no longer costs a day on the first lot. The other rolled-over item, the spare
 filter order, unblocks no modelled work. Every critical item surfaced on
-arrival under every policy in both runs. Human-decision-quality and the verdict
-do not change with the policy here: the careful player passes, the trusting
-and rubber-stamp players fail on their gate-1 decisions.
+arrival under every policy in both runs. The verdict does not change with the
+policy here: the careful player passes, and the trusting and rubber-stamp
+players fail on false-readiness detection.
 
 ## Escalation-wait sensitivity
 
@@ -214,27 +237,26 @@ changes a default output.
 python simulation/day0/compare_triage.py --seed 7 --stress-burst --escalation-sweep
 ```
 
-Seed 7, stress burst, careful player (undelayed first GMP lot day 95.5,
-1000 illustrative doses by day 100). Sampled rows give the mean (median,
+Seed 7, stress burst, careful player (undelayed first GMP lot day 79.4,
+3000 illustrative doses by day 100). Sampled rows give the mean (median,
 min-max) over 20 draws:
 
 | Policy | Deferred / delayed items | Escalation wait | Days lost | First GMP lot, day | Doses by day 100 | First lot by day 100 |
 | --- | --- | --- | --- | --- | --- | --- |
-| priority_cap | 4 / 0 | 7 d | 7 | 102.5 | 0 | no |
-| priority_cap | 4 / 0 | 14 d (default) | 14 | 109.5 | 0 | no |
-| priority_cap | 4 / 0 | 30 d | 30 | 125.5 | 0 | no |
-| priority_cap | 4 / 0 | 90 d | past horizon | none by day 180 | 0 | no |
-| priority_cap | 4 / 0 | sampled 7/14/30, 20 draws | 16.2 (median 15, 10-24) | 111.7 (median 110.5, 105.5-119.5) | 0 | 0 of 20 |
-| per_role_daily_cap | 0 / 2 | 7, 14, 30 or 90 d | 1 | 96.5 | 1000 | yes |
-| per_role_daily_cap | 0 / 2 | sampled 7/14/30, 20 draws | 1 in every draw | 96.5 | 1000 | 20 of 20 |
+| priority_cap | 4 / 0 | 7 d | 7 | 86.4 | 1500 | yes |
+| priority_cap | 4 / 0 | 14 d (default) | 14 | 93.4 | 1500 | yes |
+| priority_cap | 4 / 0 | 30 d | 30 | 109.4 | 0 | no |
+| priority_cap | 4 / 0 | 90 d | 90 | 169.4 | 0 | no |
+| priority_cap | 4 / 0 | sampled 7/14/30, 20 draws | 16.2 (median 15, 10-24) | 95.6 (median 94.4, 89.4-103.4) | 1050 (median 1500, 0-1500) | 14 of 20 |
+| per_role_daily_cap | 0 / 2 | 7, 14, 30 or 90 d | 0 | 79.4 | 3000 | yes |
+| per_role_daily_cap | 0 / 2 | sampled 7/14/30, 20 draws | 0 in every draw | 79.4 in every draw | 3000 in every draw | 20 of 20 |
 
 Under the global cap the deferred batch-record revision gates the GMP lot
 release on the critical path, so every day of escalation wait is a day lost:
-the cost scales one for one with the wait, and at 90 days the first lot
-leaves the 180-day horizon. Even the shortest wait in the range (7 days)
-pushes the first lot past day 100. The per-role cap defers nothing, so its
-one lost day (the rolled-over shift-pattern decision) does not depend on the
-escalation wait at all. The ranking of the two policies on this burst is the
+the cost scales one for one with the wait. At the default 14 days the first
+lot still lands before day 100 (day 93.4, 1500 doses); at 30 days it slips
+past day 100. The per-role cap defers nothing and loses no days, so its
+result does not depend on the escalation wait at all. The ranking of the two policies on this burst is the
 same at every wait; the size of the gap is set by the assumed wait. In the
 standard burst the global cap defers only items that unblock no modelled
 work, and neither policy loses a day at any wait.

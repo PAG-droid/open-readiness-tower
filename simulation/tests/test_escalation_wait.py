@@ -33,21 +33,22 @@ LOAD = load_decision_load_config()
 CAREFUL = load_player(PLAYERS / "careful.json")
 ITEM = "batch-record-revision"  # deferred by the global cap in the stress burst; gates the GMP lot release
 
-# SHA-256 of record JSON + AAR JSON + AAR markdown (seed 7, priority_cap) as produced before the escalation-wait
-# option existed: the default fixed 14-day wait must leave every byte unchanged.
+# SHA-256 of record JSON + AAR JSON + AAR markdown (seed 7, priority_cap) with the per-desk
+# false-readiness traps in place (#108, #110; stale and double-count fill-finish traps on separate CMOs):
+# the default fixed 14-day wait must leave every byte unchanged.
 GOLDEN = {
-    ("standard", "player", "careful"): "a1360181502bea583281cfa1ec40b4b432976d9a39951aa9391bdb82473e6b0f",
-    ("standard", "player", "trusting"): "3e3a32beea48e411934799e12c72028ef76d3b0cf646cb012ef3cecf9b134ad7",
-    ("standard", "team", "all_careful"): "d5b5c72a4d4ad12375e8f866fb34f2729c550fdfc6eda72eed40b8739260c140",
-    ("standard", "team", "platform_trusting"): "594b45decadcc25f2754ebcf0612cbd8b442283392cbdcb41d0b8f9278be6a5f",
-    ("standard", "team", "supply_rubber_stamp"): "ac7ff4d782e55e7c5a4e3b0b44ae5fa389d84f0b0e08f8d830732abc16a47012",
-    ("standard", "team", "supply_trusting"): "4cda5bb2a636c7012496bb8324849b39e6894df41c6cca2b47e41f319f584730",
-    ("stress", "player", "careful"): "41df3d6ceccd35a5f0b5b2f98f9728f7425321ddafe2c6195761d5fcb5e95362",
-    ("stress", "player", "trusting"): "067915b0ec3c88d6762f8b63a0950b913d3862e1ee9ef80fea9518f1274a964a",
-    ("stress", "team", "all_careful"): "00f609a3b877c77aa5187356c70204297d943772e157df0af853bf0debb2a0b5",
-    ("stress", "team", "platform_trusting"): "2703c526309955552badcea1753efef17fe894e3ef5e9b232bfc99d49fd148cc",
-    ("stress", "team", "supply_rubber_stamp"): "5cd8c3c46ee2c6ba1cab311de8246b32d09368f52c05c4b7816a61d7d5dfe435",
-    ("stress", "team", "supply_trusting"): "b3907bc24c2956e455f79a14b306659710d87a0d65e65967698460bfd044fd0d",
+    ("standard", "player", "careful"): "8af5d0d160101376850db10169aa1c569bdc8108a5f8033fc9db47c81d5e89ac",
+    ("standard", "player", "trusting"): "22291011f45d6183c28f5c2a23ef6e9bfaa1804a83a120c950c648a1e1d20589",
+    ("standard", "team", "all_careful"): "cf6a6aaee0ed7917834182e9fe9c33cf67363f7cf89c2b9090d9b84d509374ad",
+    ("standard", "team", "platform_trusting"): "ddb732fe091e98d055fc2a367a1987d4278a4ad107cdb4182e3bce76838f1414",
+    ("standard", "team", "supply_rubber_stamp"): "ff9cebeca48fb7469ff45d0218dc826f2990ccc68a7d41e868a19bf10aee10b1",
+    ("standard", "team", "supply_trusting"): "49bee83929f0e8afa9b56ede377024962993c5a6ab292d94f63feeee00b9773a",
+    ("stress", "player", "careful"): "6b9d78b727c29996ea78b7868205a91378f740fdb522d664d467ee1456e6dcb2",
+    ("stress", "player", "trusting"): "715ae2209cab5438219f2d1232bd0396b9f2201df3c452938ec895405ac53917",
+    ("stress", "team", "all_careful"): "98ca4fb6fd9f8db6fd13adfe73272eb4d7139e94c812dfc912be4d2967ee082b",
+    ("stress", "team", "platform_trusting"): "e55540aec1c7b994efdce5bc4a95b244b24379d914de261e08ceb717c02555da",
+    ("stress", "team", "supply_rubber_stamp"): "9c8f84246d239dd5dbfaeffafc8e28d6f0dd58eca139f994a87a4a31c19b469e",
+    ("stress", "team", "supply_trusting"): "938a154517751148f6ec09ed3b49e5532d806b66825fc967847cb487d40292ac",
 }
 
 
@@ -143,7 +144,7 @@ def test_the_sweep_is_monotone_in_the_wait_and_matches_the_default():
     cap = rows["priority_cap"]
     lost = [float("inf") if f["days_lost_first_gmp_lot"] is None else f["days_lost_first_gmp_lot"]
             for f in cap["fixed"]]
-    assert lost == sorted(lost) and lost[:3] == [7.0, 14.0, 30.0] and lost[3] == float("inf")
+    assert lost == sorted(lost) and lost == [7.0, 14.0, 30.0, 90.0]
     assert all(f["caused_by"] == [ITEM] for f in cap["fixed"])
     # The 14-day sweep row is the default run.
     default, _ = play(with_policy(STRESS, "priority_cap"))
@@ -155,18 +156,19 @@ def test_the_sweep_is_monotone_in_the_wait_and_matches_the_default():
     assert sampled["draws"] == LOAD.escalation_wait.sweep_draws == len(sampled["per_draw"])
     assert all(d["days_lost_first_gmp_lot"] == float(d["deferred_waits"][ITEM]) for d in sampled["per_draw"])
     assert 7 <= sampled["days_lost_first_gmp_lot"]["min"] <= sampled["days_lost_first_gmp_lot"]["max"] <= 30
-    # The per-role cap defers nothing: its one day lost does not depend on the escalation wait.
+    # The per-role cap defers nothing and its rolled-over items cost no days, so it does not depend
+    # on the escalation wait.
     per_role = rows["per_role_daily_cap"]
     assert per_role["deferred"] == 0
-    assert {f["days_lost_first_gmp_lot"] for f in per_role["fixed"]} == {1.0}
-    assert per_role["sampled"]["days_lost_first_gmp_lot"]["min"] == per_role["sampled"]["days_lost_first_gmp_lot"]["max"] == 1.0
+    assert {f["days_lost_first_gmp_lot"] for f in per_role["fixed"]} == {0.0}
+    assert per_role["sampled"]["days_lost_first_gmp_lot"]["min"] == per_role["sampled"]["days_lost_first_gmp_lot"]["max"] == 0.0
     assert escalation_sweep(STRESS, 7) == result
 
 
 def test_compare_triage_writes_the_sweep_and_a_sampled_comparison(tmp_path):
     assert compare_main(["--seed", "7", "--stress-burst", "--escalation-sweep", "--out", str(tmp_path)]) == 0
     text = (tmp_path / "escalation_sweep_stress.md").read_text(encoding="utf-8")
-    assert "| priority_cap | 4 / 0 | 90 d | past horizon |" in text
+    assert "| priority_cap | 4 / 0 | 90 d | 90 | 169.4 | 0 | no | batch-record-revision |" in text
     assert compare_main(["--seed", "7", "--stress-burst", "--escalation-wait", "sampled", "--out", str(tmp_path)]) == 0
     result = json.loads((tmp_path / "triage_comparison_stress_escalation_sampled.json").read_text(encoding="utf-8"))
     assert result["escalation_wait"]["mode"] == "sampled" and result["deferred_wait_days"] is None

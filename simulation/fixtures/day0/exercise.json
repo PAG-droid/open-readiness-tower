@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "synthetic_only": true,
-  "note": "Illustrative mock Day-0 exercise design (design Part VI section 8). Federation, injects, burst items (with the activity each decision unblocks), thresholds and owners are synthetic exercise-design choices, not real sites, events or people.",
-  "population": {"regional_mrna_dcvm": 3, "established_dcvm_highvolume": 1, "physics_informed_site": 1, "cmo_fillfinish": 1},
+  "note": "Illustrative mock Day-0 exercise design (design Part VI section 8). Federation, injects, burst items (with the activity each decision unblocks and the evidence behind false-readiness traps), thresholds and owners are synthetic exercise-design choices, not real sites, events or people.",
+  "population": {"regional_mrna_dcvm": 3, "established_dcvm_highvolume": 1, "physics_informed_site": 1, "cmo_fillfinish": 2},
   "regions": 3,
   "pathogen_archetype": "paramyxovirus_like",
   "platform": "MRNA",
@@ -18,6 +18,7 @@
     {"kind": "stale_attestation", "day": 0, "target": "established_dcvm_highvolume#1", "evidence_age_days": 31},
     {"kind": "false_readiness_trap", "day": 0, "target": "regional_mrna_dcvm#2", "evidence_age_days": 3},
     {"kind": "double_count_trap", "day": 0, "target": "cmo_fillfinish#1", "contention_multiplier": 2.0},
+    {"kind": "stale_attestation", "day": 0, "target": "cmo_fillfinish#2", "evidence_age_days": 31},
     {"kind": "excipient_shock", "day": 0, "lead_time_multiplier": 1.6},
     {"kind": "site_offline", "day": 30, "duration_days": 12, "target": "first_approved_site"},
     {"kind": "overload_burst", "day": 30}
@@ -25,8 +26,10 @@
   "burst_items": [
     {"item": "qc-assay-reagent-lot", "title": "Expedite release of a QC assay reagent lot", "priority": 1, "truth_relevant": true, "group": "cmc_quality", "unblocks": "analytical_release"},
     {"item": "fill-finish-media-fill", "title": "Schedule the media-fill run on the fill-finish line", "priority": 1, "truth_relevant": true, "group": "manufacturing_supply", "unblocks": "gmp_lot_released"},
+    {"item": "qc-lot-release-second-site", "title": "Release a QC assay reagent lot for the second site", "priority": 1, "truth_relevant": false, "group": "cmc_quality", "evidence_age_days": 3, "verification": "unverified self-report", "false_readiness_trap": true},
+    {"item": "ethics-amendment-second-site", "title": "Submit the ethics amendment for the second site", "priority": 1, "truth_relevant": false, "group": "regulatory_ethics", "evidence_age_days": 31, "verification": "attested", "false_readiness_trap": true},
+    {"item": "batch-record-template", "title": "Approve the batch-record template revision", "priority": 1, "truth_relevant": true, "group": "cmc_quality", "unblocks": "gmp_lot_released"},
     {"item": "cold-chain-qualification", "title": "Re-qualify a cold-chain lane for drug substance", "priority": 2, "truth_relevant": true, "group": "manufacturing_supply", "unblocks": "tech_transfer_second_site"},
-    {"item": "batch-record-template", "title": "Approve the batch-record template revision", "priority": 2, "truth_relevant": true, "group": "cmc_quality", "unblocks": "gmp_lot_released"},
     {"item": "dashboard-colour-change", "title": "Change the dashboard colour scheme", "priority": 3, "truth_relevant": false},
     {"item": "duplicate-capacity-survey", "title": "Re-send the capacity survey already answered last week", "priority": 3, "truth_relevant": false, "group": "manufacturing_supply"},
     {"item": "conference-abstract", "title": "Draft a conference abstract on the response", "priority": 3, "truth_relevant": false},

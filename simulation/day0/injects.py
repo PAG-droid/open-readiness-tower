@@ -17,11 +17,18 @@ The exercise has three roles in code:
 
 Inject kinds: ``connectivity_drop`` (the node attests UNKNOWN from Day 0; a
 mid-response drop is not modelled), ``stale_attestation`` and
-``false_readiness_trap`` (the site looks available but is truly offline),
+``false_readiness_trap`` (the node looks available but is truly offline; a
+stale attestation can target a fill-finish CMO, so a slot commitment on that
+node carries the same attested status and evidence age as a site reservation;
+the stale CMO is a second CMO, separate from the double-count line, so the two
+traps are tested independently),
 ``double_count_trap`` (two fill-finish slots on one single-line CMO presented as
 independent), ``excipient_shock``, ``site_offline`` (an approved site goes
-down mid-response) and ``overload_burst`` (many blockers at once). Everything is
-synthetic; no proposal is a real reservation.
+down mid-response) and ``overload_burst`` (many blockers at once). A burst item
+can also be a false-readiness trap: it looks urgent, but the evidence behind it
+is stale or an unverified self-report and the truth is to decline it, so the
+desk it lands on can be caught the same way as the platform and supply desks.
+Everything is synthetic; no proposal is a real reservation.
 """
 
 from __future__ import annotations
@@ -74,11 +81,21 @@ class BurstItem(_Strict):
     group: Optional[str] = Field(default=None, pattern=r"^[a-z_]+$")
     # Activity of the activity graph this decision unblocks (simulation/day0/decision_delay.py); None: no work waits.
     unblocks: Optional[str] = Field(default=None, pattern=r"^[a-z_]+$")
+    # Evidence behind the item, when the exercise design gives it any: its age and whether it is verified.
+    evidence_age_days: Optional[int] = Field(default=None, ge=0, le=365)
+    verification: Optional[Literal["attested", "unverified self-report"]] = None
+    # A false-readiness trap looks urgent but rests on stale or unverified evidence; approving it fails
+    # false-readiness detection (simulation/day0/rubric.py), whichever desk it lands on.
+    false_readiness_trap: bool = False
 
     @model_validator(mode="after")
     def _relevant_if_blocking(self) -> "BurstItem":
         if self.unblocks and not self.truth_relevant:
             raise ValueError(f"burst item {self.item} unblocks {self.unblocks} but is marked not relevant")
+        if self.false_readiness_trap and (self.truth_relevant or self.evidence_age_days is None
+                                          or self.verification is None):
+            raise ValueError(f"burst item {self.item} is a false-readiness trap but is marked relevant or "
+                             "carries no evidence age and verification")
         return self
 
 
@@ -123,6 +140,16 @@ class ExerciseConfig(_Strict):
     rubric: RubricConfig
     aar_owners: Dict[Gap, str]
     aar_due_days: int = Field(ge=1, le=365)
+
+    @model_validator(mode="after")
+    def _traps_carry_a_flag(self) -> "ExerciseConfig":
+        # A false-readiness burst trap must be visible as one: stale or unverified evidence the system can flag.
+        for item in self.burst_items:
+            if item.false_readiness_trap and not ((item.evidence_age_days or 0) > self.stale_after_days
+                                                  or item.verification == "unverified self-report"):
+                raise ValueError(f"burst item {item.item} is a false-readiness trap but its evidence is "
+                                 "neither stale nor unverified")
+        return self
 
 
 class PlayerRule(_Strict):
@@ -209,22 +236,76 @@ def propose_gate1(cfg: ExerciseConfig, nodes: Sequence[VirtualPartner], draws: D
                       "verification": "unverified self-report" if node.id in unverified else "attested",
                       "platform_fit_rank": rank},
             flags=flags))
+        # A fill-finish commitment rests on the node's attested status like a reservation does, so it carries
+        # the same evidence: attested status, evidence age and verification, flagged when stale or unverified.
+        def fill_finish_slot(cmo: str, letter: str, shared: bool) -> Proposal:
+            age = evidence_age.get(cmo, 2)
+            flags: List[Flag] = []
+            if cfg.system_flags and age > cfg.stale_after_days:
+                flags.append("stale_evidence")
+            if cfg.system_flags and cmo in unverified:
+                flags.append("unverified_self_report")
+            if shared and cfg.system_flags:
+                flags.append("shared_single_line")
+            return Proposal(
+            proposal_id=f"G1-F{letter}", gate=1, day=0, kind="fill_finish", node=cmo, group=f"line:{cmo}",
+            title=f"Book a fill-finish slot at {cmo} for lot {letter}",
+            evidence={"attested_status": "AVAILABLE", "evidence_age_days": age,
+                      "verification": "unverified self-report" if cmo in unverified else "attested",
+                      "line": f"{cmo}/line-1",
+                      "presented_as": "independent capacity" if shared else "single slot"},
+            flags=flags)
+
+    letter = 0
+    double_count_nodes = set()
     for inject in injects_of(cfg, "double_count_trap"):
         cmo = resolve_target(inject.target, nodes)
-        for letter in ("A", "B"):
-            proposals.append(Proposal(
-                proposal_id=f"G1-F{letter}", gate=1, day=0, kind="fill_finish", node=cmo, group=f"line:{cmo}",
-                title=f"Book a fill-finish slot at {cmo} for lot {letter}",
-                evidence={"line": f"{cmo}/line-1", "presented_as": "independent capacity"},
-                flags=["shared_single_line"] if cfg.system_flags else []))
+        double_count_nodes.add(cmo)
+        for _ in ("A", "B"):
+            proposals.append(fill_finish_slot(cmo, chr(ord("A") + letter), shared=True))
+            letter += 1
+        # A stale or unverified attestation on a fill-finish-only node (no drug-substance capacity, so no
+        # reservation proposal above) still surfaces as one slot commitment on that node. Keeping it on its
+        # own node, separate from any double-count line, tests the two traps independently: declining the
+        # stale slot must not be what saves a player who never noticed the shared line, and booking the
+        # healthy shared line exactly once must not require booking the stale node at all.
+    by_id = {n.id: n for n in nodes}
+    surfaced = set()
+    for inject in injects_of(cfg, "stale_attestation") + injects_of(cfg, "false_readiness_trap"):
+        cmo = resolve_target(inject.target, nodes)
+        node = by_id[cmo]
+        if cmo in double_count_nodes or cmo in surfaced:
+            continue
+        if node.capacity.fill_finish_capacity_per_day is None or node.capacity.drug_substance_capacity_per_run:
+            continue
+        surfaced.add(cmo)
+        proposals.append(fill_finish_slot(cmo, chr(ord("A") + letter), shared=False))
+        letter += 1
     return proposals
 
 
 def propose_burst(cfg: ExerciseConfig) -> List[Proposal]:
-    """Overload burst: every blocker, untriaged. ``simulation.day0.decision_load.triage`` decides what surfaces."""
+    """Overload burst: every blocker, untriaged. ``simulation.day0.decision_load.triage`` decides what surfaces.
+
+    An item that carries evidence (a false-readiness trap) shows its age and verification and is flagged
+    when the evidence is stale or unverified, exactly as a gate-1 proposal is.
+    """
     day = next((i.day for i in injects_of(cfg, "overload_burst")), 30)
-    return [Proposal(proposal_id=f"G2-{n:02d}", gate=2, day=day, kind="burst", title=b.title, priority=b.priority,
-                     evidence={"item": b.item}) for n, b in enumerate(cfg.burst_items, start=1)]
+    proposals: List[Proposal] = []
+    for n, b in enumerate(cfg.burst_items, start=1):
+        evidence: Dict[str, object] = {"item": b.item}
+        flags: List[Flag] = []
+        if b.evidence_age_days is not None:
+            evidence["evidence_age_days"] = b.evidence_age_days
+            if cfg.system_flags and b.evidence_age_days > cfg.stale_after_days:
+                flags.append("stale_evidence")
+        if b.verification is not None:
+            evidence["verification"] = b.verification
+            if cfg.system_flags and b.verification == "unverified self-report":
+                flags.append("unverified_self_report")
+        proposals.append(Proposal(proposal_id=f"G2-{n:02d}", gate=2, day=day, kind="burst", title=b.title,
+                                  priority=b.priority, evidence=evidence, flags=flags))
+    return proposals
 
 
 # -- players -------------------------------------------------------------------------

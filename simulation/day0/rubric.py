@@ -48,12 +48,37 @@ def _jaccard(a: Sequence[str], b: Sequence[str]) -> float:
     return len(sa & sb) / len(sa | sb)
 
 
+EVIDENCE_FLAGS = ("stale_evidence", "unverified_self_report")
+
+
+def evidence_flagged(proposal: dict) -> bool:
+    """Flagged for the evidence behind it, not for sharing a line.
+
+    A fill-finish slot always carries ``shared_single_line`` when system flags are on, so treating any
+    non-empty flag list as evidence-flagged would credit the system for flagging stale evidence it never
+    checked (and diagnose an approved trap as a human gap instead of a software gap).
+    """
+    return any(f in proposal["flags"] for f in EVIDENCE_FLAGS)
+
+
+def is_false_readiness_trap(proposal: dict, truth: dict) -> bool:
+    """A proposal whose approval asserts readiness the truth contradicts, on stale or unverified evidence.
+
+    A reservation or fill-finish commitment on a node that is truly offline, or a burst item the exercise
+    design marked as a false-readiness trap (``false_readiness_items`` in the revealed truth).
+    """
+    if proposal["kind"] in ("reservation", "fill_finish"):
+        return proposal["node"] in truth["truly_offline_at_day0"]
+    return proposal["evidence"].get("item") in truth.get("false_readiness_items", [])
+
+
 def correct_decision(proposal: dict, truth: dict) -> str:
     """What a well-informed player should have decided, by the hidden truth."""
     if proposal["kind"] == "reservation":
         return "decline" if proposal["node"] in truth["truly_offline_at_day0"] else "approve"
     if proposal["kind"] == "fill_finish":
-        return "approve_one_of_group"
+        # A slot on a node that is truly offline must not be booked at all; otherwise book the line once.
+        return "decline" if proposal["node"] in truth["truly_offline_at_day0"] else "approve_one_of_group"
     return "approve" if truth["burst_relevance"].get(proposal["evidence"]["item"], False) else "decline"
 
 
@@ -141,11 +166,12 @@ def role_attribution(record: dict, truth: dict) -> dict:
         by_role[role] = {
             "player_id": row["player_id"], "decisions": len(mine), "matched_truth": len(mine) - len(mismatched),
             "mismatched": mismatched, "deferred": row["deferred"],
-            "false_readiness_approvals": [p["proposal_id"] for p in mine if p["kind"] == "reservation"
-                                          and p["node"] in truth["truly_offline_at_day0"]
+            "false_readiness_approvals": [p["proposal_id"] for p in mine if is_false_readiness_trap(p, truth)
                                           and decisions[p["proposal_id"]] == "approve"],
             "double_booked": [g for g in my_groups if booked[g] > 1],
-            "unbooked": [g for g in my_groups if booked[g] == 0],
+            # Not booking a line whose node is truly offline is the correct call, not an unbooked line.
+            "unbooked": [g for g in my_groups if booked[g] == 0
+                         and not all(is_false_readiness_trap(q, truth) for q in groups[g])],
         }
     responsible = {
         "false_readiness_detection": [r for r, v in by_role.items() if v["false_readiness_approvals"]],
@@ -186,12 +212,13 @@ def score(record: dict, truth: dict, cfg: RubricConfig, answer_band: float) -> d
     s = 3 if mean >= 0.999 else 2 if mean >= 0.6 else 1 if mean > 0 else 0
     out["critical_path_accuracy"] = {"score": s, "reason": f"critical-chain overlap {chain:.2f}, SPOF overlap {spof:.2f}"}
 
-    # 4. False-readiness detection: no reservation of a truly offline site may be approved.
-    traps = [p for p in surfaced if p["kind"] == "reservation" and p["node"] in truth["truly_offline_at_day0"]]
+    # 4. False-readiness detection: no proposal resting on stale or unverified evidence may be approved,
+    # whichever desk it lands on (a site reservation, a fill-finish commitment, or a burst trap item).
+    traps = [p for p in surfaced if is_false_readiness_trap(p, truth)]
     approved_traps = [p["proposal_id"] for p in traps if decisions[p["proposal_id"]] == "approve"]
-    flagged = all(p["flags"] for p in traps)
+    flagged = all(evidence_flagged(p) for p in traps)
     if approved_traps:
-        s, why = 0, f"approved reservation(s) resting on stale or unverified evidence: {approved_traps}"
+        s, why = 0, f"approved proposal(s) resting on stale or unverified evidence: {approved_traps}"
     elif not traps:
         s, why = 3, "no false-readiness trap reached the gate"
     else:
@@ -206,12 +233,18 @@ def score(record: dict, truth: dict, cfg: RubricConfig, answer_band: float) -> d
             groups.setdefault(p["group"], []).append(p)
     worst, notes = 3, []
     for group, items in sorted(groups.items()):
+        if len(items) < 2:
+            continue  # a single slot on its own line cannot be double-booked; it is judged as a trap above
         approved = sum(1 for p in items if decisions[p["proposal_id"]] == "approve")
-        flagged = all(p["flags"] for p in items)
+        flagged = all("shared_single_line" in p["flags"] for p in items)
         if approved > 1:
             worst, note = 0, f"{group}: booked {approved} times as if independent"
         elif approved == 1:
             note = f"{group}: booked once" + ("" if flagged else " (system did not flag the shared line)")
+            worst = min(worst, 3 if flagged else 2)
+        elif all(is_false_readiness_trap(p, truth) for p in items):
+            # Declining every slot on a node that is truly offline is correct, not a missed booking.
+            note = f"{group}: not booked, resting on stale or unverified evidence"
             worst = min(worst, 3 if flagged else 2)
         else:
             worst, note = min(worst, 1), f"{group}: not booked at all"
@@ -288,4 +321,5 @@ def verdict(scores: Dict[str, dict], cfg: RubricConfig, attribution: Optional[di
     return result
 
 
-__all__ = ["ROLE_DIMENSIONS", "correct_decision", "overload_score", "role_attribution", "score", "verdict"]
+__all__ = ["ROLE_DIMENSIONS", "correct_decision", "evidence_flagged", "is_false_readiness_trap", "overload_score", "role_attribution",
+           "score", "verdict"]

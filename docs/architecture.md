@@ -463,13 +463,16 @@ results exchanged instead of proprietary source documents.
   `services/` and `packages/` from importing the policy or the model SDK.
 - A scripted mock Day-0 exercise (`simulation/day0/`) integrates the layer
   above. Control composes a synthetic federation and a warned scenario and
-  resolves injects: a connectivity drop, a stale attestation and an unverified
-  self-report on sites that are truly offline, two fill-finish slots on one
-  single-line CMO presented as independent, an excipient shock, an approved site
-  going offline mid-response, and an overload burst. The operating states
-  escalate on the warning. At a Day-0 commit gate the system answers days to a
-  first GMP lot, from which sites and what is blocking, then proposes
-  reservations with flags for stale, unverified or shared-line evidence; a
+  resolves injects: a connectivity drop, stale attestations and an unverified
+  self-report on nodes that are truly offline (including the fill-finish CMO,
+  whose slot commitments carry its attested status and evidence age), two
+  fill-finish slots on one single-line CMO presented as independent, an
+  excipient shock, an approved site going offline mid-response, and an overload
+  burst carrying false-readiness traps for the quality and regulatory desks.
+  The operating states escalate on the warning. At a Day-0 commit gate the
+  system answers days to a first GMP lot, from which sites and what is
+  blocking, then proposes reservations and fill-finish commitments with flags
+  for stale, unverified or shared-line evidence; a
   scripted player (`simulation/fixtures/day0/players/`) approves or declines
   each one, and approvals move to APPROVED in the action state machine. The
   decisions shape the simulated world (only approved sites can be used;

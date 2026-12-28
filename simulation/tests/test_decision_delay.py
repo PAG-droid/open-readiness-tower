@@ -38,14 +38,19 @@ def test_default_exercise_loses_no_days_and_keeps_its_outcome():
     record, aar = play()
     delay = record["decision_delay"]
     assert delay["label"].startswith("SYNTHETIC") and delay["deferred_wait_days"] == 14
-    assert delay["days_lost_first_gmp_lot"] == 0.0 and delay["caused_by"] == [] and delay["holds"] == {}
+    assert delay["days_lost_first_gmp_lot"] == 0.0 and delay["caused_by"] == []
     assert delay["delayed"] == delay["undelayed"]
-    assert round(record["outcome"]["days_to_first_gmp_lot"], 3) == delay["undelayed"]["days_to_first_gmp_lot"] == 95.465
-    assert record["outcome"]["illustrative_doses_by_day_100"] == 1000.0
-    # The relevant items that unblock work all surface on arrival; the deferred ones unblock nothing.
+    assert round(record["outcome"]["days_to_first_gmp_lot"], 3) == delay["undelayed"]["days_to_first_gmp_lot"] == 79.361
+    assert record["outcome"]["illustrative_doses_by_day_100"] == 3000.0
+    # The priority-1 items that unblock work surface on arrival. The priority cap defers the priority-2
+    # cold-chain item behind them and the two urgent-looking traps; its 14-day escalation hold on the
+    # second site's tech transfer costs the first GMP lot no days.
     assert {r["item"] for r in delay["items"]} == {"qc-assay-reagent-lot", "fill-finish-media-fill",
                                                    "cold-chain-qualification", "batch-record-template"}
-    assert all(r["effect"] == "no_delay" for r in delay["items"])
+    cold = next(r for r in delay["items"] if r["item"] == "cold-chain-qualification")
+    assert cold["deferred"] and cold["delay_days"] == 14 and cold["effect"] == "held"
+    assert cold["days_lost_alone"] == 0.0 and set(delay["holds"]) == {"tech_transfer_second_site"}
+    assert all(r["effect"] == "no_delay" for r in delay["items"] if r is not cold)
     assert set(delay["days_lost_by_role"].values()) == {0.0}
     assert aar["score"]["passed"] and aar["score"]["total"] == 27
     assert "## Decision delay" in render_markdown(aar)
@@ -87,8 +92,8 @@ def test_a_deferred_item_waits_the_registered_escalation_time():
     row = next(r for r in delay["items"] if r["item"] == "batch-record-revision")
     assert row["deferred"] and row["delay_days"] == LOAD.decision_delay.deferred_wait_days == 14
     assert delay["days_lost_first_gmp_lot"] == 14.0 and delay["caused_by"] == ["batch-record-revision"]
-    assert delay["undelayed"]["illustrative_doses_by_day_100"] == 1000.0
-    assert delay["delayed"]["illustrative_doses_by_day_100"] == 0.0  # the first lot slips past day 100
+    assert delay["undelayed"]["illustrative_doses_by_day_100"] == 3000.0
+    assert delay["delayed"]["illustrative_doses_by_day_100"] == 1500.0  # fewer doses by day 100
     assert delay["days_lost_by_role"]["synthetic_quality_lead"] == 14.0 and delay["days_lost_by_role"][SUPPLY] == 0.0
     assert "14 day(s)" in render_markdown(aar)
 
@@ -111,5 +116,23 @@ def test_same_seed_gives_identical_delay_records():
     first, _ = play(cfg)
     again, _ = play(cfg)
     assert first["decision_delay"] == again["decision_delay"]
-    assert first["decision_delay"]["days_lost_first_gmp_lot"] == 1.0
-    assert first["decision_delay"]["caused_by"] == ["shift-pattern"]
+    # The rolled-over shift-pattern decision costs no days now that a healthy fill-finish CMO is online.
+    assert first["decision_delay"]["days_lost_first_gmp_lot"] == 0.0
+    assert first["decision_delay"]["caused_by"] == []
+
+
+def test_without_the_batch_record_priority_bump_the_traps_displace_it_past_the_global_cap():
+    # batch-record-template was priority 2 (behind cold-chain-qualification) before the per-desk traps.
+    # With the two new priority-1 trap items in the burst, the global cap (top 5) surfaces the traps and
+    # the cold-chain item and defers this real GMP blocker to the 14-day escalation wait, costing 14 days.
+    # That displacement is why the fixture bumps it to priority 1: urgent-looking false items must not
+    # push a real blocker out of the surfaced set.
+    items = [b for b in CFG.burst_items if b.item != "batch-record-template"]
+    batch = next(b for b in CFG.burst_items if b.item == "batch-record-template")
+    cold = next(i for i, b in enumerate(items) if b.item == "cold-chain-qualification")
+    items.insert(cold + 1, batch.model_copy(update={"priority": 2}))
+    record, _ = play(CFG.model_copy(update={"burst_items": items}))
+    delay = record["decision_delay"]
+    row = next(r for r in delay["items"] if r["item"] == "batch-record-template")
+    assert row["deferred"] and row["delay_days"] == 14 and row["effect"] == "held"
+    assert delay["days_lost_first_gmp_lot"] == 14.0 and delay["caused_by"] == ["batch-record-template"]

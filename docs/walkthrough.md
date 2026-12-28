@@ -89,7 +89,7 @@ python simulation/monte_carlo/run_mc.py --n 280 --base-seed 7 \
 python simulation/day0/run_exercise.py --seed 7 --player simulation/fixtures/day0/players/careful.json
 ```
 
-- **What it does.** Plays one scenario with injects: a stale attestation, an unverified self-report, a double-counted fill-finish line, and an overload burst. A scripted player decides at the commit gate.
+- **What it does.** Plays one scenario with injects: stale attestations (a site and the fill-finish CMO), an unverified self-report, a double-counted fill-finish line, and an overload burst carrying false-readiness traps for the quality and regulatory desks. A scripted player decides at the commit gate.
 - **How it is scored.** The after-action review scores nine dimensions against the hidden truth. Any zero fails the exercise, so a correct answer resting on a stale attestation still fails. Try the `trusting.json` player to see this, or `freshness_only.json` to see that declining stale attestations alone still fails when an unverified self-report is approved.
 
 ## 9. Nine agent groups over MCP
