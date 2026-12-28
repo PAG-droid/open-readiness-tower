@@ -2,18 +2,31 @@
 
 ## Unreleased
 
-- Mock Day-0 exercise: close the per-desk blind spots with test items, not a
+- - Mock Day-0 exercise: close the per-desk blind spots with test items, not a
   new rubric rule (#108, #110). Fill-finish commitments carry the node's
-  attested status, evidence age and verification (stale at seed 7, so a
-  trusting supply lead now fails false-readiness detection, named in
-  `responsible_roles`), and the burst carries a `cmc_quality` item resting on
-  an unverified self-report and a `regulatory_ethics` item resting on stale
-  evidence (a rubber-stamping quality lead and a trusting regulatory lead now
-  fail the same way). `all_careful` still passes 27/27 and the trusting and
-  freshness-only players still fail; the standard burst is 12 items (18
-  proposals with gate 1), so the decision-load comparison numbers move and the
-  global priority cap now defers the priority-2 cold-chain item at no cost in
-  days. Before/after team verdicts in `docs/day0-teams.md`; no register change.
+  attested status, evidence age and verification. The two fill-finish traps
+  sit on different CMOs (`population.cmo_fillfinish: 2`) so they are tested
+  independently: the double-count line is a healthy CMO booked exactly once,
+  and the stale attestation (31 days at seed 7) is a single slot on a second,
+  truly offline CMO, so a trusting supply lead fails false-readiness
+  detection on the stale slot while still scoring 3 on double-count
+  detection, and a lead who checks evidence but not the shared line fails
+  double-count detection alone. The burst carries a `cmc_quality` item
+  resting on an unverified self-report and a `regulatory_ethics` item resting
+  on stale evidence (a trusting or rubber-stamping quality or regulatory lead
+  now fails the same way, as a parametrized per-desk test checks for all four
+  desks that can assert readiness). A trap counts as evidence-flagged only on
+  `stale_evidence`/`unverified_self_report`, not on `shared_single_line`
+  alone. `batch-record-template` was bumped from priority 2 to 1: without
+  the bump the two new priority-1 traps displace that real GMP blocker past
+  the global cap into the 14-day escalation wait, costing 14 days (pinned by
+  a regression test; see `docs/decision-load.md`). `all_careful` still passes
+  27/27 (first GMP lot day 79.4, 3000 illustrative doses by day 100, with a
+  healthy CMO online) and the trusting and freshness-only players still fail;
+  the standard burst is 12 items (19 proposals with gate 1), so the
+  decision-load comparison numbers move and the global priority cap now
+  defers the priority-2 cold-chain item at no cost in days. Before/after team
+  verdicts in `docs/day0-teams.md`; no register change.
 
 - Docs: `sensitivity.md` reruns the tornado analysis on seeds 7, 11, 13, 17
   and 23 at `24c982f` (seed 7 reproduces the published tables exactly).

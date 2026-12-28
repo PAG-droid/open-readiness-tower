@@ -52,9 +52,16 @@ fill-finish slots on one line land on the same desk.
 Every desk that can assert readiness now receives a decision that can go wrong
 (#108, #110). Fill-finish commitments carry the node's attested status,
 evidence age and verification, flagged when the evidence is stale or unverified,
-exactly as site reservations do; at seed 7 the fill-finish CMO's attestation is
-31 days old and the node is truly offline, so the correct call is to decline
-both slots. The burst likewise carries two urgent-looking false-readiness
+exactly as site reservations do. The two fill-finish traps sit on different
+CMOs so they are tested independently: the double-count line is a healthy CMO
+(fresh evidence, two slots presented as independent capacity on one line, book
+it exactly once), and the stale attestation is a single slot on a second CMO
+(31-day-old evidence at seed 7, truly offline, decline it). Declining the
+stale slot therefore cannot be what saves a lead who never noticed the shared
+line, and booking the healthy line once does not require booking the stale
+node. With a healthy CMO online the careful run's first GMP lot comes on day
+79.4 with 3000 illustrative doses by day 100, and approving the media-fill
+item is consistent: it schedules the run on that healthy line. The burst likewise carries two urgent-looking false-readiness
 traps: a `cmc_quality` item resting on an unverified self-report and a
 `regulatory_ethics` item resting on stale evidence, both to decline. Approving
 any of these scores false-readiness detection 0 and names the desk that
@@ -95,25 +102,28 @@ on its own desk. Verdicts before and after, from
 | Team | Differs from careful | Before | After | Zero dimensions | Responsible role(s) | Decisions matching the truth, per role |
 | --- | --- | --- | --- | --- | --- | --- |
 | single careful player (reference) | - | PASS 27/27 | PASS 27/27 | - | - | not attributed |
-| `all_careful` | - | PASS 27/27 | PASS 27/27 | - | - | director 0/0, platform 4/4, quality 3/3, regulatory 1/1, supply 3/3 |
-| `platform_trusting` | platform lead trusting | FAIL 23/27 | FAIL 23/27 | false-readiness detection | platform lead (false readiness, decision quality) | director 0/0, platform 2/4, quality 3/3, regulatory 1/1, supply 3/3 |
-| `quality_rubber_stamp` | quality lead rubber-stamp | PASS 27/27 | FAIL 24/27 | false-readiness detection | quality lead (false readiness) | director 0/0, platform 4/4, quality 2/3, regulatory 1/1, supply 3/3 |
-| `regulatory_trusting` | regulatory lead trusting | PASS 27/27 | FAIL 24/27 | false-readiness detection | regulatory lead (false readiness) | director 0/0, platform 4/4, quality 3/3, regulatory 0/1, supply 3/3 |
-| `supply_rubber_stamp` | supply lead rubber-stamp | FAIL 22/27 | FAIL 19/27 | false-readiness detection, double-count detection | supply lead (false readiness, double count, decision quality) | director 0/0, platform 4/4, quality 3/3, regulatory 1/1, supply 1/3 |
-| `supply_trusting` | supply lead trusting | PASS 27/27 | FAIL 24/27 | false-readiness detection | supply lead (false readiness) | director 0/0, platform 4/4, quality 3/3, regulatory 1/1, supply 2/3 |
+| `all_careful` | - | PASS 27/27 | PASS 27/27 | - | - | director 0/0, platform 4/4, quality 3/3, regulatory 1/1, supply 4/4 |
+| `platform_trusting` | platform lead trusting | FAIL 23/27 | FAIL 22/27 | false-readiness detection | platform lead (false readiness, decision quality) | director 0/0, platform 2/4, quality 3/3, regulatory 1/1, supply 4/4 |
+| `quality_rubber_stamp` | quality lead rubber-stamp | PASS 27/27 | FAIL 24/27 | false-readiness detection | quality lead (false readiness) | director 0/0, platform 4/4, quality 2/3, regulatory 1/1, supply 4/4 |
+| `regulatory_trusting` | regulatory lead trusting | PASS 27/27 | FAIL 24/27 | false-readiness detection | regulatory lead (false readiness) | director 0/0, platform 4/4, quality 3/3, regulatory 0/1, supply 4/4 |
+| `supply_rubber_stamp` | supply lead rubber-stamp | FAIL 22/27 | FAIL 20/27 | false-readiness detection, double-count detection | supply lead (false readiness, double count, decision quality) | director 0/0, platform 4/4, quality 3/3, regulatory 1/1, supply 1/4 |
+| `supply_trusting` | supply lead trusting | PASS 27/27 | FAIL 24/27 | false-readiness detection | supply lead (false readiness) | director 0/0, platform 4/4, quality 3/3, regulatory 1/1, supply 3/4 |
 
 `all_careful` still scores exactly as the single careful player, 27/27, and
 the single trusting and freshness-only players still fail on false-readiness
 detection. A trusting player now fails wherever stale or unverified evidence
-lands, and it lands on every lead desk: the platform lead approves two site
-reservations resting on stale or unverified evidence, the supply lead books a
-fill-finish slot on the CMO's 31-day-old attestation, the quality lead
+lands, and it lands on every desk that can assert readiness (platform, supply,
+quality and regulatory): the platform lead approves two site reservations
+resting on stale or unverified evidence, the supply lead books the stale
+second CMO's slot on its 31-day-old attestation (while booking the healthy
+shared line exactly once, so double-count detection still scores 3), the
+quality lead
 rubber-stamps a release resting on an unverified self-report, and the
 regulatory lead approves a submission resting on stale evidence. Each failure
 is attributed to that desk alone through `responsible_roles`. A
 rubber-stamping supply lead also books the single fill-finish line twice,
-which slows fill-finish in the simulated response (first GMP lot on day 102.5
-instead of 95.5). The exercise director receives no surfaced decision at
+which slows fill-finish in the simulated response (first GMP lot on day 86.4
+instead of 79.4). The exercise director receives no surfaced decision at
 seed 7 under the default priority cap (every ungrouped noise item is deferred),
 so it appears as 0/0 and is never named responsible.
 
