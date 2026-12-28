@@ -5,7 +5,8 @@
 - Docs: use tie-aware ranks in the cross-seed lever table in
   `docs/what-moves-the-answer.md` (#133): negotiation gating varies 5 to 8
   and review keyed to the pathway varies 8 to 10, with tied levers sharing
-  a rank. No share change or SE changed.
+  a rank. No share change or SE changed. Contributed by @gardemia-desing in
+  #152, thank you.
 - Mock Day-0 exercise: close the per-desk blind spots with test items, not a
   new rubric rule (#108, #110). Fill-finish commitments carry the node's
   attested status, evidence age and verification. The two fill-finish traps
@@ -30,7 +31,8 @@
   the standard burst is 12 items (19 proposals with gate 1), so the
   decision-load comparison numbers move and the global priority cap now
   defers the priority-2 cold-chain item at no cost in days. Before/after team
-  verdicts in `docs/day0-teams.md`; no register change.
+  verdicts in `docs/day0-teams.md`; no register change. Contributed by
+  @gardemia-desing in #140, thank you.
 - Commitment decay: optional signed attestations. `decay_slots` takes
   attestations keyed by slot id and a key registry; a verified attestation's
   `valid_until` counts only when it is earlier than `evidence_expires_at`
