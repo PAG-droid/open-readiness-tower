@@ -239,15 +239,15 @@ def propose_gate1(cfg: ExerciseConfig, nodes: Sequence[VirtualPartner], draws: D
         # A fill-finish commitment rests on the node's attested status like a reservation does, so it carries
         # the same evidence: attested status, evidence age and verification, flagged when stale or unverified.
         def fill_finish_slot(cmo: str, letter: str, shared: bool) -> Proposal:
-        age = evidence_age.get(cmo, 2)
-    flags: List[Flag] = []
-        if cfg.system_flags and age > cfg.stale_after_days:
-            flags.append("stale_evidence")
-        if cfg.system_flags and cmo in unverified:
-            flags.append("unverified_self_report")
-        if shared and cfg.system_flags:
-            flags.append("shared_single_line")
-        return Proposal(
+            age = evidence_age.get(cmo, 2)
+            flags: List[Flag] = []
+            if cfg.system_flags and age > cfg.stale_after_days:
+                flags.append("stale_evidence")
+            if cfg.system_flags and cmo in unverified:
+                flags.append("unverified_self_report")
+            if shared and cfg.system_flags:
+                flags.append("shared_single_line")
+            return Proposal(
             proposal_id=f"G1-F{letter}", gate=1, day=0, kind="fill_finish", node=cmo, group=f"line:{cmo}",
             title=f"Book a fill-finish slot at {cmo} for lot {letter}",
             evidence={"attested_status": "AVAILABLE", "evidence_age_days": age,
