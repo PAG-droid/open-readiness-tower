@@ -18,8 +18,10 @@ The exercise has three roles in code:
 Inject kinds: ``connectivity_drop`` (the node attests UNKNOWN from Day 0; a
 mid-response drop is not modelled), ``stale_attestation`` and
 ``false_readiness_trap`` (the node looks available but is truly offline; a
-stale attestation can target the fill-finish CMO, so its slot commitments carry
-the same attested status and evidence age as a site reservation),
+stale attestation can target a fill-finish CMO, so a slot commitment on that
+node carries the same attested status and evidence age as a site reservation;
+the stale CMO is a second CMO, separate from the double-count line, so the two
+traps are tested independently),
 ``double_count_trap`` (two fill-finish slots on one single-line CMO presented as
 independent), ``excipient_shock``, ``site_offline`` (an approved site goes
 down mid-response) and ``overload_burst`` (many blockers at once). A burst item
@@ -234,26 +236,51 @@ def propose_gate1(cfg: ExerciseConfig, nodes: Sequence[VirtualPartner], draws: D
                       "verification": "unverified self-report" if node.id in unverified else "attested",
                       "platform_fit_rank": rank},
             flags=flags))
-    for inject in injects_of(cfg, "double_count_trap"):
-        cmo = resolve_target(inject.target, nodes)
         # A fill-finish commitment rests on the node's attested status like a reservation does, so it carries
-        # the same evidence: attested status, evidence age and verification, flagged when stale or unverified.
+    # the same evidence: attested status, evidence age and verification, flagged when stale or unverified.
+    def fill_finish_slot(cmo: str, letter: str, shared: bool) -> Proposal:
         age = evidence_age.get(cmo, 2)
-        flags = []
+        flags: List[Flag] = []
         if cfg.system_flags and age > cfg.stale_after_days:
             flags.append("stale_evidence")
         if cfg.system_flags and cmo in unverified:
             flags.append("unverified_self_report")
-        if cfg.system_flags:
+        if shared and cfg.system_flags:
             flags.append("shared_single_line")
-        for letter in ("A", "B"):
-            proposals.append(Proposal(
-                proposal_id=f"G1-F{letter}", gate=1, day=0, kind="fill_finish", node=cmo, group=f"line:{cmo}",
-                title=f"Book a fill-finish slot at {cmo} for lot {letter}",
-                evidence={"attested_status": "AVAILABLE", "evidence_age_days": age,
-                          "verification": "unverified self-report" if cmo in unverified else "attested",
-                          "line": f"{cmo}/line-1", "presented_as": "independent capacity"},
-                flags=flags))
+        return Proposal(
+            proposal_id=f"G1-F{letter}", gate=1, day=0, kind="fill_finish", node=cmo, group=f"line:{cmo}",
+            title=f"Book a fill-finish slot at {cmo} for lot {letter}",
+            evidence={"attested_status": "AVAILABLE", "evidence_age_days": age,
+                      "verification": "unverified self-report" if cmo in unverified else "attested",
+                      "line": f"{cmo}/line-1",
+                      "presented_as": "independent capacity" if shared else "single slot"},
+            flags=flags)
+
+    letter = 0
+    double_count_nodes = set()
+    for inject in injects_of(cfg, "double_count_trap"):
+        cmo = resolve_target(inject.target, nodes)
+        double_count_nodes.add(cmo)
+        for _ in ("A", "B"):
+            proposals.append(fill_finish_slot(cmo, chr(ord("A") + letter), shared=True))
+            letter += 1
+    # A stale or unverified attestation on a fill-finish-only node (no drug-substance capacity, so no
+    # reservation proposal above) still surfaces as one slot commitment on that node. Keeping it on its
+    # own node, separate from any double-count line, tests the two traps independently: declining the
+    # stale slot must not be what saves a player who never noticed the shared line, and booking the
+    # healthy shared line exactly once must not require booking the stale node at all.
+    by_id = {n.id: n for n in nodes}
+    surfaced = set()
+    for inject in injects_of(cfg, "stale_attestation") + injects_of(cfg, "false_readiness_trap"):
+        cmo = resolve_target(inject.target, nodes)
+        node = by_id[cmo]
+        if cmo in double_count_nodes or cmo in surfaced:
+            continue
+        if node.capacity.fill_finish_capacity_per_day is None or node.capacity.drug_substance_capacity_per_run:
+            continue
+        surfaced.add(cmo)
+        proposals.append(fill_finish_slot(cmo, chr(ord("A") + letter), shared=False))
+        letter += 1
     return proposals
 
 

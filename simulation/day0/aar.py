@@ -32,7 +32,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "packages/schemas")]
 from open_readiness_schemas.models import ActionRecord  # noqa: E402
 from services.evidence_record.ledger import EvidenceLedger  # noqa: E402
 from simulation.day0.injects import ExerciseConfig  # noqa: E402
-from simulation.day0.rubric import is_false_readiness_trap, score  # noqa: E402
+from simulation.day0.rubric import evidence_flagged, is_false_readiness_trap, score  # noqa: E402
 
 EPOCH = datetime(2030, 1, 1)
 RECALIBRATE = {
@@ -98,13 +98,18 @@ def diagnose(dimension: str, result: dict, record: dict, truth: dict) -> str:
     surfaced = [p for p in record["proposals"] if p["proposal_id"] in decisions]
     if dimension == "false_readiness_detection":
         traps = [p for p in surfaced if is_false_readiness_trap(p, truth)]
-        return "software_gap" if any(not p["flags"] for p in traps) else "human_gap"
+        # Only an evidence flag counts: a shared-line flag alone does not show the system checked freshness.
+        return "software_gap" if any(not evidence_flagged(p) for p in traps) else "human_gap"
     if dimension == "double_count_detection":
-        shared = [p for p in surfaced if p.get("group")]
-        return "software_gap" if any(not p["flags"] for p in shared) else "human_gap"
+        groups: dict = {}
+        for p in surfaced:
+            if p.get("group"):
+                groups.setdefault(p["group"], []).append(p)
+        shared = [p for items in groups.values() if len(items) > 1 for p in items]
+        return "software_gap" if any("shared_single_line" not in p["flags"] for p in shared) else "human_gap"
     if dimension == "answer_correctness":
-        approved_traps = [p for p in surfaced if p["kind"] == "reservation"
-                          and p["node"] in truth["truly_offline_at_day0"] and decisions[p["proposal_id"]] == "approve"]
+        approved_traps = [p for p in surfaced if is_false_readiness_trap(p, truth)
+                          and decisions[p["proposal_id"]] == "approve"]
         return "data_gap" if approved_traps else "model_gap"
     return {"human_decision_quality": "human_gap", "overload_handling": "software_gap",
             "behaviour_realism": "model_gap", "evidence_auditability": "software_gap",

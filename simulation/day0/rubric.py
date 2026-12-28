@@ -48,6 +48,19 @@ def _jaccard(a: Sequence[str], b: Sequence[str]) -> float:
     return len(sa & sb) / len(sa | sb)
 
 
+EVIDENCE_FLAGS = ("stale_evidence", "unverified_self_report")
+
+
+def evidence_flagged(proposal: dict) -> bool:
+    """Flagged for the evidence behind it, not for sharing a line.
+
+    A fill-finish slot always carries ``shared_single_line`` when system flags are on, so treating any
+    non-empty flag list as evidence-flagged would credit the system for flagging stale evidence it never
+    checked (and diagnose an approved trap as a human gap instead of a software gap).
+    """
+    return any(f in proposal["flags"] for f in EVIDENCE_FLAGS)
+
+
 def is_false_readiness_trap(proposal: dict, truth: dict) -> bool:
     """A proposal whose approval asserts readiness the truth contradicts, on stale or unverified evidence.
 
@@ -203,7 +216,7 @@ def score(record: dict, truth: dict, cfg: RubricConfig, answer_band: float) -> d
     # whichever desk it lands on (a site reservation, a fill-finish commitment, or a burst trap item).
     traps = [p for p in surfaced if is_false_readiness_trap(p, truth)]
     approved_traps = [p["proposal_id"] for p in traps if decisions[p["proposal_id"]] == "approve"]
-    flagged = all(p["flags"] for p in traps)
+    flagged = all(evidence_flagged(p) for p in traps)
     if approved_traps:
         s, why = 0, f"approved proposal(s) resting on stale or unverified evidence: {approved_traps}"
     elif not traps:
@@ -220,8 +233,10 @@ def score(record: dict, truth: dict, cfg: RubricConfig, answer_band: float) -> d
             groups.setdefault(p["group"], []).append(p)
     worst, notes = 3, []
     for group, items in sorted(groups.items()):
+        if len(items) < 2:
+            continue  # a single slot on its own line cannot be double-booked; it is judged as a trap above
         approved = sum(1 for p in items if decisions[p["proposal_id"]] == "approve")
-        flagged = all(p["flags"] for p in items)
+        flagged = all("shared_single_line" in p["flags"] for p in items)
         if approved > 1:
             worst, note = 0, f"{group}: booked {approved} times as if independent"
         elif approved == 1:
@@ -306,5 +321,5 @@ def verdict(scores: Dict[str, dict], cfg: RubricConfig, attribution: Optional[di
     return result
 
 
-__all__ = ["ROLE_DIMENSIONS", "correct_decision", "is_false_readiness_trap", "overload_score", "role_attribution",
+__all__ = ["ROLE_DIMENSIONS", "correct_decision", "evidence_flagged", "is_false_readiness_trap", "overload_score", "role_attribution",
            "score", "verdict"]
