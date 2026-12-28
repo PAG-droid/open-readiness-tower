@@ -237,10 +237,10 @@ def propose_gate1(cfg: ExerciseConfig, nodes: Sequence[VirtualPartner], draws: D
                       "platform_fit_rank": rank},
             flags=flags))
         # A fill-finish commitment rests on the node's attested status like a reservation does, so it carries
-    # the same evidence: attested status, evidence age and verification, flagged when stale or unverified.
-    def fill_finish_slot(cmo: str, letter: str, shared: bool) -> Proposal:
+        # the same evidence: attested status, evidence age and verification, flagged when stale or unverified.
+        def fill_finish_slot(cmo: str, letter: str, shared: bool) -> Proposal:
         age = evidence_age.get(cmo, 2)
-        flags: List[Flag] = []
+    flags: List[Flag] = []
         if cfg.system_flags and age > cfg.stale_after_days:
             flags.append("stale_evidence")
         if cfg.system_flags and cmo in unverified:
@@ -264,11 +264,11 @@ def propose_gate1(cfg: ExerciseConfig, nodes: Sequence[VirtualPartner], draws: D
         for _ in ("A", "B"):
             proposals.append(fill_finish_slot(cmo, chr(ord("A") + letter), shared=True))
             letter += 1
-    # A stale or unverified attestation on a fill-finish-only node (no drug-substance capacity, so no
-    # reservation proposal above) still surfaces as one slot commitment on that node. Keeping it on its
-    # own node, separate from any double-count line, tests the two traps independently: declining the
-    # stale slot must not be what saves a player who never noticed the shared line, and booking the
-    # healthy shared line exactly once must not require booking the stale node at all.
+        # A stale or unverified attestation on a fill-finish-only node (no drug-substance capacity, so no
+        # reservation proposal above) still surfaces as one slot commitment on that node. Keeping it on its
+        # own node, separate from any double-count line, tests the two traps independently: declining the
+        # stale slot must not be what saves a player who never noticed the shared line, and booking the
+        # healthy shared line exactly once must not require booking the stale node at all.
     by_id = {n.id: n for n in nodes}
     surfaced = set()
     for inject in injects_of(cfg, "stale_attestation") + injects_of(cfg, "false_readiness_trap"):
