@@ -18,6 +18,7 @@ from services.agent_runtime.bus import MemoryBus, RedisBus
 from services.agent_runtime.contracts import Scenario
 from services.agent_runtime.engine import ScenarioEngine
 from services.agent_runtime.ingestion import ingest_contract
+from services.agent_runtime.scheduler import DecayScheduler
 
 
 FIXTURES = ROOT / "simulation/fixtures/commitment_change"
@@ -38,12 +39,38 @@ def summarize(snapshot):
         print(f"  Needs review: {', '.join(snapshot['unallocated_candidates'])}", flush=True)
 
 
+def run_decay_ticks(scheduler, bus, clock, until, start_at):
+    """Advance the scenario clock to ``until`` and process every decay tick now due (opt-in)."""
+    clock[0] = until
+    ticks = scheduler.run_pending()
+    expired = warnings = 0
+    for tick in ticks:
+        outcome = bus.run_once()
+        if not outcome or outcome["status"] != "processed":
+            raise RuntimeError("decay tick was not processed")
+        result = outcome["result"]
+        expired += len(result["transitions"])
+        warnings += len(result["warnings"])
+        for t in result["transitions"]:
+            day = (tick.as_of - start_at) / timedelta(days=1)
+            print(f"  Decay tick day {day:g}: {t['slot_id']} {t['from_status']} -> EXPIRED "
+                  f"(evidence lapsed {t['evidence_expires_at']})", flush=True)
+    if ticks:
+        print(f"  {len(ticks)} decay tick(s): {expired} expired, {warnings} warnings "
+              "(information only; validity metadata, no verification).", flush=True)
+    return len(ticks)
+
+
 def render_summary(report):
     lines = ["# Synthetic commitment-change demonstration", "",
              f"Transport: **{report['transport']}**. Timeline: **100 simulated days**.", "",
              "| Checkpoint | Allocated | Unallocated |", "| --- | ---: | ---: |"]
     for name, snapshot in report["checkpoints"].items():
         lines.append(f"| {name} | {len(snapshot['allocations'])} | {len(snapshot['unallocated_candidates'])} |")
+    if "decay" in report:
+        decay = report["decay"]
+        lines += ["", f"Decay ticks every {decay['every_days']:g} simulated days: {decay['ticks']} processed, "
+                      f"{len(decay['transitions'])} slot(s) moved to `EXPIRED`. Validity metadata only."]
     lines += ["", "## Human review", ""]
     for action in report["proposals"]:
         lines.append(f"- `{action['action_id']}`: **{action['state']}** — {action['title']}; owner `{action['assigned_human_owner']}`.")
@@ -58,7 +85,8 @@ def render_summary(report):
     return "\n".join(lines)
 
 
-def run_demo(output: Path, transport: str, redis_url: str | None, pause: float = 0):
+def run_demo(output: Path, transport: str, redis_url: str | None, pause: float = 0,
+             decay_every: float | None = None):
     scenario, manifest = load_inputs()
     run_id = uuid4().hex[:12]
     directory = output / run_id
@@ -75,6 +103,12 @@ def run_demo(output: Path, transport: str, redis_url: str | None, pause: float =
             bus = RedisBus(client, engine, f"readiness:demo:{run_id}")
         else:
             bus = MemoryBus(engine)
+        scheduler, clock, ticks = None, [scenario.start_at], 0
+        if decay_every is not None:
+            # Opt-in: decay ticks on the scenario clock, published onto the same bus.
+            scheduler = DecayScheduler(bus, scenario.scenario_id, anchor=scenario.start_at,
+                                       interval=timedelta(days=decay_every), clock=lambda: clock[0],
+                                       until=scenario.start_at + timedelta(days=100))
         print("OPENREADINESS | SYNTHETIC COMMITMENT-CHANGE DEMO", flush=True)
         print(f"Transport: {transport}; no real partner data or operational authorizations.", flush=True)
         print("The 100-day axis is a scenario clock, not a validated response schedule.", flush=True)
@@ -85,6 +119,8 @@ def run_demo(output: Path, transport: str, redis_url: str | None, pause: float =
 
         event = ingest_contract(FIXTURES, DOCUMENTS[0], manifest)
         print("\n[DAY 30] An allowlisted mock CMO document shortens commitment validity.", flush=True)
+        if scheduler:
+            ticks += run_decay_ticks(scheduler, bus, clock, event.effective_at, scenario.start_at)
         print(f"  Parsed fields -> validated event {event.event_id[:20]}...", flush=True)
         print("  The document digest identifies bytes; it is not proof of authenticity.", flush=True)
         bus.publish(event.model_dump_json())
@@ -116,6 +152,8 @@ def run_demo(output: Path, transport: str, redis_url: str | None, pause: float =
 
         print("\n[DAY 45] A second mock document makes a backup slot eligible.", flush=True)
         restored = ingest_contract(FIXTURES, DOCUMENTS[1], manifest)
+        if scheduler:
+            ticks += run_decay_ticks(scheduler, bus, clock, restored.effective_at, scenario.start_at)
         bus.publish(restored.model_dump_json())
         outcome = bus.run_once()
         if not outcome or outcome["status"] != "processed":
@@ -126,6 +164,8 @@ def run_demo(output: Path, transport: str, redis_url: str | None, pause: float =
         time.sleep(pause)
 
         print("\n[DAY 100] Evaluate the modeled horizon with the observed commitment updates.", flush=True)
+        if scheduler:
+            ticks += run_decay_ticks(scheduler, bus, clock, scenario.start_at + timedelta(days=100), scenario.start_at)
         checkpoints["day_100"] = engine.snapshot(scenario.start_at + timedelta(days=100))
         summarize(checkpoints["day_100"])
         report = {"schema_version": 1, "scenario_id": scenario.scenario_id, "transport": transport,
@@ -133,6 +173,8 @@ def run_demo(output: Path, transport: str, redis_url: str | None, pause: float =
                   "events": engine.results(), "proposals": engine.proposals(),
                   "duplicate_deliveries": 1, "rejected_deliveries": 1,
                   "human_authorization": False, "independent_evidence_verification": False}
+        if scheduler:
+            report["decay"] = {"every_days": decay_every, "ticks": ticks, "transitions": engine.decay_transitions()}
         (directory / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         (directory / "summary.md").write_text(render_summary(report), encoding="utf-8")
         print("  Static report and durable synthetic audit records written.", flush=True)
@@ -151,11 +193,15 @@ def main(argv=None):
     parser.add_argument("--transport", choices=["memory", "redis"], default="memory")
     parser.add_argument("--output", type=Path, default=Path("artifacts/commitment-change"))
     parser.add_argument("--pause", type=float, default=0, help="presentation pause per scene, 0–20 seconds")
+    parser.add_argument("--decay-every", type=float, metavar="DAYS",
+                        help="publish a commitment-decay tick every DAYS simulated days (0 < DAYS <= 100; default off)")
     args = parser.parse_args(argv)
     if not 0 <= args.pause <= 20:
         parser.error("--pause must be between 0 and 20 seconds")
+    if args.decay_every is not None and not 0 < args.decay_every <= 100:
+        parser.error("--decay-every must be more than 0 and at most 100 days")
     try:
-        run_demo(args.output, args.transport, os.environ.get("REDIS_URL"), args.pause)
+        run_demo(args.output, args.transport, os.environ.get("REDIS_URL"), args.pause, args.decay_every)
     except RedisError:
         parser.exit(2, "Demo failed: Redis connection or stream operation failed. Check REDIS_URL and service health.\n")
     except (ValueError, OSError) as exc:

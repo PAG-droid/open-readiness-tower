@@ -51,6 +51,21 @@ The day-30 change creates one `PROPOSED` action owned by
 One duplicate event reuses its stored result. One malformed event is rejected.
 No human authorization or independent evidence verification occurs.
 
+### Optional: decay ticks
+
+```bash
+python simulation/commitment_change/run_demo.py --decay-every 7
+```
+
+`--decay-every DAYS` (off by default) adds a deterministic scheduler that
+publishes a commitment-decay tick every `DAYS` simulated days onto the same
+transport, up to day 100. With `7`, the day-35 tick moves `slot_beta` to
+`EXPIRED`, recording the lapse the day-30 document caused. The checkpoints
+and the single proposal are unchanged. Ticks create no proposals.
+`report.json` gains a `decay` block with the tick count and the transition
+audit records. Without the option, output is unchanged. See
+[commitment decay](commitment-decay.md#running-it-in-the-runtime).
+
 Fixtures live in `simulation/fixtures/commitment_change/`. Both documents use a
 fixed text template, with allowlisted paths and fields. The parser checks document
 size, manifest permissions, schema, and a cooperative elapsed-time budget. It is

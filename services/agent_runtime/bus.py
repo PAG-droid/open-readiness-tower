@@ -8,20 +8,28 @@ Multi-consumer failover and production retention/security are outside this slice
 from hashlib import sha256
 from collections import deque
 
+from pydantic_core import from_json
 from redis.exceptions import ResponseError
 
-from .contracts import CommitmentUpdate
+from .contracts import CommitmentUpdate, DecayTick
 from .engine import ScenarioEngine, canonical
 
 
 MAX_EVENT_BYTES = 16384
 
 
-def process_payload(engine: ScenarioEngine, payload: str):
+def parse_event(payload: str) -> CommitmentUpdate | DecayTick:
+    """Validate a stream payload as a commitment update or, if it says so, a decay tick."""
     if len(payload.encode()) > MAX_EVENT_BYTES:
         raise ValueError("event exceeds size limit")
-    event = CommitmentUpdate.model_validate_json(payload)
-    return engine.apply(event)
+    document = from_json(payload)
+    if isinstance(document, dict) and document.get("event_type") == "decay_tick":
+        return DecayTick.model_validate_json(payload)
+    return CommitmentUpdate.model_validate_json(payload)
+
+
+def process_payload(engine: ScenarioEngine, payload: str):
+    return engine.apply(parse_event(payload))
 
 
 class MemoryBus:
