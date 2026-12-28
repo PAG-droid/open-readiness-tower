@@ -129,7 +129,7 @@ def test_a_rubber_stamping_quality_lead_fails_on_the_unverified_item():
     assert not s["passed"] and s["total"] == 24 and s["zero_dimensions"] == ["false_readiness_detection"]
     assert s["responsible_roles"] == {"false_readiness_detection": [QUALITY]}
     assert s["by_role"][QUALITY]["player_id"] == "synthetic_player_rubber_stamp"
-    assert (s["by_role"][QUALITY]["decisions"], s["by_role"][QUALITY]["matched_truth"]) == (4, 3)
+    assert (s["by_role"][QUALITY]["decisions"], s["by_role"][QUALITY]["matched_truth"]) == (3, 2)
     assert s["by_role"][QUALITY]["false_readiness_approvals"] == [trap["proposal_id"]]
 
 
