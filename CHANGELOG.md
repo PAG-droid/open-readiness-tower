@@ -24,7 +24,8 @@
   days. Evidence: National Audit Office (2020), HC 1071, pp. 28 and 30.
   Off by default: default runs, `report.html` and published artefacts are
   unchanged; default `report.json` differs only in the embedded register
-  digest, because the register gained an entry.
+  digest, because the register gained an entry. Contributed by @Mannerless
+  in #155 (#112), thank you.
 - Docs: use tie-aware ranks in the cross-seed lever table in
   `docs/what-moves-the-answer.md` (#133): negotiation gating varies 5 to 8
   and review keyed to the pathway varies 8 to 10, with tied levers sharing
