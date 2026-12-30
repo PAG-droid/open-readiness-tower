@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Explain a pending authorisation in the horizon blockers (#106). With the
+  opt-in authorisation step on and `days_to_authorisation` not reached by the
+  horizon, the timeline's blockers gain one `authorisation:` line naming the
+  stage still pending: dossier not ready, independent review running,
+  reference review running, or reliance review running, with the review's
+  expected day (and no bound site, so no authorising pathway, when that is
+  the case). No change when the step is off or authorisation is reached.
+  Monte-Carlo rows with the step on count the line in their blocker count.
 - Add an opt-in activation lag for fill-finish capacity reserved in advance
   (`FillFinishReservation.activation_lag` in `simulation/twin/des.py`; arm
   field `fill_finish_activation_lag`; `run_mc.py --fill-finish-activation-lag`).

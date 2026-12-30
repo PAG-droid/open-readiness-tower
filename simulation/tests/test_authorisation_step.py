@@ -12,7 +12,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "packages/schemas")]
 
 from open_readiness_schemas.outbreak import NetworkState, PlatformDecision  # noqa: E402
 from open_readiness_schemas.partners import FederationSpec  # noqa: E402
-from open_readiness_schemas.simulation import RandomStreams  # noqa: E402
+from open_readiness_schemas.simulation import Pinned, RandomStreams  # noqa: E402
 from simulation.assumption_sets.overlay import apply_authorisation, load_assumption_set  # noqa: E402
 from simulation.monte_carlo import compare_assumption_sets, run_mc  # noqa: E402
 from simulation.register.check import RegisterError  # noqa: E402
@@ -132,6 +132,73 @@ def test_an_authorisation_after_the_horizon_is_not_reached(config):
     assert t.milestones[DOSSIER] == 72.0 and t.milestones[MILESTONE] is None and t.until_day == twin.until_day
 
 
+# -- on, still pending at the horizon: one blocker line naming the stage (#106) -----
+def authorisation_blockers(timeline):
+    return [b for b in timeline.blockers if b.startswith("authorisation:")]
+
+
+def with_review(case, site, days):
+    _, _, draws, _, _ = case
+    return {k: (d.model_copy(update={"review_time_days": days}) if k == site else d) for k, d in draws.items()}
+
+
+def test_pending_authorisation_blocker_names_the_dossier_not_ready(config):
+    case = build()
+    twin = case[4].model_copy(update={"until_day": 50})  # the dossier lands on day 72
+    t = run(case[:4] + (twin,), authorisation=config)
+    assert t.milestones[DOSSIER] is None and t.milestones[MILESTONE] is None
+    assert authorisation_blockers(t) == ["authorisation: dossier not ready at horizon"]
+
+
+def test_pending_authorisation_blocker_names_the_independent_review(config):
+    case = build()
+    site = run(case).site_node
+    t = run(case[:2] + (with_review(case, site, 200.0),) + case[3:], authorisation=config)
+    assert t.milestones[DOSSIER] == 72.0 and t.milestones[MILESTONE] is None
+    assert authorisation_blockers(t) == [
+        "authorisation: independent review running at horizon (expected day 272.0)"]
+    # the same run with the step off carries no authorisation line
+    off = run(build()[:2] + (with_review(case, site, 200.0),) + case[3:])
+    assert authorisation_blockers(off) == []
+
+
+def test_pending_authorisation_blocker_names_the_reference_review(config):
+    case = build()
+    _, nodes, _, _, _ = case
+    site = run(case).site_node
+    reliance = config.model_copy(update={
+        "reliance_archetypes": [archetype_of(nodes, site)],
+        "reference_review_time_days": Pinned(value=200.0, of=config.reference_review_time_days),
+    })
+    t = run(build(), authorisation=reliance)
+    assert t.milestones[DOSSIER] == 72.0 and t.milestones[MILESTONE] is None
+    assert authorisation_blockers(t) == [
+        "authorisation: reference review running at horizon (expected day 272.0)"]
+
+
+def test_pending_authorisation_blocker_names_the_reliance_review(config):
+    case = build()
+    _, nodes, _, _, _ = case
+    site = run(case).site_node
+    reliance = config.model_copy(update={
+        "reliance_archetypes": [archetype_of(nodes, site)],
+        "reference_review_time_days": Pinned(value=10.0, of=config.reference_review_time_days),
+    })
+    # reference authorisation on day 82, then a 200-day reliance review
+    t = run(case[:2] + (with_review(case, site, 200.0),) + case[3:], authorisation=reliance)
+    assert t.milestones[DOSSIER] == 72.0 and t.milestones[MILESTONE] is None
+    assert authorisation_blockers(t) == [
+        "authorisation: reliance review running at horizon (expected day 282.0)"]
+
+
+def test_reached_authorisation_adds_no_blocker_line(config):
+    case = build()
+    site = run(case).site_node
+    t = run(case[:2] + (with_review(case, site, 7.0),) + case[3:], authorisation=config)
+    assert t.milestones[MILESTONE] == pytest.approx(79.0)
+    assert authorisation_blockers(t) == []
+
+
 def test_one_programme_network_run_matches_and_each_programme_is_authorised(config):
     streams, nodes, draws, scenario, twin = build()
     single = run(build(), authorisation=config)
@@ -160,10 +227,14 @@ def test_runner_reports_the_milestone_and_matches_dossier_plus_review(config):
     assert block["share_authorised_within_window"] == block[MILESTONE]["fraction_within_window"]
     assert block["pathway_frequency"] == {INDEPENDENT: 1.0}
     # convergence and every other metric are those of the run without the step (only the parameter count
-    # in the confidence note grows, by the three registered authorisation inputs)
+    # in the confidence note grows, by the three registered authorisation inputs, and the blocker count
+    # gains the pending-authorisation line of #106 in exactly the replicates not authorised by the horizon)
     def strip(m):
-        return {k: {kk: vv for kk, vv in v.items() if kk != "confidence"} for k, v in m.items() if k != "authorisation"}
+        return {k: {kk: vv for kk, vv in v.items() if kk != "confidence"}
+                for k, v in m.items() if k not in ("authorisation", "blocking_count")}
     assert strip(a["metrics"]) == strip(base["arms"][0]["metrics"])
+    for row, base_row in zip(a["replicates"], base["arms"][0]["replicates"]):
+        assert row["blockers"] - base_row["blockers"] == (1 if row["milestones"][MILESTONE] is None else 0)
     assert report["register"]["parameters_used"] == base["register"]["parameters_used"] + 3
     assert report["config"]["replicates_run"] == base["config"]["replicates_run"]
     horizon = report["config"]["twin"]["until_day"]

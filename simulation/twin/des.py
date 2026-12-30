@@ -92,7 +92,10 @@ Critical-path activities from an ``ActivityGraph`` run over the clock:
   reached at dossier plus the site's sampled ``review_time_days``; for a
   reliance archetype only after a programme-level reference authorisation
   (``reference_authorisation`` event). See ``simulation/twin/authorisation.py``.
-  Off, no event is added and the run is unchanged.
+  If authorisation is still pending at the horizon, the blockers name the
+  stage still running (dossier not ready, independent, reference or reliance
+  review, with the review's expected day). Off, no event is added and the
+  run is unchanged.
 - Site-licensure step (``site_licensure``, opt-in; None by default and in
   every default Monte-Carlo run): when a programme's ``start_activity``
   (``process_setup``) finishes, the bound site's authority starts approving the
@@ -586,6 +589,10 @@ class _Programme:
         self.lot_request_since: Optional[float] = None
         # Authorisation day (opt-in authorisation step only).
         self.authorised: Optional[float] = None
+        # Pending authorisation stage and its expected day (opt-in step only):
+        # ("independent" | "reference" | "reliance", expected day), or
+        # ("no_bound_site", None) when no authority can review the dossier.
+        self.authorisation_stage: Optional[Tuple[str, Optional[float]]] = None
         # Site-approval day (opt-in site-licensure step only).
         self.licensed: Optional[float] = None
 
@@ -1098,16 +1105,19 @@ class _Run:
         """The dossier is ready: the bound site's authority reviews it, directly or by reliance."""
         from simulation.twin.authorisation import RELIANCE, reference_stream
         if p.site_node is None:
+            p.authorisation_stage = ("no_bound_site", None)
             self.log(day, "authorisation_review", p.prefix + "-", "no bound site: no authorising pathway")
             return
         if self.authorisation.pathway(self.nodes[p.site_node].archetype) == RELIANCE:
             rng = self.streams.stream(reference_stream(p.index))
             review = self.authorisation.reference_review_time_days.sample(rng)
+            p.authorisation_stage = ("reference", day + review)
             self.log(day, "authorisation_review", p.prefix + "reference_authority",
                      f"independent first review {review:.2f} d; {p.site_node}'s authority relies on it")
             self.push(day + review, "reference_authorisation", programme=p.index)
         else:
             review = self.draws[p.site_node].review_time_days
+            p.authorisation_stage = ("independent", day + review)
             self.log(day, "authorisation_review", p.prefix + p.site_node, f"independent first review {review:.2f} d")
             self.push(day + review, "authorisation", programme=p.index)
 
@@ -1115,11 +1125,13 @@ class _Run:
         p = self.programmes[index]
         if kind == "reference_authorisation":
             review = self.draws[p.site_node].review_time_days
+            p.authorisation_stage = ("reliance", day + review)
             self.log(day, "reference_authorisation", p.prefix + "reference_authority",
                      f"reliance review {review:.2f} d at {p.site_node}'s authority")
             self.push(day + review, "authorisation", programme=index)
         else:
             p.authorised = day
+            p.authorisation_stage = None
             self.log(day, "authorisation", p.prefix + p.site_node, "authorised (simulated)")
 
     def subject(self, key: Tuple[int, str]) -> str:
@@ -1293,6 +1305,20 @@ class _Run:
                         f"follow-on lots: waiting for fill-finish node {p.ff_node} (contention: held by programme "
                         + ", ".join(f"P{h + 1}" for h in ff_others) + ")"
                     )
+        if self.authorisation is not None and p.authorised is None:
+            # One line naming the stage still pending at the horizon, like every
+            # other unfinished milestone. Nothing is added once authorised, and
+            # nothing at all when the step is off.
+            if self.dossier_activity not in p.finished:
+                reason = "dossier not ready at horizon"
+            elif p.authorisation_stage is None:
+                reason = "not reached at horizon"
+            elif p.authorisation_stage[0] == "no_bound_site":
+                reason = "no bound site, so no authorising pathway"
+            else:
+                stage, expected = p.authorisation_stage
+                reason = f"{stage} review running at horizon (expected day {expected:.1f})"
+            blockers.append(f"authorisation: {reason}")
         return blockers
 
     def wait_days(self, total: float, since: Optional[float]) -> float:
