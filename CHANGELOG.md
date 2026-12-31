@@ -22,7 +22,7 @@
   100-day share to 0.6195 / 0.6605 / 0.647. Off by default: default runs,
   `report.html` and published artefacts are unchanged; default `report.json`
   differs only in the embedded register digest, because the register gained
-  an entry. (#113)
+  an entry. Contributed by @Mannerless in #159 (#113), thank you.
 - Explain a pending authorisation in the horizon blockers (#106). With the
   opt-in authorisation step on and `days_to_authorisation` not reached by the
   horizon, the timeline's blockers gain one `authorisation:` line naming the
