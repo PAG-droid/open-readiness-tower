@@ -28,7 +28,8 @@
   +12.3-12.8 to +2.4-2.9 days at P = 0.25; a second backup leaves 0 and
   +1.9-2.0 days respectively. Off by default: at N = 0 nothing is drawn or
   added, and default `report.json` differs from the failure-lever branch
-  only in the embedded register digest. (Follow-up to #113.)
+  only in the embedded register digest. (Follow-up to #113.) Contributed by
+  @Mannerless in #161 (#163), thank you.
 - Add an opt-in reserved-failure scenario lever for fill-finish capacity
   reserved in advance (`FillFinishReservation.reserved_failure_probability`
   in `simulation/twin/des.py`; arm field `fill_finish_reserved_failure`;

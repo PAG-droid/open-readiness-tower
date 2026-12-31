@@ -248,7 +248,7 @@ Thank you to everyone who has contributed to OpenReadiness:
 - [@moaedsamer](https://github.com/moaedsamer): #126 (tie-aware competition ranks in the cross-seed policy comparison).
 - [@AndrewDisco](https://github.com/AndrewDisco): #130 (`--seeds` for the lever ranking, reproducing the five-seed table exactly).
 - [@Aditya27-02](https://github.com/Aditya27-02): #146 (late decay ticks told apart from invalid runtime events).
-- [@Mannerless](https://github.com/Mannerless): #148 (a tour step comparing default assumptions with `pandemic_observed`), #149 (the fill-finish acquisition wait on the critical path), #150 (commitment decay reads signed-attestation expiry), #155 (an activation lag for reserved fill-finish capacity), #159 (a what-if chance that reserved fill-finish capacity fails to activate).
+- [@Mannerless](https://github.com/Mannerless): #148 (a tour step comparing default assumptions with `pandemic_observed`), #149 (the fill-finish acquisition wait on the critical path), #150 (commitment decay reads signed-attestation expiry), #155 (an activation lag for reserved fill-finish capacity), #159 (a what-if chance that reserved fill-finish capacity fails to activate), #161 (reserved backups, with the spare capacity held counted on every row).
 
 The maintainer adds each new contributor here when their first pull request
 merges.
