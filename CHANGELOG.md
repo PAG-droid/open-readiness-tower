@@ -21,9 +21,12 @@
   suffix "(what-if; correlated failures Q=<q>; spare-reservation cost not
   modelled)" from the same label function, independent rows unchanged.
   `compare_fill_finish_reservation.py` also sweeps Q = 0, 0.25, 0.5, 1 at
-  P = 0.25 with 2 backups (seed 7, 224 replicates): the mean first-lot slip at P = 0.25 with 2 backups rises from +1.9-2.0 days at Q = 0 (identical to the independent row) to +8.0-9.7 at Q = 0.25, +20.1-23.8 at Q = 0.5 and +67.2-69.7 at Q = 1 (every region fails, matching the 0%-reserved slip). Off by
+  P = 0.25 with 2 backups (seed 7, 224 replicates): the mean first-lot
+  slip rises from +1.9-2.0 days at Q = 0 (identical to the independent
+  row) to +8.0-9.7 at Q = 0.25, +20.1-23.8 at Q = 0.5 and +67.2-69.7 at
+  Q = 1 (every region fails, matching the 0%-reserved slip). Off by
   default: default `report.json` differs only in the embedded register
-  digest. (#166.)
+  digest. Contributed by @Mannerless in #168 (#166), thank you.
 - Add an opt-in reserved-backup mitigation for the reserved-failure
   scenario lever below (`FillFinishReservation.reserved_backups` in
   `simulation/twin/des.py`; arm field `fill_finish_reserved_backups`;
