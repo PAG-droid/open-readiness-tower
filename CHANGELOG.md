@@ -26,7 +26,8 @@
   `compare_fill_finish_reservation.py` sweeps 2, 3 and 5 programmes at
   P = 0.25 with 2 backups (seed 7, 224 replicates): mean recovered
   10.8-42.7 days, lost 0-4.3, net +10.4 to +40.6 across arms and
-  programme counts (`docs/literature-priors.md` section 4).
+  programme counts (`docs/literature-priors.md` section 4). Contributed by
+  @Mannerless in #170 (#165), thank you.
 - Add an opt-in correlated-failure common-cause what-if for reserved
   fill-finish backups (`FillFinishReservation.reserved_common_cause_probability`
   in `simulation/twin/des.py`; arm field `fill_finish_reserved_common_cause`;
