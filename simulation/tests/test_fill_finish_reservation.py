@@ -762,19 +762,27 @@ def test_section_4_backup_rows_carry_the_exact_suffix():
     """Every backup row in docs/literature-priors.md section 4 ends its label
     with the exact suffix the one label function produces (#163, #166)."""
     from simulation.monte_carlo.compare_fill_finish_reservation import (BACKUP_ROW_SUFFIX,
+                                                                        CONTENTION_ROW_SUFFIX,
                                                                         correlated_row_suffix, row_label)
 
     text = (ROOT / "docs/literature-priors.md").read_text(encoding="utf-8")
     section = text.split("## 4. Fill-finish lead time", 1)[1].split("\n## 5.", 1)[0]
     rows = [line for line in section.splitlines() if line.startswith("|") and ", backups " in line]
-    independent = [line for line in rows if "independent failures" in line]
+    independent = [line for line in rows if "independent failures" in line
+                   and ", programmes " not in line]
     correlated = [line for line in rows if "correlated failures" in line]
+    contention = [line for line in rows if ", programmes " in line]
     assert len(independent) == 12  # 3 arms x P = 0.1/0.25 x 1/2 backups
     assert len(correlated) == 12  # 3 arms x Q = 0/0.25/0.5/1 at P = 0.25, 2 backups
+    assert len(contention) == 9  # 3 arms x 2/3/5 programmes at P = 0.25, 2 backups (#165)
     for line in independent:
         label = line.split("|")[2].strip()
         assert label.endswith(BACKUP_ROW_SUFFIX), label
         assert label in {row_label(1.0, p, n) for p in (0.1, 0.25) for n in (1, 2)}, label
+    for line in contention:
+        label = line.split("|")[2].strip()
+        assert label.endswith(CONTENTION_ROW_SUFFIX), label
+        assert label in {row_label(1.0, 0.25, 2, programmes=k) for k in (2, 3, 5)}, label
     for line in correlated:
         label = line.split("|")[2].strip()
         assert label in {row_label(1.0, 0.25, 2, q) for q in (0.0, 0.25, 0.5, 1.0)}, label
@@ -910,3 +918,111 @@ def test_comparison_includes_the_common_cause_sweep():
     for q in (0.0, 0.25, 0.5, 1.0):  # option D counts stay on correlated rows too
         assert res[row_label(1.0, 0.25, 2, q)]["spare_reservations_held"] == 2
     assert f"| 4 nodes | {row_label(1.0, 0.25, 2, 1.0)} |" in render_markdown(a)
+
+
+def _programmes(nodes, draws, scenario, twin, count, res):
+    return simulate_programmes(scenario, nodes, draws, load_graph(twin.graph), twin, load_config(),
+                               RandomStreams(SEED), programmes=count, fill_finish_reservation=res)
+
+
+def test_spare_contention_off_at_one_programme_or_no_backups(twin):
+    nodes, draws, scenario, cmos = world(fill_finish_nodes=3)
+    one = _programmes(nodes, draws, scenario, twin, 1, reservation(cmos, backups=2))
+    one_off = _programmes(nodes, draws, scenario, twin, 1, reservation(cmos, backups=0))
+    assert one.model_dump_json() == one_off.model_dump_json()  # one programme: bytes unchanged
+    two_off = _programmes(nodes, draws, scenario, twin, 2, reservation(cmos, backups=0))
+    two_none = _programmes(nodes, draws, scenario, twin, 2, None)
+    assert two_off.model_dump_json() == two_none.model_dump_json()  # N = 0: bytes unchanged
+    assert not [e for e in two_off.events if "spare" in e.type]
+
+
+def test_held_spares_leave_the_pool_and_release_at_first_fill(twin):
+    nodes, draws, scenario, cmos = world(fill_finish_nodes=3)
+    net = _programmes(nodes, draws, scenario, twin, 2, reservation(cmos, backups=2))
+    p1, p2 = net.programmes
+    # Spares come after the primary, as in #161: programme 1 leaves its
+    # rank-1 node VP-01 free and holds ranks 2 and 3 (VP-02/VP-03) from
+    # day 0, so programme 2's remaining order is VP-01 alone and it holds
+    # no spare. Programme 1 binds VP-01; programme 2 binds VP-02 once
+    # programme 1's spares are released at its first fill (day 61).
+    assert (p1.spare_reservations_held, p2.spare_reservations_held) == (2, 0)
+    assert (p1.fill_finish_node, p2.fill_finish_node) == ("VP-01", "VP-02")
+    assert p1.milestones["days_to_first_gmp_lot"] == p2.milestones["days_to_first_gmp_lot"] == 67.0
+    assert (p1.spare_reserved_node_days_unused, p2.spare_reserved_node_days_unused) == (122.0, 0.0)
+    held = [(e.subject, e.detail) for e in net.events if e.type == "fill_finish_spares_held"]
+    assert held == [("VP-02,VP-03", "P1:spare reservations held from day 0")]
+    released = [(e.day, e.subject) for e in net.events if e.type == "fill_finish_spares_released"]
+    assert released == [(61.0, "VP-02,VP-03")]
+
+
+def test_spares_are_ranks_after_the_primary_on_the_four_node_arm(twin):
+    nodes, draws, scenario, cmos = world(fill_finish_nodes=4)
+    net = _programmes(nodes, draws, scenario, twin, 2, reservation(cmos, backups=2))
+    p1, p2 = net.programmes
+    # With 2 programmes on the 4-node arm and 2 backups, programme 1's
+    # bound node is its rank-1 node and its spares are ranks 2 and 3;
+    # rank 1 is not held at day 0, so no programme falls back to binding
+    # one of its own spares as the primary.
+    held = [(e.subject, e.detail) for e in net.events if e.type == "fill_finish_spares_held"]
+    assert held[0] == ("VP-02,VP-03", "P1:spare reservations held from day 0")
+    assert p1.fill_finish_node == "VP-01"
+    assert p1.spare_reservations_held == 2
+    assert p2.fill_finish_node not in ("VP-01", "VP-04")  # not programme 1's primary, not its own spare
+
+
+def test_monte_carlo_spare_contention_rows_only_on_contention_arms(twin):
+    from simulation.monte_carlo.run_mc import ArmConfig, load_arm, run_experiment
+
+    base = load_arm(ARMS / "arm_4_plus_20_nodes.json")
+    def arm(programmes, backups):
+        return ArmConfig.model_validate(dict(base.model_dump(), programmes=programmes,
+                                             fill_finish_reserved_share=1.0,
+                                             fill_finish_reserved_failure=0.25,
+                                             fill_finish_reserved_backups=backups))
+    report, _ = run_experiment([arm(2, 2)], base_seed=7, n=14, early_stop=False)
+    a = report["arms"][0]
+    per = a["metrics"]["programmes"]["per_programme"]
+    assert [e["programme"] for e in per] == [1, 2]
+    for e in per:
+        assert e["spare_reservations_held"]["mean"] > 0
+        assert "spare_reserved_node_days_unused" in e and "spare_contention_wait_days" in e
+    agg = a["metrics"]["programmes"]["aggregate"]
+    assert agg["spare_reservations_held_total"]["mean"] == pytest.approx(
+        sum(e["spare_reservations_held"]["mean"] for e in per), abs=0.01)
+    assert "capacity cost to other programmes is modelled" in \
+        a["metrics"]["fill_finish_reservation"]["spare_cost_definition"]
+    assert "capacity cost to other programmes is modelled in their days" in \
+        a["metrics"]["programmes"]["definition"]
+    for programmes, backups in ((2, 0), (1, 2)):  # defaults keep their bytes: no spare fields added
+        other, _ = run_experiment([arm(programmes, backups)], base_seed=7, n=14, early_stop=False)
+        text = str(other["arms"][0]["metrics"])
+        assert "spare_contention_wait_days" not in text
+        if programmes == 2:
+            assert "spare_reservations_held" not in text
+
+
+def test_comparison_contention_rows_and_network_total():
+    from simulation.monte_carlo.compare_fill_finish_reservation import (VARIANTS, compare,
+                                                                        contention_row_suffix,
+                                                                        render_markdown, row_label)
+    from simulation.monte_carlo.run_mc import load_arm
+
+    assert contention_row_suffix() == ("(what-if; independent failures; capacity cost to other "
+                                       "programmes modelled, monetary cost not)")
+    assert contention_row_suffix(0.5) == ("(what-if; correlated failures Q=0.5; capacity cost to "
+                                          "other programmes modelled, monetary cost not)")
+    assert row_label(1.0, 0.25, 2, programmes=3) == (
+        "reserved 100%, failure P=0.25, backups 2, programmes 3 "
+        "(what-if; independent failures; capacity cost to other programmes modelled, monetary cost not)")
+    assert [v[7] for v in VARIANTS if len(v) == 8] == [2, 3, 5]  # the 2/3/5 sweep
+    arms = [load_arm(ARMS / "arm_4_plus_20_nodes.json")]
+    label = row_label(1.0, 0.25, 2, programmes=2)
+    result = compare(arms, 7, 14, variants=((label, 1.0, "binding", False, 0.25, 2, None, 2),))
+    row = result["results"]["4 + 20 nodes"][label]
+    assert [e["programme"] for e in row["per_programme"]] == [1, 2]  # per-programme rows first
+    total = row["network_total"]
+    assert total["net_days_mean"] == pytest.approx(
+        total["recovered_days_mean"] - total["lost_days_mean"], abs=0.01)
+    assert total["recovered_days_mean"] >= 0 and total["lost_days_mean"] >= 0
+    assert result["config"]["variants"][0]["programmes"] == 2
+    assert f"| 4 + 20 nodes | {label} |" in render_markdown(result)

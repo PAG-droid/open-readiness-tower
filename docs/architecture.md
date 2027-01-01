@@ -164,6 +164,19 @@ results exchanged instead of proprietary source documents.
     for an in-flight follow-on lot rather than pre-empting it, and waiting
     follow-on lots are ordered by the active allocation policy. Wait days on a
     contested fill-finish node are recorded in `lot_contention_wait_days`.
+  - With reserved fill-finish backups above 0, spare contention (#165)
+    applies on top: each programme holds up to N reserved spare nodes from
+    day 0 (programme order, ranks 2 to N+1 of its eligible reserved order
+    by attested status then id, skipping nodes already held as another
+    programme's spare and leaving rank 1 free for its primary), out of
+    the pool the others can bind, released at the holder's first fill or
+    when the spare itself takes
+    that fill; a holder that never fills keeps them to the horizon, and a
+    holder with no primary left binds its own first spare. Per programme
+    the model reports the spares actually held, their unused node-days
+    and `spare_contention_wait_days`; the capacity cost to other
+    programmes is modelled in their days, any monetary cost is not. At
+    one programme or N = 0 nothing is held, so runs keep their bytes.
   - Gating (`negotiation_gates_sites`), outages and attestation apply exactly
     as for one programme: a gated-out node is never eligible, so gating removes
     contended capacity.

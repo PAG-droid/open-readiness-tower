@@ -133,7 +133,23 @@ Critical-path activities from an ``ActivityGraph`` run over the clock:
   that many other reserved nodes are tried first, in binding order, each with
   its own failure draw (and activation lag when that lever is on); only when
   every backup also fails, or none is available, does the bound node wait the
-  lead time. The fill step waits for either wait;
+  lead time. With several programmes and ``reserved_backups`` above 0
+  (multi-programme contention, #165), each programme also holds up to that
+  many reserved spare nodes from Day 0, chosen in programme order as ranks
+  2 to N+1 of its eligible reserved order (attested status, then id,
+  skipping nodes already held as another programme's spare), leaving rank 1
+  free for its primary, as in the single-programme backup order: a held
+  spare is removed from the pool other programmes can bind, and is released
+  at the holder's first fill (or when
+  the spare itself activates as the backup and takes that fill); a holder
+  that never fills keeps its spares held to the horizon. That is the same
+  span the option-D count charges (day 0 to first fill), so the capacity
+  cost to other programmes is modelled in their days, while any monetary
+  cost is not. A programme whose fill step is ready but which cannot bind
+  because every eligible node is held (by a fill step or as a spare) and at
+  least one eligible node is another programme's held spare accrues
+  ``spare_contention_wait_days``. At one programme or ``reserved_backups``
+  0 nothing is held and the run is unchanged. The fill step waits for either wait;
   follow-on lots come after
   the first fill, so they are never delayed by it. Binding then prefers
   reserved nodes after attested status. When a wait delays the first fill,
@@ -605,6 +621,16 @@ class ProgrammeTimeline(_Strict):
     contention_wait_days: float = 0.0
     # Days on which its next follow-on lot was ready but its site was in use by another programme.
     lot_contention_wait_days: float = 0.0
+    # Multi-programme spare contention (#165), only when several programmes run
+    # with reserved backups: spares this programme held from Day 0, their
+    # unused node-days (day 0 to its first fill or the horizon, a spare that
+    # took the fill excluded), and days it waited to bind because an eligible
+    # node was another programme's held spare. Excluded from the dump so a
+    # run at one programme or N = 0 keeps its exact bytes; run_mc reads them
+    # and writes them only on contention arms.
+    spare_reservations_held: int = Field(default=0, exclude=True)
+    spare_reserved_node_days_unused: float = Field(default=0.0, exclude=True)
+    spare_contention_wait_days: float = Field(default=0.0, exclude=True)
 
 
 class NetworkTimeline(_Strict):
@@ -689,6 +715,14 @@ class _Programme:
         self.setup_since: Optional[float] = None
         self.lot_wait = 0.0
         self.lot_since: Optional[float] = None
+        # Held spare fill-finish nodes (#165; empty unless several programmes
+        # run with reserved backups), whether one took the first fill, the
+        # first-fill day, and spare-contention wait bookkeeping.
+        self.spare_nodes: List[str] = []
+        self.spare_used = False
+        self.first_fill_day: Optional[float] = None
+        self.spare_wait = 0.0
+        self.spare_since: Optional[float] = None
         # Day its pending site or fill-finish request became ready (allocation policies only).
         self.request_since: Optional[float] = None
         # Day its next follow-on lot became ready (lot_fill_finish_contention only).
@@ -769,6 +803,9 @@ class _Run:
         # follow-on lot at a time. Node id -> programme index.
         self.site_holder: Dict[str, int] = {}
         self.ff_holder: Dict[str, int] = {}
+        # Held spare fill-finish nodes (#165): node id -> programme index.
+        # Empty unless several programmes run with reserved backups.
+        self.spare_holder: Dict[str, int] = {}
         self.lot_at_site: Dict[str, int] = {}
         self.lot_at_ff: Dict[str, int] = {}
         for activity in graph.activities:
@@ -787,6 +824,7 @@ class _Run:
                 self.push(first, "status_update", node=node_id)
             else:
                 self.attested[node_id] = AttestedState(status="UNKNOWN", observed_day=None)
+        self._hold_spares()
         for window in list(scenario.network_state.offline_schedule) + list(extra_shocks):
             if window.node not in self.nodes:
                 raise ValueError(f"shock references unknown node {window.node}")
@@ -821,6 +859,49 @@ class _Run:
 
     def held_by_other(self, holders: Mapping[str, int], node_id: str, p: _Programme) -> bool:
         return holders.get(node_id, p.index) != p.index
+
+    @property
+    def spare_contention(self) -> bool:
+        """Multi-programme spare contention (#165): several programmes, reserved backups on."""
+        return (len(self.programmes) > 1 and self.ff_reservation is not None
+                and self.ff_reservation.reserved_backups > 0)
+
+    def _hold_spares(self) -> None:
+        """Hold each programme's spare reservations from Day 0 (#165).
+
+        In programme order, the spares are ranks 2 to N+1 of the
+        programme's eligible reserved order (attested status, then id,
+        skipping nodes already held as another programme's spare), as in
+        #161: rank 1 is left free for its primary, so a programme's
+        primary is its best node. Rank 1 is not held at day 0, so another
+        programme can still bind it first under the allocation policy,
+        exactly as today. A held spare is out of the pool other programmes
+        can bind (and out of the holder's own primary choice: it is the
+        backup, not the primary) until the holder's first fill. No draws:
+        the choice is the binding order the control layer already sees.
+        """
+        if not self.spare_contention:
+            return
+        for p in self.programmes:
+            candidates = [n for n in self.eligible_fill_finish(p)
+                          if n in self.ff_reserved and n not in self.spare_holder]
+            candidates.sort(key=lambda n: (STATUS_RANK[self.attested[n].status], n))
+            p.spare_nodes = candidates[1:self.ff_reservation.reserved_backups + 1]
+            for n in p.spare_nodes:
+                self.spare_holder[n] = p.index
+            if p.spare_nodes:
+                self.log(0, "fill_finish_spares_held", ",".join(p.spare_nodes),
+                         f"{p.prefix}spare reservations held from day 0")
+
+    def _release_spares(self, p: _Programme, day) -> bool:
+        """Release p's remaining held spares at its first fill (#165). True when any freed."""
+        freed = [n for n in p.spare_nodes if self.spare_holder.get(n) == p.index]
+        for n in freed:
+            del self.spare_holder[n]
+        if freed:
+            self.log(day, "fill_finish_spares_released", ",".join(freed),
+                     f"{p.prefix}spare reservations released at first fill")
+        return bool(freed)
 
     def bind_site(self, p: _Programme, day) -> Optional[str]:
         """Choose the drug-substance site once, from what the control layer can see.
@@ -869,7 +950,14 @@ class _Run:
             p.ff_choice_failed = True
             self.log(day, "fill_finish_binding", "-", f"{p.prefix}no eligible fill-finish node for {p.platform.value}")
             return None
-        free = [n for n in candidates if not self.held_by_other(self.ff_holder, n, p)]
+        free = [n for n in candidates if not self.held_by_other(self.ff_holder, n, p)
+                and n not in self.spare_holder]
+        if not free and self.spare_contention:
+            # No primary left in the pool: the holder binds its own first
+            # held spare as the primary rather than never filling; its
+            # remaining spares stay held as backups.
+            free = [n for n in p.spare_nodes if n in candidates
+                    and not self.held_by_other(self.ff_holder, n, p)]
         if not free:
             return None  # contention: every eligible fill-finish node is held by another programme
         # Opt-in reservation: after attested status, prefer pre-reserved nodes (a contractual fact the
@@ -883,11 +971,17 @@ class _Run:
         else:
             ordered = sorted(free, key=lambda n: (STATUS_RANK[self.attested[n].status], unreserved(n), n))
         p.ff_node = ordered[0]
+        if self.spare_holder.get(p.ff_node) == p.index:
+            del self.spare_holder[p.ff_node]  # own spare bound as primary: it takes the fill
+            p.spare_used = True
         self.ff_holder[p.ff_node] = p.index
         self.log(day, "fill_finish_binding", p.ff_node,
                  f"{p.prefix}chosen on attested status {self.attested[p.ff_node].status}")
         if self.ff_reservation is not None:
-            bound = self.acquire_fill_finish(p, p.ff_node, day, ordered)
+            # Under spare contention the backups tried are the holder's own
+            # held spares, in the order they were held; otherwise binding order.
+            backup_order = list(p.spare_nodes) if self.spare_contention else ordered
+            bound = self.acquire_fill_finish(p, p.ff_node, day, backup_order)
             if bound != p.ff_node:  # a reserved backup activated in the bound node's place
                 self.ff_holder.pop(p.ff_node, None)
                 p.ff_node = bound
@@ -986,6 +1080,9 @@ class _Run:
             self.log(day, "fill_finish_backup", candidate,
                      f"{p.prefix}reserved backup activated in place of {failed_node}, "
                      f"which failed to activate")
+            if self.spare_holder.get(candidate) == p.index:
+                del self.spare_holder[candidate]  # the spare takes the fill; it is no longer held spare
+                p.spare_used = True
             self.activate_reserved(p, candidate, day)
             return candidate
         return None
@@ -1033,7 +1130,9 @@ class _Run:
             eligible, holders = self.eligible_sites(p), self.site_holder
         else:
             eligible, holders = self.eligible_fill_finish(p), self.ff_holder
-        return sum(1 for n in eligible if not self.held_by_other(holders, n, p)), len(eligible)
+        free = sum(1 for n in eligible if not self.held_by_other(holders, n, p)
+                   and not (kind == "fill_finish" and n in self.spare_holder))
+        return free, len(eligible)
 
     def binding_order(self, day) -> List[_Programme]:
         """Order in which programmes may bind nodes this round, under the allocation policy.
@@ -1119,7 +1218,16 @@ class _Run:
 
     # -- activity engine -----------------------------------------------------
     def try_start(self, day):
-        setup_blocked, lot_blocked = set(), set()
+        # A spare released at a holder's first fill (#165) can be bound the
+        # same day by a programme that was tried earlier in the round, so
+        # repeat while a release freed a node. Without spare contention no
+        # release happens and this is exactly one pass, as before.
+        while self._try_start_once(day):
+            pass
+
+    def _try_start_once(self, day) -> bool:
+        setup_blocked, lot_blocked, spare_blocked = set(), set(), set()
+        released = False
         for p in self.binding_order(day):
             for aid in self.order:
                 if aid in p.finished or (p.index, aid) in self.running:
@@ -1148,6 +1256,10 @@ class _Run:
                     if node_id is None:
                         if not p.ff_choice_failed:
                             setup_blocked.add(p.index)
+                            if self.spare_contention and any(
+                                    self.held_by_other(self.spare_holder, n, p)
+                                    for n in self.eligible_fill_finish(p)):
+                                spare_blocked.add(p.index)
                         continue
                     if self.lot_fill_finish_contention and self.held_by_other(self.lot_at_ff, node_id, p):
                         setup_blocked.add(p.index)  # fill-finish node finishes another programme's lot first
@@ -1164,6 +1276,9 @@ class _Run:
                 self.log(day, "activity_start", p.prefix + aid,
                          f"{duration:.2f} d" + (f" at {node_id}" if node_id else ""))
                 self.push(day + duration, "activity_finish", programme=p.index, activity=aid, version=0)
+                if self.spare_contention and self.ff_bound(activity) and p.first_fill_day is None:
+                    p.first_fill_day = float(day)
+                    released = self._release_spares(p, day) or released
         # Follow-on lots: opt-in fill-finish contention uses the active allocation policy;
         # otherwise a programme with fewer lots goes first.
         lot_candidates = (
@@ -1177,6 +1292,10 @@ class _Run:
             for p in self.programmes:
                 p.setup_wait, p.setup_since = self._wait(p.setup_wait, p.setup_since, p.index in setup_blocked, day)
                 p.lot_wait, p.lot_since = self._wait(p.lot_wait, p.lot_since, p.index in lot_blocked, day)
+                if self.spare_contention:
+                    p.spare_wait, p.spare_since = self._wait(
+                        p.spare_wait, p.spare_since, p.index in spare_blocked, day)
+        return released
 
     @staticmethod
     def _wait(total: float, since: Optional[float], blocked: bool, day: float) -> Tuple[float, Optional[float]]:
@@ -1553,6 +1672,11 @@ class _Run:
                 blockers=self.blockers(p),
                 contention_wait_days=self.wait_days(p.setup_wait, p.setup_since),
                 lot_contention_wait_days=self.wait_days(p.lot_wait, p.lot_since),
+                spare_reservations_held=len(p.spare_nodes),
+                spare_reserved_node_days_unused=(
+                    max(0, len(p.spare_nodes) - (1 if p.spare_used and p.first_fill_day is not None else 0))
+                    * max(0.0, p.first_fill_day if p.first_fill_day is not None else float(self.twin.until_day))),
+                spare_contention_wait_days=self.wait_days(p.spare_wait, p.spare_since),
             ))
         return NetworkTimeline(
             scenario_id=self.scenario.scenario_id,

@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- Run reserved fill-finish backups under multi-programme contention
+  (option B of #163, #165), with no new lever or registered parameter:
+  whenever several programmes run with `fill_finish_reserved_backups`
+  above 0, each programme holds up to N reserved spare nodes from day 0
+  (programme order, ranks 2 to N+1 of its eligible reserved order by
+  attested status then id, skipping nodes already held as another
+  programme's spare and leaving rank 1 free for its primary, as in
+  #161), out of the pool the others can bind, released at the holder's
+  first fill or when the spare itself takes that fill; a holder that
+  never fills keeps them to the horizon, and a holder with no primary
+  left binds its own first spare. Per-programme rows report
+  `spare_reservations_held` actually held, `spare_reserved_node_days_unused`
+  and `spare_contention_wait_days`, with network totals; contention rows
+  carry the suffix "(what-if; independent failures; capacity cost to
+  other programmes modelled, monetary cost not)" from the same label
+  function (correlated wording when Q is above 0), single-programme rows
+  unchanged, and each contention row reports first-lot days recovered,
+  first-lot days lost by any programme versus the same programme count
+  with no backups, and net, paired against that same programme count
+  with no backups. Spares are counted, never priced; at one programme or N = 0
+  nothing is held or added, so reports keep their bytes.
+  `compare_fill_finish_reservation.py` sweeps 2, 3 and 5 programmes at
+  P = 0.25 with 2 backups (seed 7, 224 replicates): mean recovered
+  10.8-42.7 days, lost 0-4.3, net +10.4 to +40.6 across arms and
+  programme counts (`docs/literature-priors.md` section 4).
 - Add an opt-in correlated-failure common-cause what-if for reserved
   fill-finish backups (`FillFinishReservation.reserved_common_cause_probability`
   in `simulation/twin/des.py`; arm field `fill_finish_reserved_common_cause`;

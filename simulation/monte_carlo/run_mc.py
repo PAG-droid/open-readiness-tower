@@ -162,6 +162,24 @@ Design choices:
   (docs/literature-priors.md section 4). At Q = 0 nothing extra is drawn or
   added, so reports keep their bytes; at Q = 1 with every backup in the
   primary's region, backups recover nothing.
+- Multi-programme spare contention (several programmes with reserved
+  backups above 0; no new arm field, #165): each programme holds up to N
+  reserved spare nodes from Day 0 (programme order, ranks 2 to N+1 of its
+  eligible reserved order by attested status then id, skipping nodes
+  already held as another programme's spare and leaving rank 1 free for
+  its primary), removed from the pool other programmes can bind and
+  released at the holder's first fill (or when the spare itself takes
+  that fill); a holder that never fills
+  keeps them to the horizon, and a holder with no primary left in the pool
+  binds its own first spare as the primary. Per-programme rows then carry
+  ``spare_reservations_held`` (the spares actually held),
+  ``spare_reserved_node_days_unused`` (day 0 to first fill or horizon, a
+  spare that took the fill excluded) and ``spare_contention_wait_days``
+  (days its fill step was ready but it could not bind and an eligible node
+  was another programme's held spare); the programmes aggregate totals
+  them. The capacity cost to other programmes is modelled in their days;
+  any monetary cost is not, and nothing new is registered. At one
+  programme or N = 0 nothing is held or added, so reports keep bytes.
 - Site-licensure step (opt-in: an arm's ``site_licensure_step``, or
   ``--site-licensure-step`` for every arm): the network model adds
   ``days_to_site_licensure`` (approval of the bound site, a sampled time after
@@ -619,12 +637,26 @@ def run_replicate(arm: ArmConfig, replicate: int, ctx: dict, stratum: Optional[d
             site_nodes, reservation, timeline.fill_finish_node,
             bound_failed=bound_failed if (reservation.reserved_failure_probability > 0
                                           or reservation.reserved_common_cause_probability > 0) else None,
-            spare=spare_reservation_counts(timeline, fill_ids, reservation.reserved_backups)
+            spare=(programme_spare_counts(timeline) if network is not None
+                   else spare_reservation_counts(timeline, fill_ids, reservation.reserved_backups))
             if reservation.reserved_backups else None)
     if network is not None:  # only with several programmes, so single-programme reports keep their bytes
-        row["programmes"] = [programme_row(network, prog.programme, milestones, ctx["window_days"])
+        spare_contention = bool(reservation is not None and reservation.reserved_backups)
+        row["programmes"] = [programme_row(network, prog.programme, milestones, ctx["window_days"],
+                                           spare_contention=spare_contention)
                              for prog in network.programmes]
     return row, elapsed
+
+
+def programme_spare_counts(prog) -> dict:
+    """One programme's held-spare count under multi-programme contention (#165).
+
+    The network model held the spares from Day 0, so the counts it recorded
+    on the programme timeline are the actual held spares (fewer than N when
+    the reserved pool ran out) and their unused node-days.
+    """
+    return {"spare_reservations_held": prog.spare_reservations_held,
+            "spare_reserved_node_days_unused": metrics.rnd(prog.spare_reserved_node_days_unused)}
 
 
 def spare_reservation_counts(timeline, fill_ids: Sequence[str], backups: int) -> dict:
@@ -671,10 +703,16 @@ def fill_finish_reservation_row(nodes: Sequence[VirtualPartner], reservation: Fi
     return row
 
 
-def programme_row(network: NetworkTimeline, index: int, milestones: Sequence[str], window: int) -> dict:
-    """One programme's per-replicate record (``index`` is 1-based)."""
+def programme_row(network: NetworkTimeline, index: int, milestones: Sequence[str], window: int,
+                  spare_contention: bool = False) -> dict:
+    """One programme's per-replicate record (``index`` is 1-based).
+
+    ``spare_contention`` (several programmes with reserved backups, #165)
+    adds the held-spare counts and spare-contention wait; without it the row
+    is exactly as before.
+    """
     prog = network.programmes[index - 1]
-    return {
+    row = {
         "programme": prog.programme,
         "platform": prog.selected_platform.value,
         "site_node": prog.site_node,
@@ -687,6 +725,10 @@ def programme_row(network: NetworkTimeline, index: int, milestones: Sequence[str
         "contention_wait_days": metrics.rnd(prog.contention_wait_days),
         "lot_contention_wait_days": metrics.rnd(prog.lot_contention_wait_days),
     }
+    if spare_contention:
+        row.update(programme_spare_counts(prog))
+        row["spare_contention_wait_days"] = metrics.rnd(prog.spare_contention_wait_days)
+    return row
 
 
 # -- aggregation ------------------------------------------------------------------
@@ -793,10 +835,23 @@ def summarise_arm(rows: Sequence[dict], weights: Sequence[float], horizon: int, 
                 if failed_total else None)
         if res and "spare_reservations_held" in res[0]:  # backups on only; N = 0 keeps its bytes
             total_w = math.fsum(weights)
-            out["fill_finish_reservation"]["spare_reservations_held"] = res[0]["spare_reservations_held"]
+            contention = bool(rows and "programmes" in rows[0]
+                              and "spare_reservations_held" in rows[0]["programmes"][0])
+            out["fill_finish_reservation"]["spare_reservations_held"] = (
+                metrics.rnd(math.fsum(w * r["spare_reservations_held"] for r, w in zip(res, weights)) / total_w, 4)
+                if contention else res[0]["spare_reservations_held"])
             out["fill_finish_reservation"]["spare_reserved_node_days_unused"] = metrics.rnd(
                 math.fsum(w * r["spare_reserved_node_days_unused"] for r, w in zip(res, weights)) / total_w, 4)
             out["fill_finish_reservation"]["spare_cost_definition"] = (
+                "physical count only, never priced: spare_reservations_held is the weighted mean number of "
+                "backup reservations programme 1 actually held from day 0 under multi-programme contention "
+                "(#165; up to N, fewer when the reserved pool ran out); spare_reserved_node_days_unused is "
+                "the weighted mean, per replicate, of days held spare nodes were reserved but not used for "
+                "a fill, counted from day 0 to the programme's first fill (or the horizon if there is "
+                "none), when the spares are released. A held spare is out of the pool other programmes can "
+                "bind, so the capacity cost to other programmes is modelled in their days "
+                "(spare_contention_wait_days per programme); any monetary cost is not"
+                if contention else
                 "physical count only, never priced (option D): spare_reservations_held is the number of backup "
                 "reservations held per programme (= N); spare_reserved_node_days_unused is the weighted mean, "
                 "per replicate, of days held spare nodes were reserved but not used for a fill, counted from "
@@ -849,13 +904,30 @@ def _primary(milestones: Sequence[str]) -> str:
     return PRIMARY_MILESTONE if PRIMARY_MILESTONE in milestones else sorted(milestones)[0]
 
 
-def programmes_definition(allocation_policy: str = DEFAULT_ALLOCATION_POLICY) -> str:
-    """The programmes block's definition; unchanged text under the default policy, so old reports keep their bytes."""
-    if allocation_policy == DEFAULT_ALLOCATION_POLICY:
-        return PROGRAMMES_DEFINITION
-    return PROGRAMMES_DEFINITION.replace(
-        "several programmes, in fixed priority order,",
-        f"several programmes, binding contested nodes under the {allocation_policy} allocation policy,")
+def programmes_definition(allocation_policy: str = DEFAULT_ALLOCATION_POLICY,
+                          spare_contention: bool = False) -> str:
+    """The programmes block's definition; unchanged text under the default policy, so old reports keep their bytes.
+
+    ``spare_contention`` (#165) appends the held-spare rule; without it the
+    text is exactly as before.
+    """
+    text = PROGRAMMES_DEFINITION
+    if allocation_policy != DEFAULT_ALLOCATION_POLICY:
+        text = text.replace(
+            "several programmes, in fixed priority order,",
+            f"several programmes, binding contested nodes under the {allocation_policy} allocation policy,")
+    if spare_contention:
+        text = text.replace(
+            " Illustrative, not real capacity",
+            ". With reserved backups, each programme also holds up to N reserved spare fill-finish nodes "
+            "from day 0, out of the pool other programmes can bind, released at the holder's first fill; "
+            "spare_reservations_held and spare_reserved_node_days_unused count them per programme (day 0 "
+            "to first fill or horizon, a spare that took the fill excluded) and "
+            "spare_contention_wait_days counts days a programme's fill step was ready but it could not "
+            "bind while an eligible node was another programme's held spare. The capacity cost to other "
+            "programmes is modelled in their days; any monetary cost is not. "
+            "Illustrative, not real capacity")
+    return text
 
 
 def summarise_programmes(rows: Sequence[dict], weights: Sequence[float], horizon: int, window: int,
@@ -882,6 +954,13 @@ def summarise_programmes(rows: Sequence[dict], weights: Sequence[float], horizon
         if lots_modelled:
             entry["doses_by_day_100"] = dict(metrics.quantity_summary([p["doses_by_day_100"] for p in progs], weights),
                                              unit="illustrative_dose")
+        if progs and "spare_reservations_held" in progs[0]:  # spare contention only (#165)
+            entry["spare_reservations_held"] = metrics.quantity_summary(
+                [p["spare_reservations_held"] for p in progs], weights)
+            entry["spare_reserved_node_days_unused"] = metrics.quantity_summary(
+                [p["spare_reserved_node_days_unused"] for p in progs], weights)
+            entry["spare_contention_wait_days"] = metrics.quantity_summary(
+                [p["spare_contention_wait_days"] for p in progs], weights)
         per.append(entry)
 
     def last_first_lot(r):
@@ -905,7 +984,17 @@ def summarise_programmes(rows: Sequence[dict], weights: Sequence[float], horizon
         aggregate["doses_by_day_100_total"] = dict(
             metrics.quantity_summary([math.fsum(p["doses_by_day_100"] for p in r["programmes"]) for r in rows],
                                      weights), unit="illustrative_dose")
-    return {"label": metrics.LABEL, "count": count, "definition": programmes_definition(allocation_policy),
+    spare_contention = bool(rows and rows[0]["programmes"]
+                            and "spare_reservations_held" in rows[0]["programmes"][0])
+    if spare_contention:  # network totals of the held spares and their wait (#165)
+        aggregate["spare_reservations_held_total"] = metrics.quantity_summary(
+            [math.fsum(p["spare_reservations_held"] for p in r["programmes"]) for r in rows], weights)
+        aggregate["spare_reserved_node_days_unused_total"] = metrics.quantity_summary(
+            [math.fsum(p["spare_reserved_node_days_unused"] for p in r["programmes"]) for r in rows], weights)
+        aggregate["spare_contention_wait_days_total"] = metrics.quantity_summary(
+            [math.fsum(p["spare_contention_wait_days"] for p in r["programmes"]) for r in rows], weights)
+    return {"label": metrics.LABEL, "count": count,
+            "definition": programmes_definition(allocation_policy, spare_contention),
             "per_programme": per, "aggregate": aggregate}
 
 

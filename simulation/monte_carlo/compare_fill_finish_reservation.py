@@ -37,7 +37,18 @@ fails if its region's common-cause draw fails (probability Q, one draw per
 region) or its own per-node draw fails (P), so a primary and a backup in
 the same region share the common cause and backups in another region do
 not; their labels state Q and that the spare-reservation cost is not
-modelled. Q is uncalibrated, not an estimate. Reservation, lead-time, activation-lag and failure draws use their
+modelled. Q is uncalibrated, not an estimate. Last rows run the backups
+under multi-programme contention (option B, #165): 2, 3 and 5 programmes
+at P = 0.25 with 2 backups, each programme holding up to 2 reserved spare
+nodes from Day 0 (ranks 2 to N+1 of its eligible reserved order, rank 1
+left free for its primary) out of the pool the others can bind, released
+at the holder's first fill. Their labels state that the capacity cost to other
+programmes is modelled and any monetary cost is not (the correlated
+wording when Q is above 0), and each row reports, paired against the same
+programme count with no backups, the network total: first-lot days
+recovered, first-lot days lost by any programme versus the same programme
+count with no backups, and the net (recovered minus lost), per programme
+first. Reservation, lead-time, activation-lag and failure draws use their
 own named streams, so every run shares scenarios, federations and durations;
 the script checks that the replicates match and refuses to report otherwise.
 
@@ -55,6 +66,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from pathlib import Path
 import sys
 from typing import Dict, List, Optional, Sequence, Tuple, Union
@@ -77,9 +89,29 @@ def correlated_row_suffix(common_cause: float) -> str:
     return f"(what-if; correlated failures Q={common_cause:g}; spare-reservation cost not modelled)"
 
 
+CONTENTION_ROW_SUFFIX = "(what-if; independent failures; capacity cost to other programmes modelled, monetary cost not)"
+
+
+def contention_row_suffix(common_cause: Optional[float] = None) -> str:
+    """The suffix for a multi-programme contention row (#165).
+
+    The capacity cost is modelled there (as other programmes' days), so the
+    single-programme ``spare-reservation cost not modelled`` would be wrong;
+    with Q above 0 the correlated-failure wording replaces the independent
+    one, from this same label function.
+    """
+    if common_cause:
+        return (f"(what-if; correlated failures Q={common_cause:g}; "
+                "capacity cost to other programmes modelled, monetary cost not)")
+    return CONTENTION_ROW_SUFFIX
+
+
 def row_label(share: float, failure: float, backups: int,
-              common_cause: Optional[float] = None) -> str:
-    """The one label for a backup row, used by the table, the JSON and section 4 (#163, #166)."""
+              common_cause: Optional[float] = None, programmes: int = 1) -> str:
+    """The one label for a backup row, used by the table, the JSON and section 4 (#163, #165, #166)."""
+    if programmes > 1:
+        return (f"reserved {share * 100:g}%, failure P={failure:g}, backups {backups}, "
+                f"programmes {programmes} {contention_row_suffix(common_cause)}")
     suffix = BACKUP_ROW_SUFFIX if common_cause is None else correlated_row_suffix(common_cause)
     return f"reserved {share * 100:g}%, failure P={failure:g}, backups {backups} {suffix}"
 
@@ -88,8 +120,9 @@ def row_label(share: float, failure: float, backups: int,
 #  reserved backups, common-cause probability Q or None for independent failures)
 Variant = Union[Tuple[str, float, str], Tuple[str, float, str, bool], Tuple[str, float, str, bool, float],
                 Tuple[str, float, str, bool, float, int],
-                Tuple[str, float, str, bool, float, int, Optional[float]]]
-VARIANTS: Tuple[Tuple[str, float, str, bool, float, int, Optional[float]], ...] = (
+                Tuple[str, float, str, bool, float, int, Optional[float]],
+                Tuple[str, float, str, bool, float, int, Optional[float], int]]
+VARIANTS: Tuple[Tuple[str, float, str, bool, float, int, Optional[float], int], ...] = (
     ("reserved 0%", 0.0, "binding", False, 0.0, 0),
     ("reserved 50%", 0.5, "binding", False, 0.0, 0),
     ("reserved 100%", 1.0, "binding", False, 0.0, 0),
@@ -110,6 +143,9 @@ VARIANTS: Tuple[Tuple[str, float, str, bool, float, int, Optional[float]], ...] 
     (row_label(1.0, 0.25, 2, 0.25), 1.0, "binding", False, 0.25, 2, 0.25),
     (row_label(1.0, 0.25, 2, 0.5), 1.0, "binding", False, 0.25, 2, 0.5),
     (row_label(1.0, 0.25, 2, 1.0), 1.0, "binding", False, 0.25, 2, 1.0),
+    (row_label(1.0, 0.25, 2, programmes=2), 1.0, "binding", False, 0.25, 2, None, 2),
+    (row_label(1.0, 0.25, 2, programmes=3), 1.0, "binding", False, 0.25, 2, None, 3),
+    (row_label(1.0, 0.25, 2, programmes=5), 1.0, "binding", False, 0.25, 2, None, 5),
 )
 NOTICE = ("Synthetic, illustrative and uncalibrated. The default treats every fill-finish node as pre-reserved and "
           "immediately usable; the variants make unreserved fill-finish capacity wait an acquisition lead time, and "
@@ -119,25 +155,31 @@ NOTICE = ("Synthetic, illustrative and uncalibrated. The default treats every fi
           "failures, count the spare reservations held and their unused node-days, and do not model their "
           "cost; the correlated-failure rows instead group reserved nodes by illustrative region only, "
           "failing a node when its region's common-cause draw (probability Q, one draw per region) or its "
-          "own per-node draw (P) fails, an uncalibrated what-if, not an estimate. Not a forecast, not "
+          "own per-node draw (P) fails, an uncalibrated what-if, not an estimate; the multi-programme "
+          "contention rows hold each programme's spare reservations out of the pool the others can bind "
+          "until the holder's first fill, so the capacity cost to other programmes is modelled in their "
+          "days and any monetary cost is not. Not a forecast, not "
           "real capacity, authorizes nothing.")
 
 
-def _unpack(variant: Variant) -> Tuple[str, float, str, bool, float, int, Optional[float]]:
+def _unpack(variant: Variant) -> Tuple[str, float, str, bool, float, int, Optional[float], int]:
     if len(variant) == 3:
         label, share, clock = variant
-        return label, share, clock, False, 0.0, 0, None
+        return label, share, clock, False, 0.0, 0, None, 1
     if len(variant) == 4:
         label, share, clock, lag = variant
-        return label, share, clock, lag, 0.0, 0, None
+        return label, share, clock, lag, 0.0, 0, None, 1
     if len(variant) == 5:
         label, share, clock, lag, failure = variant
-        return label, share, clock, lag, failure, 0, None
+        return label, share, clock, lag, failure, 0, None, 1
     if len(variant) == 6:
         label, share, clock, lag, failure, backups = variant
-        return label, share, clock, lag, failure, backups, None
-    label, share, clock, lag, failure, backups, common_cause = variant
-    return label, share, clock, lag, failure, backups, common_cause
+        return label, share, clock, lag, failure, backups, None, 1
+    if len(variant) == 7:
+        label, share, clock, lag, failure, backups, common_cause = variant
+        return label, share, clock, lag, failure, backups, common_cause, 1
+    label, share, clock, lag, failure, backups, common_cause, programmes = variant
+    return label, share, clock, lag, failure, backups, common_cause, programmes
 
 
 def _fingerprint(arm_report: dict) -> List[list]:
@@ -160,7 +202,68 @@ def summarise(arm_report: dict, primary: str) -> dict:
             out["spare_reservations_held"] = m["fill_finish_reservation"]["spare_reservations_held"]
             out["spare_reserved_node_days_unused"] = \
                 m["fill_finish_reservation"]["spare_reserved_node_days_unused"]
+    if "programmes" in m and "spare_reservations_held_total" in m["programmes"]["aggregate"]:
+        # Multi-programme contention (#165): per-programme rows first, then
+        # the network totals of held spares and spare-contention wait.
+        agg = m["programmes"]["aggregate"]
+        out["programmes"] = m["programmes"]["count"]
+        out["per_programme"] = [{
+            "programme": e["programme"],
+            "first_lot_p50": e["milestones"][primary]["p50"],
+            "spare_reservations_held_mean": e["spare_reservations_held"]["mean"],
+            "spare_reserved_node_days_unused_mean": e["spare_reserved_node_days_unused"]["mean"],
+            "spare_contention_wait_days_mean": e["spare_contention_wait_days"]["mean"],
+        } for e in m["programmes"]["per_programme"]]
+        out["spare_reservations_held_total_mean"] = agg["spare_reservations_held_total"]["mean"]
+        out["spare_reserved_node_days_unused_total_mean"] = \
+            agg["spare_reserved_node_days_unused_total"]["mean"]
+        out["spare_contention_wait_days_total_mean"] = agg["spare_contention_wait_days_total"]["mean"]
     return out
+
+
+def network_total(base_report: dict, other_report: dict, primary: str) -> dict:
+    """Recovered / lost / net first-lot days of a contention row (#165).
+
+    Paired under common random numbers against the same programme count
+    with no backups: per replicate and programme, the first-lot difference
+    (no-backup minus contention) is recovered days when positive and lost
+    days when negative, so "lost" is first-lot days lost by any programme
+    versus the same programme count with no backups -- the holder itself
+    can be the programme that lost days, not only the others. The network
+    total sums programmes, then the weighted mean over replicates. A
+    programme that reaches the milestone in only one arm is counted in
+    ``reachability_changed`` and given no number, as in
+    ``metrics.paired_difference``. Net is recovered minus
+    lost, so the trade-off reads as one line.
+    """
+    weights = [r["weight"] for r in base_report["replicates"]]
+    recovered, lost, reach_changed = [], [], 0
+    for b, o in zip(base_report["replicates"], other_report["replicates"]):
+        rec = los = 0.0
+        for bp, op in zip(b["programmes"], o["programmes"]):
+            bv, ov = bp["milestones"][primary], op["milestones"][primary]
+            if (bv is None) != (ov is None):
+                reach_changed += 1
+            elif bv is not None:
+                diff = bv - ov
+                rec += max(0.0, diff)
+                los += max(0.0, -diff)
+        recovered.append(rec)
+        lost.append(los)
+    total_w = math.fsum(weights)
+    rec_mean = math.fsum(w * v for v, w in zip(recovered, weights)) / total_w
+    lost_mean = math.fsum(w * v for v, w in zip(lost, weights)) / total_w
+    return {"recovered_days_mean": metrics.rnd(rec_mean), "lost_days_mean": metrics.rnd(lost_mean),
+            "net_days_mean": metrics.rnd(rec_mean - lost_mean),
+            "reachability_changed": reach_changed,
+            "definition": ("paired against the same programme count with no backups, common random "
+                           "numbers: per replicate and programme, first-lot days recovered (positive "
+                           "no-backup minus contention difference) and first-lot days lost by any "
+                           "programme versus the same programme count with no backups (negative "
+                           "difference; the holder itself can be the programme that lost days), "
+                           "summed over programmes; weighted mean over replicates; net is recovered "
+                           "minus lost. The capacity cost to other programmes is modelled in their "
+                           "days; any monetary cost is not")}
 
 
 def paired(base_report: dict, other_report: dict, primary: str) -> dict:
@@ -183,19 +286,34 @@ def compare(arms: Sequence[ArmConfig], base_seed: int, n: int, register_path: Op
     base, _ = run_experiment(arms, base_seed, n, sampling=sampling, register=register)
     replicates = base["config"]["replicates_run"]
     reports: Dict[str, dict] = {}
-    unpacked = [(row_label(share, failure, backups, common_cause) if backups else label,
-                 share, clock, lag, failure, backups, common_cause)
-                for label, share, clock, lag, failure, backups, common_cause in
+    unpacked = [(row_label(share, failure, backups, common_cause, programmes) if backups else label,
+                 share, clock, lag, failure, backups, common_cause, programmes)
+                for label, share, clock, lag, failure, backups, common_cause, programmes in
                 (_unpack(v) for v in variants)]
-    for label, share, clock, lag, failure, backups, common_cause in unpacked:
+    for label, share, clock, lag, failure, backups, common_cause, programmes in unpacked:
         update = dict(fill_finish_reserved_share=share, fill_finish_lead_time_clock=clock,
                       fill_finish_activation_lag=lag, fill_finish_reserved_failure=failure or None,
                       fill_finish_reserved_backups=backups,
-                      fill_finish_reserved_common_cause=common_cause or None)
+                      fill_finish_reserved_common_cause=common_cause or None,
+                      programmes=programmes)
         opted = [ArmConfig.model_validate(dict(a.model_dump(), **update)) for a in arms]
         reports[label] = run_experiment(opted, base_seed, replicates, sampling=sampling, early_stop=False,
                                         register=register)[0]
-    for label, report in reports.items():  # common random numbers: the same scenarios in the same order
+    # Contention baselines (#165): the same programme count with no backups,
+    # so recovered/lost/net is paired against holding no spares at all.
+    baselines: Dict[str, dict] = {}
+    for label, share, clock, lag, failure, backups, common_cause, programmes in unpacked:
+        if programmes > 1 and backups:
+            update = dict(fill_finish_reserved_share=share, fill_finish_lead_time_clock=clock,
+                          fill_finish_activation_lag=lag, fill_finish_reserved_failure=failure or None,
+                          fill_finish_reserved_backups=0,
+                          fill_finish_reserved_common_cause=common_cause or None,
+                          programmes=programmes)
+            opted = [ArmConfig.model_validate(dict(a.model_dump(), **update)) for a in arms]
+            baselines[label] = run_experiment(opted, base_seed, replicates, sampling=sampling,
+                                              early_stop=False, register=register)[0]
+    for label, report in list(reports.items()) + list(baselines.items()):
+        # common random numbers: the same scenarios in the same order
         for b_arm, o_arm in zip(base["arms"], report["arms"]):
             if _fingerprint(b_arm) != _fingerprint(o_arm):
                 raise RuntimeError(f"variant {label} ran different replicates from the default in arm {b_arm['name']}")
@@ -205,9 +323,11 @@ def compare(arms: Sequence[ArmConfig], base_seed: int, n: int, register_path: Op
     for i, arm in enumerate(arms):
         b_report = base["arms"][i]
         entry = {"default": summarise(b_report, primary)}
-        for label, _, _, _, _, _, _ in unpacked:
+        for label, *_ in unpacked:
             o_report = reports[label]["arms"][i]
             entry[label] = dict(summarise(o_report, primary), versus_default=paired(b_report, o_report, primary))
+            if label in baselines:
+                entry[label]["network_total"] = network_total(baselines[label]["arms"][i], o_report, primary)
         results[arm.name] = entry
     first = reports[unpacked[0][0]]["config"]
     return {
@@ -225,8 +345,9 @@ def compare(arms: Sequence[ArmConfig], base_seed: int, n: int, register_path: Op
             "variants": [{"label": label, "fill_finish_reserved_share": share, "fill_finish_lead_time_clock": clock,
                           "fill_finish_activation_lag": lag, "fill_finish_reserved_failure": failure,
                           "fill_finish_reserved_backups": backups,
-                          "fill_finish_reserved_common_cause": common_cause}
-                         for label, share, clock, lag, failure, backups, common_cause in unpacked],
+                          "fill_finish_reserved_common_cause": common_cause,
+                          "programmes": programmes}
+                         for label, share, clock, lag, failure, backups, common_cause, programmes in unpacked],
             "variant_definition": ("each fill-finish node pre-reserved independently with the variant's share; an "
                                    "unreserved bound node is usable only after its sampled acquisition lead time, "
                                    "counted from binding (the fill step being ready) or from Day 0; a reserved "
@@ -245,7 +366,17 @@ def compare(arms: Sequence[ArmConfig], base_seed: int, n: int, register_path: Op
                                    "are counted as spare_reservations_held and mean "
                                    "spare_reserved_node_days_unused from day 0 (held from the start of the run) "
                                    "to the first fill or the horizon, "
-                                   "never priced, and their cost is not modelled); "
+                                   "never priced, and their cost is not modelled on single-programme rows; "
+                                   "on multi-programme rows (programmes above 1 with backups) each programme "
+                                   "holds up to that many reserved spare nodes from day 0 (ranks 2 to N+1 of "
+                                   "its eligible reserved order, rank 1 left free for its primary) out of "
+                                   "the pool the others can bind, released at the holder's first fill, "
+                                   "per-programme rows carry their held spares, unused node-days and "
+                                   "spare-contention wait, and the network total reports first-lot days "
+                                   "recovered, first-lot days lost by any programme versus the same "
+                                   "programme count with no backups, and net, paired against that same "
+                                   "programme count with no backups: the capacity cost to other programmes "
+                                   "is modelled in their days, any monetary cost is not); "
                                    "paired differences are other minus default"),
         },
         "confidence": base["confidence"],
@@ -264,13 +395,19 @@ def render_markdown(comparison: dict) -> str:
     def fmt(v):
         return "beyond horizon" if v is None else f"{v:g}"
 
+    def fmt_signed(v):
+        # "First lot vs default" is a signed slip: keep the "+" so slips
+        # read as slips (zero stays plain, as in the published table).
+        return "beyond horizon" if v is None else f"+{v:g}" if v > 0 else f"{v:g}"
+
     lines = [f"# Pre-reserved fill-finish capacity ({metrics.LABEL})", "", comparison["notice"], "",
              f"Base seed {cfg['base_seed']}, {cfg['replicates_per_arm']} replicates per arm (the default run's "
              f"converged set; {cfg['sampling']} sampling), common random numbers. Confidence: "
              f"{comparison['confidence']['level']}.", ""]
     head = ["Arm", "Fill-finish capacity", "First GMP lot p50 (d)", "p90 (d)", f"Share within {w} d",
             f"Doses by day {w} p50", f"Doses by day {w} mean", "Bound node reserved", "First lot vs default (mean d)",
-            "Spare reservations held", "Spare node-days unused (mean)"]
+            "Spare reservations held", "Spare node-days unused (mean)",
+            "Recovered (mean d)", "Lost (mean d)", "Net (mean d)"]
     lines += ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     labels = ["default"] + [v["label"] for v in cfg["variants"]]
     for arm in cfg["arms"]:
@@ -282,10 +419,16 @@ def render_markdown(comparison: dict) -> str:
                                             fmt(r["share_within_window"]), fmt(r["doses_by_day_100_p50"]),
                                             fmt(r["doses_by_day_100_mean"]),
                                             "" if label == "default" else fmt(r["share_bound_node_reserved"]),
-                                            "" if label == "default" else fmt(diff),
+                                            "" if label == "default" else fmt_signed(diff),
                                             fmt(r["spare_reservations_held"]) if "spare_reservations_held" in r else "",
                                             fmt(r["spare_reserved_node_days_unused"])
-                                            if "spare_reserved_node_days_unused" in r else ""]) + " |")
+                                            if "spare_reserved_node_days_unused" in r else "",
+                                            fmt(r["network_total"]["recovered_days_mean"])
+                                            if "network_total" in r else "",
+                                            fmt(r["network_total"]["lost_days_mean"])
+                                            if "network_total" in r else "",
+                                            fmt(r["network_total"]["net_days_mean"])
+                                            if "network_total" in r else ""]) + " |")
     lines += ["", "Illustrative only: not a forecast, not real capacity, calibrates nothing, no authorization.", ""]
     return "\n".join(lines)
 
